@@ -22,10 +22,20 @@ export class HexMap {
   readonly neighbors: Int32Array;
   /** Ground altitude (m). For water tiles this is the seabed or lakebed. */
   readonly ground: Float32Array;
-  /** Water surface altitude (m); NaN for dry land. */
+  /**
+   * Water level (m). For ocean and lake tiles: the water surface. For land: the
+   * water table, the top of the groundwater (≤ ground; equal to it along rivers).
+   */
   readonly water: Float32Array;
   /** DRY, OCEAN, or a lake id ≥ FIRST_LAKE. */
   readonly waterBody: Int32Array;
+  /**
+   * Where surface water from this tile goes next: the receiving tile's index, or
+   * -1 for the ocean and for land on the map edge (drains off the map).
+   */
+  readonly downstream: Int32Array;
+  /** Surface water flowing out of this tile (m³/s): its own runoff plus everything upstream. */
+  readonly flow: Float32Array;
 
   private readonly rowStart: Int32Array;
 
@@ -56,8 +66,10 @@ export class HexMap {
     }
 
     this.ground = new Float32Array(this.count);
-    this.water = new Float32Array(this.count).fill(NaN);
+    this.water = new Float32Array(this.count);
     this.waterBody = new Int32Array(this.count);
+    this.downstream = new Int32Array(this.count).fill(-1);
+    this.flow = new Float32Array(this.count);
   }
 
   /** Tile index for (q, r), or -1 if outside the map. */
@@ -80,5 +92,10 @@ export class HexMap {
   /** Water depth (m); 0 for dry land. */
   depth(i: number): number {
     return this.isWater(i) ? this.water[i]! - this.ground[i]! : 0;
+  }
+
+  /** Altitude of the visible surface: the water surface for water tiles, else the ground. */
+  surface(i: number): number {
+    return this.isWater(i) ? this.water[i]! : this.ground[i]!;
   }
 }

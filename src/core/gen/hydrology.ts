@@ -1,34 +1,58 @@
 import { MinHeap } from '../heap';
 import { DRY, FIRST_LAKE, OCEAN, type HexMap } from '../map';
 
+export interface HydrologyParams {
+  /** Closed basins become lakes only if at least this deep (m)… */
+  minLakeDepthM: number;
+  /** …and at most this many tiles; others fill with sediment. */
+  maxLakeTiles: number;
+  /** Precipitation on every non-ocean tile (mm/year); all of it becomes surface runoff. */
+  precipitationMm: number;
+  /** Tile width (km), for tile area. */
+  tileSizeKm: number;
+  /**
+   * Water-table model: depth below ground = factor × (drop to the downstream tile
+   * + that tile's water-table depth). 0 puts the water table at the surface.
+   */
+  waterTableDepthFactor: number;
+  /** Flow (m³/s) from which surface water counts as a river; rivers keep the water table at the surface. */
+  riverMinFlow: number;
+}
+
 export interface HydrologyResult {
   lakeCount: number;
-  /** Basins filled with sediment because they were too shallow to hold a lake. */
+  /** Basins filled with sediment instead of becoming lakes. */
   filledBasins: number;
+  /** Tiles carrying at least `riverMinFlow`. */
+  riverTiles: number;
 }
 
 const EPS = 1e-3;
+const SECONDS_PER_YEAR = 365.25 * 24 * 3600;
 
 /**
- * Decides which tiles are under water and sets their water surface.
+ * Everything about water on the map:
  *
- * 1. Ocean: every tile below sea level that connects to the map edge through
- *    tiles below sea level. Its surface is sea level (0 m).
- * 2. Spill levels by priority-flood: for each land tile, the lowest level water
- *    would have to rise to before it could drain to the sea.
- * 3. Wherever the spill level is above the ground there is a closed basin.
- *    Basins at least `minLakeDepthM` deep and at most `maxLakeTiles` in area
- *    become lakes with their surface at the spill level. The rest are filled in
- *    (ground raised to the spill level), leaving land that drains to the sea.
+ * 1. Ocean: tiles below sea level connected to the map edge through tiles below
+ *    sea level. Surface at sea level (0 m).
+ * 2. Priority-flood from the sea: for each tile, the lowest level water would
+ *    have to rise to before it could drain to the sea (its spill level).
+ * 3. Closed basins (spill level above ground) become lakes with their surface at
+ *    the spill level if deep and small enough, otherwise they fill with sediment.
+ * 4. Drainage: each land tile sends its water to its lowest neighbour. On flats
+ *    and in lakes, where no neighbour is lower, water follows the priority-flood
+ *    path, which always leads to the sea.
+ * 5. Runoff: every non-ocean tile contributes a fixed precipitation that
+ *    accumulates downstream.
+ * 6. Water table: under rivers and lakes it is at the surface; elsewhere it lies
+ *    below ground by a fraction of the local relief.
  */
-export function applyHydrology(
-  map: HexMap,
-  lakes: { minLakeDepthM: number; maxLakeTiles: number },
-  seaLevel = 0,
-): HydrologyResult {
-  const { count, ground, water, waterBody, neighbors } = map;
+export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): HydrologyResult {
+  const { count, ground, water, waterBody, neighbors, downstream, flow } = map;
   waterBody.fill(DRY);
-  water.fill(NaN);
+  water.fill(0);
+  downstream.fill(-1);
+  flow.fill(0);
 
   // 1. Ocean flood-fill from the edge.
   const stack: number[] = [];
@@ -51,8 +75,12 @@ export function applyHydrology(
   for (let i = 0; i < count; i++) if (waterBody[i] === OCEAN) water[i] = seaLevel;
 
   // 2. Priority-flood. Seeds: the ocean, plus land on the map edge (drains off the map).
+  // `parent` is the tile each one was reached from; `order` lists non-ocean tiles
+  // in the order processed, which is non-decreasing in spill level.
   const level = new Float32Array(count);
+  const parent = new Int32Array(count).fill(-1);
   const done = new Uint8Array(count);
+  const order: number[] = [];
   const heap = new MinHeap();
   for (let i = 0; i < count; i++) {
     if (waterBody[i] === OCEAN) level[i] = seaLevel;
@@ -63,10 +91,12 @@ export function applyHydrology(
   }
   while (heap.size > 0) {
     const i = heap.pop()!;
+    if (waterBody[i] !== OCEAN) order.push(i);
     for (let d = 0; d < 6; d++) {
       const n = neighbors[i * 6 + d]!;
       if (n < 0 || done[n]) continue;
       done[n] = 1;
+      parent[n] = i;
       level[n] = Math.max(ground[n]!, level[i]!);
       heap.push(n, level[n]!);
     }
@@ -77,7 +107,6 @@ export function applyHydrology(
   const seen = new Uint8Array(count);
   let nextLake = FIRST_LAKE;
   let filledBasins = 0;
-
   for (let start = 0; start < count; start++) {
     if (seen[start] || !inBasin(start)) continue;
     const surface = level[start]!;
@@ -95,8 +124,7 @@ export function applyHydrology(
         }
       }
     }
-
-    if (deepest >= lakes.minLakeDepthM && tiles.length <= lakes.maxLakeTiles) {
+    if (deepest >= p.minLakeDepthM && tiles.length <= p.maxLakeTiles) {
       const id = nextLake++;
       for (const i of tiles) {
         waterBody[i] = id;
@@ -107,6 +135,51 @@ export function applyHydrology(
       for (const i of tiles) ground[i] = surface;
     }
   }
+  // From here on, every non-ocean tile's visible surface equals its spill level,
+  // so moving to a strictly lower neighbour, or to the priority-flood parent,
+  // always moves earlier in `order`: drainage can't loop.
 
-  return { lakeCount: nextLake - FIRST_LAKE, filledBasins };
+  // 4. Drainage direction.
+  for (const i of order) {
+    let best = -1;
+    let bestH = waterBody[i] === DRY ? ground[i]! - EPS : -Infinity;
+    if (waterBody[i] === DRY) {
+      for (let d = 0; d < 6; d++) {
+        const n = neighbors[i * 6 + d]!;
+        if (n < 0) continue;
+        const h = map.surface(n);
+        if (h < bestH) {
+          bestH = h;
+          best = n;
+        }
+      }
+    }
+    downstream[i] = best >= 0 ? best : parent[i]!;
+  }
+
+  // 5. Runoff accumulation, upstream to downstream.
+  const tileAreaM2 = (Math.sqrt(3) / 2) * (p.tileSizeKm * 1000) ** 2;
+  const runoff = ((p.precipitationMm / 1000) * tileAreaM2) / SECONDS_PER_YEAR;
+  for (let k = order.length - 1; k >= 0; k--) {
+    const i = order[k]!;
+    flow[i] = flow[i]! + runoff;
+    const j = downstream[i]!;
+    if (j >= 0 && waterBody[j] !== OCEAN) flow[j] = flow[j]! + flow[i]!;
+  }
+
+  // 6. Water table, downstream to upstream.
+  let riverTiles = 0;
+  for (const i of order) {
+    if (waterBody[i] !== DRY) continue;
+    const g = ground[i]!;
+    const j = downstream[i]!;
+    if (flow[i]! >= p.riverMinFlow) riverTiles++;
+    if (j < 0 || flow[i]! >= p.riverMinFlow) {
+      water[i] = g;
+    } else {
+      water[i] = g - p.waterTableDepthFactor * (g - water[j]!);
+    }
+  }
+
+  return { lakeCount: nextLake - FIRST_LAKE, filledBasins, riverTiles };
 }

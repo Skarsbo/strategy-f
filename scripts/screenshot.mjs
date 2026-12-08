@@ -1,7 +1,8 @@
 // Renders the app headless and saves screenshots to shots/.
 //
-//   npm run shot -- [--seed S] [--size N] [--zoom]
+//   npm run shot -- [--seed S] [--size N] [--zoom] [--river]
 //
+// --river saves an extra close-up of the largest river confluence.
 // --zoom also exercises navigation (wheel zoom toward a point, middle-drag pan)
 // and saves a second, zoomed-in screenshot with a hovered tile.
 // Uses the system Chromium (CHROMIUM env var to override).
@@ -18,6 +19,7 @@ const opt = (name, dflt) => {
 const seed = opt('seed', 'strategy');
 const size = opt('size', '55');
 const zoom = args.includes('--zoom');
+const river = args.includes('--river');
 
 mkdirSync('shots', { recursive: true });
 const server = await createServer({ server: { port: 0 }, logLevel: 'error' });
@@ -59,6 +61,35 @@ try {
     console.log('after zoom/pan:', JSON.stringify(info));
     await page.screenshot({ path: `${base}-zoom.png` });
     console.log(`saved ${base}-zoom.png`);
+  }
+
+  if (river) {
+    await page.evaluate(() => {
+      const { camera, map: gen } = window.strategy;
+      const m = gen.map;
+      const minFlow = gen.params.riverMinFlow;
+      // Tile with the most river inflows, ties broken by flow.
+      let best = -1;
+      let bestScore = -1;
+      for (let j = 0; j < m.count; j++) {
+        if (m.waterBody[j] !== 0) continue;
+        let n = 0;
+        for (let d = 0; d < 6; d++) {
+          const i = m.neighbors[j * 6 + d];
+          if (i >= 0 && m.downstream[i] === j && m.flow[i] >= minFlow) n++;
+        }
+        const score = n * 1e6 + m.flow[j];
+        if (score > bestScore) [best, bestScore] = [j, score];
+      }
+      const size = 10 / Math.sqrt(3);
+      const x = size * (Math.sqrt(3) * m.q[best] + (Math.sqrt(3) / 2) * m.r[best]);
+      const y = size * 1.5 * m.r[best];
+      camera.zoomAt(800, 500, 6 / camera.scale);
+      camera.centerOn(x, y);
+    });
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${base}-river.png` });
+    console.log(`saved ${base}-river.png`);
   }
 
   if (errors.length) {

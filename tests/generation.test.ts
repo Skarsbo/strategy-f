@@ -44,7 +44,7 @@ describe('hydrology', () => {
     map.ground[deep] = 40; // 60 m below its rim
     map.ground[shallow] = 95; // 5 m below its rim
 
-    const res = applyHydrology(map, { minLakeDepthM: 20, maxLakeTiles: 10 });
+    const res = applyHydrology(map, { ...DEFAULT_PARAMS, minLakeDepthM: 20, maxLakeTiles: 10 });
     expect(res.lakeCount).toBe(1);
     expect(map.waterBody[deep]).toBe(FIRST_LAKE);
     expect(map.water[deep]).toBe(100);
@@ -91,14 +91,18 @@ describe('generateMap', () => {
         const wb = map.waterBody[i]!;
         expect(Number.isFinite(g)).toBe(true);
         if (wb === DRY) {
-          expect(Number.isNaN(map.water[i]!)).toBe(true);
           expect(g).toBeGreaterThanOrEqual(0);
+          // Water table: below or at the ground, at the ground along rivers.
+          expect(map.water[i]!).toBeLessThanOrEqual(g);
+          if (map.flow[i]! >= DEFAULT_PARAMS.riverMinFlow) expect(map.water[i]).toBe(g);
         } else {
           expect(map.water[i]!).toBeGreaterThan(g);
           if (wb === OCEAN) expect(map.water[i]).toBe(0);
           else expect(map.water[i]!).toBeGreaterThanOrEqual(0);
         }
       }
+
+      checkDrainage(map);
 
       // Every dry tile drains to the sea: re-running hydrology finds no new basins.
       const before = Array.from(map.waterBody);
@@ -111,3 +115,31 @@ describe('generateMap', () => {
     });
   }
 });
+
+/** Drainage reaches the sea without loops or uphill steps, and conserves water. */
+function checkDrainage(map: HexMap) {
+  const perTile = Math.min(...Array.from(map.flow).filter((f) => f > 0));
+  let nonOcean = 0;
+  let intoSea = 0;
+  for (let i = 0; i < map.count; i++) {
+    if (map.waterBody[i] === OCEAN) {
+      expect(map.flow[i]).toBe(0);
+      continue;
+    }
+    nonOcean++;
+    const j = map.downstream[i]!;
+    if (j < 0 || map.waterBody[j] === OCEAN) intoSea += map.flow[i]!;
+    if (j >= 0) {
+      expect(map.surface(j)).toBeLessThanOrEqual(map.surface(i) + 1e-3);
+      if (map.waterBody[j] !== OCEAN) expect(map.flow[j]!).toBeGreaterThan(map.flow[i]!);
+    }
+    // Following the flow ends at the sea within `count` steps.
+    let k = i;
+    let steps = 0;
+    while (k >= 0 && map.waterBody[k] !== OCEAN) {
+      k = map.downstream[k]!;
+      expect(++steps).toBeLessThanOrEqual(map.count);
+    }
+  }
+  expect(intoSea).toBeCloseTo(nonOcean * perTile, 0);
+}

@@ -96,3 +96,11 @@ export function radiusForTilesAcross(tilesAcross: number): number {
 export function hexagonTileCount(radius: number): number {
   return 3 * radius * radius + 3 * radius + 1;
 }
+
+/**
+ * Indices (into hexCorners) of the two corners of the edge shared with the
+ * neighbour in direction `d` (DIRECTIONS order).
+ */
+export function edgeCornerIndices(d: number): [number, number] {
+  return [(6 - d) % 6, (7 - d) % 6];
+}

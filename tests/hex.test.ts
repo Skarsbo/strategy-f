@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DIRECTIONS,
+  edgeCornerIndices,
   hexCorners,
   hexDistance,
   hexToPixel,
@@ -51,6 +52,19 @@ describe('hex math', () => {
         }
       }
     }
+  });
+
+  it('finds the edge shared with each neighbour', () => {
+    const size = 2;
+    const c = hexCorners(0, 0, size);
+    DIRECTIONS.forEach((dir, d) => {
+      const [a, b] = edgeCornerIndices(d);
+      const mid = { x: (c[2 * a]! + c[2 * b]!) / 2, y: (c[2 * a + 1]! + c[2 * b + 1]!) / 2 };
+      const n = hexToPixel(dir.q, dir.r, size);
+      // The edge midpoint lies halfway to the neighbour's centre.
+      expect(mid.x).toBeCloseTo(n.x / 2, 9);
+      expect(mid.y).toBeCloseTo(n.y / 2, 9);
+    });
   });
 
   it('converts tiles-across to radius', () => {

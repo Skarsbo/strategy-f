@@ -40,26 +40,33 @@ export class Panel {
     this.stats.textContent = [
       `${s.tiles.toLocaleString()} tiles · ${tilesAcross * tileSizeKm} km across`,
       `Land ${pct(s.landTiles)} · ${s.landmasses} landmasses`,
-      `Lakes ${s.lakeCount} (${s.lakeTiles} tiles)`,
+      `Lakes ${s.lakeCount} (${s.lakeTiles} tiles) · river tiles ${s.riverTiles}`,
       `Highest ${fmtM(s.highestM)} · deepest ${fmtM(s.deepestM)}`,
       `Generated in ${s.generationMs.toFixed(0)} ms`,
     ].join('\n');
   }
 
-  showTile(map: HexMap | null, i: number): void {
+  showTile(map: HexMap | null, i: number, riverMinFlow: number): void {
     if (!map || i < 0) {
       this.tile.hidden = true;
       return;
     }
-    const wb = map.waterBody[i];
-    const kind = wb === DRY ? 'Land' : wb === OCEAN ? 'Ocean' : `Lake #${wb! - 1}`;
+    const wb = map.waterBody[i]!;
+    const kind = wb === DRY ? 'Land' : wb === OCEAN ? 'Ocean' : `Lake #${wb - 1}`;
     const lines = [`${kind}  (q ${map.q[i]}, r ${map.r[i]})`];
     if (wb === DRY) {
-      lines.push(`Altitude ${fmtM(map.ground[i]!)}`);
+      const g = map.ground[i]!;
+      lines.push(`Altitude ${fmtM(g)}`);
+      lines.push(`Water table ${fmtM(map.water[i]!)} (${fmtM(g - map.water[i]!)} down)`);
     } else {
       lines.push(`Water surface ${fmtM(map.water[i]!)}`);
       lines.push(`${wb === OCEAN ? 'Seabed' : 'Lakebed'} ${fmtM(map.ground[i]!)}`);
       lines.push(`Depth ${fmtM(map.depth(i))}`);
+    }
+    if (wb !== OCEAN) {
+      const f = map.flow[i]!;
+      const river = wb === DRY && f >= riverMinFlow ? ' · river' : '';
+      lines.push(`Outflow ${f.toFixed(f < 100 ? 1 : 0)} m³/s${river}`);
     }
     this.tile.textContent = lines.join('\n');
     this.tile.hidden = false;

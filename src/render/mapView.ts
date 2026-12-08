@@ -1,7 +1,8 @@
 import { Container, Graphics } from 'pixi.js';
-import { hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
+import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { lakeColor, landColor, shade, waterColor } from './palette';
+import { drawRivers } from './rivers';
 
 export interface Bounds {
   minX: number;
@@ -18,12 +19,15 @@ export class MapView {
   readonly root = new Container();
   private terrain = new Graphics();
   private grid = new Graphics();
+  private coast = new Graphics();
+  private rivers = new Graphics();
   private highlight = new Graphics();
   private map: HexMap | null = null;
   private size = 1;
+  private riverMinFlow = Infinity;
 
   constructor() {
-    this.root.addChild(this.terrain, this.grid, this.highlight);
+    this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.highlight);
   }
 
   /** Centre-to-corner hex size in world units (km). */
@@ -31,14 +35,23 @@ export class MapView {
     return this.size;
   }
 
-  setMap(map: HexMap, tileSizeKm: number): void {
+  setMap(map: HexMap, tileSizeKm: number, riverMinFlow: number): void {
     this.map = map;
     this.size = sizeForWidth(tileSizeKm);
+    this.riverMinFlow = riverMinFlow;
     this.redraw();
   }
 
   setGridVisible(visible: boolean): void {
     this.grid.visible = visible;
+  }
+
+  setRiversVisible(visible: boolean): void {
+    this.rivers.visible = visible;
+  }
+
+  get riversVisible(): boolean {
+    return this.rivers.visible;
   }
 
   get gridVisible(): boolean {
@@ -68,6 +81,8 @@ export class MapView {
     const s = this.size;
     this.terrain.clear();
     this.grid.clear();
+    this.coast.clear();
+    this.rivers.clear();
     this.highlight.clear();
 
     for (let i = 0; i < map.count; i++) {
@@ -80,7 +95,23 @@ export class MapView {
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
       this.grid.poly(hexCorners(x, y, s));
     }
-    this.grid.stroke({ color: 0x000000, alpha: 0.22, pixelLine: true });
+    this.grid.stroke({ color: 0x000000, alpha: 0.09, pixelLine: true });
+
+    // Shorelines: edges between land and water (sea or lake).
+    for (let i = 0; i < map.count; i++) {
+      if (map.isWater(i)) continue;
+      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
+      const c = hexCorners(x, y, s);
+      for (let d = 0; d < 6; d++) {
+        const n = map.neighbors[i * 6 + d]!;
+        if (n < 0 || !map.isWater(n)) continue;
+        const [a, b] = edgeCornerIndices(d);
+        this.coast.moveTo(c[2 * a]!, c[2 * a + 1]!).lineTo(c[2 * b]!, c[2 * b + 1]!);
+      }
+    }
+    this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
+
+    drawRivers(this.rivers, map, s, this.riverMinFlow);
   }
 }
 
@@ -93,6 +124,6 @@ function tileColor(map: HexMap, i: number): number {
   const nw = map.neighbors[i * 6 + NW]!;
   const base = landColor(map.ground[i]!);
   if (nw < 0) return base;
-  const rise = map.ground[i]! - Math.max(map.ground[nw]!, map.water[nw]! || 0);
+  const rise = map.ground[i]! - map.surface(nw);
   return shade(base, 1 + Math.max(-0.18, Math.min(0.18, rise / 1500)));
 }

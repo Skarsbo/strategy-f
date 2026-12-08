@@ -31,6 +31,7 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
   const detail = makeFbm(rng.fork('detail'), { octaves: 5 });
   const ridges = makeRidged(rng.fork('ridges'), { octaves: 4 });
   const seabed = makeFbm(rng.fork('seabed'), { octaves: 3 });
+  const edgeNoise = makeFbm(rng.fork('edge'), { octaves: 3 });
   const islands = placeIslands(rng.fork('islands'), p, R);
 
   // Noise frequencies in cycles per km, so features keep their real-world size
@@ -40,6 +41,9 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
   const detailFreq = 1 / 90;
   const ridgeFreq = 1 / 160;
   const seabedFreq = 1 / 200;
+  const edgeFreq = 1 / 150;
+  // Distance from the centre to the middle of a map side (the inscribed circle).
+  const insideKm = inscribedRadiusKm(R, p.tileSizeKm);
 
   const shape = new Float32Array(map.count);
   let maxShape = 0;
@@ -74,9 +78,13 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
       s += Math.max(0, ridges(wx * ridgeFreq, wy * ridgeFreq) - 0.25) * inland * p.mountainStrength;
     }
 
-    // Keep the outer rings open ocean: tile 0 rings from the edge is deep water.
-    const ringsFromEdge = R - hexLength(q, r);
-    s = Math.min(s, -0.6 + ringsFromEdge * 0.18);
+    // Fade to open ocean towards the map edge. The fade follows a noisy circle
+    // rather than the hexagonal border, so it doesn't leave contours parallel to it.
+    const e = Math.hypot(x, y) / insideKm + 0.07 * edgeNoise(x * edgeFreq, y * edgeFreq);
+    const fade = smoothstep(0.78, 1.0, e);
+    s = s * (1 - fade) + OPEN_OCEAN * fade;
+    // Guarantee: the outermost ring is always water.
+    if (hexLength(q, r) === R) s = Math.min(s, -0.3);
 
     shape[i] = s;
     if (s > maxShape) maxShape = s;
@@ -109,11 +117,11 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
 
 /** Scatter outlying islands in a ring around the main island, keeping them apart. */
 export function placeIslands(rng: Rng, p: MapParams, radius: number): IslandSeed[] {
-  const mapRadiusKm = radius * p.tileSizeKm;
+  const insideKm = inscribedRadiusKm(radius, p.tileSizeKm);
   const target =
     p.islandCount === 'auto' ? Math.round(radius * 0.45) : Math.max(0, Math.floor(p.islandCount));
-  const inner = p.islandBandInner * mapRadiusKm;
-  const outer = p.islandBandOuter * mapRadiusKm;
+  const inner = p.islandBandInner * insideKm;
+  const outer = p.islandBandOuter * insideKm;
   const gapKm = 1.5 * p.tileSizeKm;
 
   const out: IslandSeed[] = [];
@@ -121,12 +129,12 @@ export function placeIslands(rng: Rng, p: MapParams, radius: number): IslandSeed
     const angle = rng.range(0, Math.PI * 2);
     // sqrt for uniform density over the ring's area.
     const dist = Math.sqrt(rng.range(inner * inner, outer * outer));
-    const radiusKm = rng.range(1.0, 3.5) * p.tileSizeKm;
+    const radiusKm = rng.range(p.islandSizeTiles[0], p.islandSizeTiles[1]) * p.tileSizeKm;
     const cand: IslandSeed = {
       x: Math.cos(angle) * dist,
       y: Math.sin(angle) * dist,
       radiusKm,
-      strength: rng.range(0.25, 0.6),
+      strength: rng.range(0.2, 0.45),
     };
     const clear = out.every(
       (o) => Math.hypot(o.x - cand.x, o.y - cand.y) > o.radiusKm + cand.radiusKm + gapKm,
@@ -138,6 +146,13 @@ export function placeIslands(rng: Rng, p: MapParams, radius: number): IslandSeed
 
 /** Shape value the land surface levels off at, before mountains are added. */
 const LOWLAND = 0.25;
+/** Shape value of the open ocean at the map edge. */
+const OPEN_OCEAN = -0.7;
+
+/** Centre to the middle of a side of the map hexagon (km). */
+function inscribedRadiusKm(radius: number, tileSizeKm: number): number {
+  return radius * tileSizeKm * (Math.sqrt(3) / 2);
+}
 
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

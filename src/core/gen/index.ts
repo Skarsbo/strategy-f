@@ -11,6 +11,7 @@ export interface MapStats {
   oceanTiles: number;
   lakeTiles: number;
   lakeCount: number;
+  riverTiles: number;
   /** Separate landmasses (connected dry-land regions). */
   landmasses: number;
   highestM: number;
@@ -33,12 +34,12 @@ export function generateMap(params: MapParams): GeneratedMap {
   generateTerrain(map, params, rng.fork('terrain'));
   const hydro = applyHydrology(map, params);
 
-  const stats = computeStats(map, hydro.lakeCount);
+  const stats = computeStats(map, hydro.lakeCount, hydro.riverTiles);
   stats.generationMs = performance.now() - t0;
   return { map, params, stats };
 }
 
-function computeStats(map: HexMap, lakeCount: number): MapStats {
+function computeStats(map: HexMap, lakeCount: number, riverTiles: number): MapStats {
   let land = 0;
   let ocean = 0;
   let lake = 0;
@@ -58,6 +59,7 @@ function computeStats(map: HexMap, lakeCount: number): MapStats {
     oceanTiles: ocean,
     lakeTiles: lake,
     lakeCount,
+    riverTiles,
     landmasses: countLandmasses(map),
     highestM: highest,
     deepestM: deepest,

@@ -39,14 +39,14 @@ async function main() {
     }
     hovered = idx;
     view.setHighlight(idx, 1 / camera.scale);
-    panel.showTile(current?.map ?? null, idx);
+    panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity);
   };
 
   const generate = (seed: string, tilesAcross: number) => {
     const across = clampOdd(tilesAcross);
     const params = { ...DEFAULT_PARAMS, seed, tilesAcross: across };
     current = generateMap(params);
-    view.setMap(current.map, params.tileSizeKm);
+    view.setMap(current.map, params.tileSizeKm, params.riverMinFlow);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(seed, across);
@@ -85,6 +85,10 @@ async function main() {
       case 'G':
         view.setGridVisible(!view.gridVisible);
         panel.setGridChecked(view.gridVisible);
+        break;
+      case 'r':
+      case 'R':
+        view.setRiversVisible(!view.riversVisible);
         break;
       case 'f':
       case 'F':
