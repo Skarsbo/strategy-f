@@ -1,0 +1,71 @@
+// Renders the app headless and saves screenshots to shots/.
+//
+//   npm run shot -- [--seed S] [--size N] [--zoom]
+//
+// --zoom also exercises navigation (wheel zoom toward a point, middle-drag pan)
+// and saves a second, zoomed-in screenshot with a hovered tile.
+// Uses the system Chromium (CHROMIUM env var to override).
+
+import { mkdirSync } from 'node:fs';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+
+const args = process.argv.slice(2);
+const opt = (name, dflt) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 ? args[i + 1] : dflt;
+};
+const seed = opt('seed', 'strategy');
+const size = opt('size', '55');
+const zoom = args.includes('--zoom');
+
+mkdirSync('shots', { recursive: true });
+const server = await createServer({ server: { port: 0 }, logLevel: 'error' });
+await server.listen();
+const url = server.resolvedUrls.local[0];
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+try {
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}`);
+  await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
+  await page.waitForTimeout(300);
+  const base = `shots/${seed}-${size}`;
+  await page.screenshot({ path: `${base}.png` });
+  console.log(`saved ${base}.png`);
+
+  if (zoom) {
+    // Zoom toward a point right of centre, then pan with the middle button.
+    await page.mouse.move(1000, 500);
+    for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -300);
+    await page.mouse.move(800, 500);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(600, 400, { steps: 8 });
+    await page.mouse.up({ button: 'middle' });
+    await page.mouse.move(800, 500);
+    await page.waitForTimeout(200);
+    const info = await page.evaluate(() => ({
+      scale: window.strategy.camera.scale,
+      hovered: window.strategy.hovered,
+      tile: document.getElementById('tile').textContent,
+    }));
+    console.log('after zoom/pan:', JSON.stringify(info));
+    await page.screenshot({ path: `${base}-zoom.png` });
+    console.log(`saved ${base}-zoom.png`);
+  }
+
+  if (errors.length) {
+    console.error('page errors:\n' + errors.join('\n'));
+    process.exitCode = 1;
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}

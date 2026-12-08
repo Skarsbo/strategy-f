@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Strategy — map generator</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <form id="panel" class="hud" autocomplete="off">
+      <h1>Map generator</h1>
+      <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
+      <label>Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
+      <div class="row">
+        <button type="submit">Generate</button>
+        <button type="button" id="random">New seed</button>
+      </div>
+      <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
+      <div id="stats" class="muted"></div>
+    </form>
+
+    <div id="tile" class="hud" hidden></div>
+
+    <div id="help" class="hud muted">
+      Middle-drag: pan · Wheel: zoom · Home: fit · G: grid · F: fullscreen
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

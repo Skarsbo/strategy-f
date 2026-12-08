@@ -1,0 +1,84 @@
+import { DIRECTIONS, hexLength, hexagonTileCount } from './hex';
+
+/** waterBody value for dry land. */
+export const DRY = 0;
+/** waterBody value for the sea. Lakes are numbered from FIRST_LAKE upwards. */
+export const OCEAN = 1;
+export const FIRST_LAKE = 2;
+
+/**
+ * A hexagon-shaped map of radius `radius` (2·radius + 1 tiles across).
+ *
+ * Tiles are stored in flat typed arrays indexed 0…count-1, row by row
+ * (r = -radius … radius, q ascending within each row). All altitudes are in
+ * metres relative to sea level.
+ */
+export class HexMap {
+  readonly radius: number;
+  readonly count: number;
+  readonly q: Int16Array;
+  readonly r: Int16Array;
+  /** 6 neighbour indices per tile, in DIRECTIONS order; -1 where off the map. */
+  readonly neighbors: Int32Array;
+  /** Ground altitude (m). For water tiles this is the seabed or lakebed. */
+  readonly ground: Float32Array;
+  /** Water surface altitude (m); NaN for dry land. */
+  readonly water: Float32Array;
+  /** DRY, OCEAN, or a lake id ≥ FIRST_LAKE. */
+  readonly waterBody: Int32Array;
+
+  private readonly rowStart: Int32Array;
+
+  constructor(radius: number) {
+    this.radius = radius;
+    this.count = hexagonTileCount(radius);
+    this.q = new Int16Array(this.count);
+    this.r = new Int16Array(this.count);
+    this.rowStart = new Int32Array(2 * radius + 1);
+
+    let i = 0;
+    for (let r = -radius; r <= radius; r++) {
+      this.rowStart[r + radius] = i;
+      const qMin = Math.max(-radius, -r - radius);
+      const qMax = Math.min(radius, -r + radius);
+      for (let q = qMin; q <= qMax; q++, i++) {
+        this.q[i] = q;
+        this.r[i] = r;
+      }
+    }
+
+    this.neighbors = new Int32Array(this.count * 6);
+    for (let t = 0; t < this.count; t++) {
+      for (let d = 0; d < 6; d++) {
+        const dir = DIRECTIONS[d]!;
+        this.neighbors[t * 6 + d] = this.indexOf(this.q[t]! + dir.q, this.r[t]! + dir.r);
+      }
+    }
+
+    this.ground = new Float32Array(this.count);
+    this.water = new Float32Array(this.count).fill(NaN);
+    this.waterBody = new Int32Array(this.count);
+  }
+
+  /** Tile index for (q, r), or -1 if outside the map. */
+  indexOf(q: number, r: number): number {
+    const R = this.radius;
+    if (hexLength(q, r) > R) return -1;
+    const qMin = Math.max(-R, -r - R);
+    return this.rowStart[r + R]! + (q - qMin);
+  }
+
+  /** True for tiles on the outermost ring. */
+  isEdge(i: number): boolean {
+    return hexLength(this.q[i]!, this.r[i]!) === this.radius;
+  }
+
+  isWater(i: number): boolean {
+    return this.waterBody[i] !== DRY;
+  }
+
+  /** Water depth (m); 0 for dry land. */
+  depth(i: number): number {
+    return this.isWater(i) ? this.water[i]! - this.ground[i]! : 0;
+  }
+}
