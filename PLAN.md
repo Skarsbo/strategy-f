@@ -46,7 +46,7 @@ scripts/       tooling (headless screenshots)
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
-| 8 | Web deployment for phone testing (GitHub → Pages, Railway or Cloudflare) | next |
+| 8 | Web deployment: GitHub Pages via Actions on every push to main (https://skarsbo.github.io/strategy-f/) | done |
 | 9 | Desktop packaging (Electron or Tauri) | todo |
 
 ## Ideas / open items

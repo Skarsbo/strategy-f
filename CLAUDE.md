@@ -13,6 +13,11 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.
 
+## Deployment
+
+Repo: github.com/Skarsbo/strategy-f (public). Every push to `main` runs tests, builds and deploys to
+https://skarsbo.github.io/strategy-f/ (`.github/workflows/pages.yml`). Push only when the user asks.
+
 ## Conventions
 
 - `src/core` is pure, deterministic logic with no rendering imports. All randomness comes from `createRng(seed).fork(label)`.
