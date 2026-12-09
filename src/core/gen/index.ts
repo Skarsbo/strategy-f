@@ -2,6 +2,7 @@ import { radiusForTilesAcross } from '../hex';
 import { DRY, HexMap, OCEAN } from '../map';
 import { MAX_TILES_ACROSS, MIN_TILES_ACROSS, type MapParams } from '../params';
 import { createRng } from '../rng';
+import { applyGlaciation, markWaterfalls } from './glaciation';
 import { applyHydrology } from './hydrology';
 import { generateTerrain } from './terrain';
 
@@ -12,6 +13,14 @@ export interface MapStats {
   lakeTiles: number;
   lakeCount: number;
   riverTiles: number;
+  /** Tiles under ice at the last glacial maximum. */
+  glaciatedTiles: number;
+  /** Glaciers that reached the sea. */
+  tidewaterGlaciers: number;
+  /** Ocean tiles in glacier-carved troughs. */
+  fjordTiles: number;
+  /** Waterfalls where rivers leave hanging valleys. */
+  waterfalls: number;
   /** Separate landmasses (connected dry-land regions). */
   landmasses: number;
   highestM: number;
@@ -32,9 +41,17 @@ export function generateMap(params: MapParams): GeneratedMap {
   const rng = createRng(params.seed);
 
   generateTerrain(map, params, rng.fork('terrain'));
+  // The pre-glacial landscape's drainage guides the ice; afterwards the water
+  // settles into the carved landscape.
+  applyHydrology(map, params);
+  const ice = applyGlaciation(map, params);
   const hydro = applyHydrology(map, params);
+  const waterfalls = markWaterfalls(map, params.riverMinFlow);
 
   const stats = computeStats(map, hydro.lakeCount, hydro.riverTiles);
+  stats.glaciatedTiles = ice.glaciatedTiles;
+  stats.tidewaterGlaciers = ice.tidewater;
+  stats.waterfalls = waterfalls;
   stats.generationMs = performance.now() - t0;
   return { map, params, stats };
 }
@@ -60,11 +77,24 @@ function computeStats(map: HexMap, lakeCount: number, riverTiles: number): MapSt
     lakeTiles: lake,
     lakeCount,
     riverTiles,
+    glaciatedTiles: 0,
+    tidewaterGlaciers: 0,
+    waterfalls: 0,
+    fjordTiles: countFjordTiles(map),
     landmasses: countLandmasses(map),
     highestM: highest,
     deepestM: deepest,
     generationMs: 0,
   };
+}
+
+/** Ocean tiles carved by ice below the pre-glacial seabed or coast. */
+export function countFjordTiles(map: HexMap): number {
+  let n = 0;
+  for (let i = 0; i < map.count; i++) {
+    if (map.waterBody[i] === OCEAN && map.glacialErosion[i]! > 0 && map.ground[i]! + map.glacialErosion[i]! >= 0) n++;
+  }
+  return n;
 }
 
 /** Connected regions of non-ocean tiles (lakes count as part of their landmass). */

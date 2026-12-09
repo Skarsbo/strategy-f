@@ -7,7 +7,10 @@
   Vitest for unit tests, Playwright (system Chromium) for headless screenshots.
   The desktop wrapper (Electron or Tauri) and the mobile wrapper (Tauri 2 mobile or Capacitor) are chosen later.
   Measure WebGL performance in Tauri's WebKitGTK on Linux before picking a wrapper.
-- **Map:** pointy-top hex tiles in one big flat-top hexagon. Tiles across is a setting (default 55). Tiles are 10 km wide.
+- **Map:** pointy-top hex tiles in one big flat-top hexagon. Tiles across (default 55) and tile size (default 10 km)
+  are settings. Generation is written in km and m, not tiles, so the tile size only changes the resolution:
+  2 km tiles × 275 across give the same 550 km world in much finer detail.
+  Use `?size=275&tile=2` in the address.
 - **Altitude:** metres relative to sea level. Every tile has a ground altitude (the seabed or lakebed under water)
   and a water level. For the ocean the water level is the sea surface (0 m); for lakes it is the spill level.
   For land it is the water table.
@@ -42,6 +45,7 @@ scripts/       tooling (headless screenshots)
 | 3 | Terrain: central island, scattered islands, mountain ranges, continental shelf | done (first pass) |
 | 4 | Water: ocean flood-fill, lakes via priority-flood, sediment-filled basins | done |
 | 4b | Drainage, runoff accumulation, rivers, water table | done (first pass) |
+| 4c | Ice age: glaciers, U-shaped valleys, overdeepened lakes, fjords, end moraines, hanging-valley waterfalls | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -49,7 +53,33 @@ scripts/       tooling (headless screenshots)
 | 8 | Web deployment: GitHub Pages via Actions on every push to main (https://skarsbo.github.io/strategy-f/) | done |
 | 9 | Desktop packaging (Electron or Tauri) | todo |
 
+## Glaciation model (`src/core/gen/glaciation.ts`)
+
+The pipeline is terrain → hydrology → glaciation → hydrology again. The first hydrology pass finds the ocean; the second
+settles water into the carved landscape.
+
+- **Mass balance:** ice gain or loss per year = 0.007 × (surface − snowline at the glacial maximum, 1000 m), capped
+  at +2 m/yr. Every mountain range high enough gets ice.
+- **Ice flow:** ice runs down a smoothed, pit-filled ice surface (5 km blur) to all lower neighbours, weighted
+  by slope^1.5. It spreads as a sheet on open slopes and gathers in large valleys. The blur stops flow from
+  concentrating in every gully, which carved rows of parallel grooves.
+- **Tidewater glaciers:** glaciers reaching the coast continue out to sea. Calving lets 20% survive each
+  10 km, and they head for the deepest water.
+- **Carving:** depth = 450 m × √(discharge / 1 km³ per yr), at most 1500 m, across a U-shaped trough whose width grows
+  with discharge^0.4. Because depth follows discharge, this gives overdeepened basins (lakes inland, fjords at the coast),
+  shallower sills towards the glacier front, and hanging side valleys.
+- **End moraines:** 60 m of moraine just beyond each glacier front; under water it stays below −20 m and forms
+  the sill.
+- **Glacial lakes:** basins carved by glaciers may become lakes of any size. Other basins are limited
+  to 1000 km².
+- **Waterfalls:** a river that drops ≥ 100 m into a tile carved ≥ 100 m deeper by a glacier with ≥ 4× more ice
+  is a waterfall (shown as a white dot).
+- **Rugged coasts:** low-frequency noise lets mountains reach the sea along some stretches of coast. That is where fjords form.
+
 ## Ideas / open items
+
+- Ice flowing over low passes between valleys (fjord networks), wider troughs, skerries and strandflat at fjord mouths.
+- Glaciation as an optional setting (some worlds without an ice-age history).
 
 - Tile art with coastlines inside the tiles (see `tiles.svg`), instead of flat-coloured tiles.
 - Precipitation varying with climate and altitude (rain shadow); evaporation; infiltration feeding the water table.

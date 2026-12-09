@@ -36,6 +36,12 @@ export class HexMap {
   readonly downstream: Int32Array;
   /** Surface water flowing out of this tile (m³/s): its own runoff plus everything upstream. */
   readonly flow: Float32Array;
+  /** Mean ice discharge through this tile at the last glacial maximum (m³/yr); 0 if never glaciated. */
+  readonly iceFlux: Float32Array;
+  /** Depth of rock removed by glaciers (m). Negative where moraine was deposited. */
+  readonly glacialErosion: Float32Array;
+  /** Height (m) of the waterfall where this tile's river drops out of a hanging valley; 0 if none. */
+  readonly waterfall: Float32Array;
 
   private readonly rowStart: Int32Array;
 
@@ -70,6 +76,14 @@ export class HexMap {
     this.waterBody = new Int32Array(this.count);
     this.downstream = new Int32Array(this.count).fill(-1);
     this.flow = new Float32Array(this.count);
+    this.iceFlux = new Float32Array(this.count);
+    this.glacialErosion = new Float32Array(this.count);
+    this.waterfall = new Float32Array(this.count);
+  }
+
+  /** Area of one tile (m²). */
+  static tileAreaM2(tileSizeKm: number): number {
+    return (Math.sqrt(3) / 2) * (tileSizeKm * 1000) ** 2;
   }
 
   /** Tile index for (q, r), or -1 if outside the map. */

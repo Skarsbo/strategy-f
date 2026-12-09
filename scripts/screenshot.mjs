@@ -1,10 +1,13 @@
 // Renders the app headless and saves screenshots to shots/.
 //
-//   npm run shot -- [--seed S] [--size N] [--zoom] [--river] [--touch]
+//   npm run shot -- [--seed S] [--size N] [--tile KM] [--ice] [--zoom] [--river] [--touch]
+//
+// --ice turns on the ice-age glacier overlay.
 //
 // --touch emulates a phone (390×844, touch screen) instead of a desktop and
 // exercises tap, double-tap, one-finger drag and two-finger pinch.
-// --river saves an extra close-up of the largest river confluence.
+// --river saves an extra close-up of the largest river confluence
+// (with --fall: of the highest waterfall instead).
 // --zoom also exercises navigation (wheel zoom toward a point, middle-drag pan)
 // and saves a second, zoomed-in screenshot with a hovered tile.
 // Uses the system Chromium (CHROMIUM env var to override).
@@ -20,8 +23,11 @@ const opt = (name, dflt) => {
 };
 const seed = opt('seed', 'strategy');
 const size = opt('size', '55');
+const tile = opt('tile', '10');
+const iceOverlay = args.includes('--ice');
 const zoom = args.includes('--zoom');
-const river = args.includes('--river');
+const river = args.includes('--river') || args.includes('--fall');
+const fall = args.includes('--fall');
 const touch = args.includes('--touch');
 
 mkdirSync('shots', { recursive: true });
@@ -36,17 +42,17 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage(
     touch
-      ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
+      ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true }
       : { viewport: { width: 1600, height: 1000 } },
   );
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}&tile=${tile}${iceOverlay ? '&ice=1' : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${tile !== '10' ? `-${tile}km` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 
@@ -86,9 +92,18 @@ try {
     await log('tap');
 
     // Double-tap: zoom in ×2.
-    await page.touchscreen.tap(195, 422);
-    await page.waitForTimeout(80);
-    await page.touchscreen.tap(195, 422);
+    // Sent straight through CDP. Software GL can stall the page long enough to
+    // push the second tap outside the double-tap window, so allow a few attempts.
+    const before = (await state()).scale;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      for (let k = 0; k < 2; k++) {
+        await touchEv('touchStart', [[195, 422]]);
+        await touchEv('touchEnd', []);
+      }
+      if ((await state()).scale > before * 1.5) break;
+      await page.waitForTimeout(400);
+      // A missed double-tap counted as two taps, toggling the selection twice: no net change.
+    }
     await log('double-tap');
 
     await page.waitForTimeout(200);
@@ -122,7 +137,7 @@ try {
   }
 
   if (river) {
-    await page.evaluate(() => {
+    await page.evaluate((fall) => {
       const { camera, map: gen } = window.strategy;
       const m = gen.map;
       const minFlow = gen.params.riverMinFlow;
@@ -136,18 +151,19 @@ try {
           const i = m.neighbors[j * 6 + d];
           if (i >= 0 && m.downstream[i] === j && m.flow[i] >= minFlow) n++;
         }
-        const score = n * 1e6 + m.flow[j];
+        const score = fall ? m.waterfall[j] : n * 1e6 + m.flow[j];
         if (score > bestScore) [best, bestScore] = [j, score];
       }
-      const size = 10 / Math.sqrt(3);
+      const size = gen.params.tileSizeKm / Math.sqrt(3);
       const x = size * (Math.sqrt(3) * m.q[best] + (Math.sqrt(3) / 2) * m.r[best]);
       const y = size * 1.5 * m.r[best];
       camera.zoomAt(800, 500, 6 / camera.scale);
       camera.centerOn(x, y);
-    });
+    }, fall);
     await page.waitForTimeout(200);
-    await page.screenshot({ path: `${base}-river.png` });
-    console.log(`saved ${base}-river.png`);
+    const name = `${base}-${fall ? 'fall' : 'river'}.png`;
+    await page.screenshot({ path: name });
+    console.log(`saved ${name}`);
   }
 
   if (errors.length) {

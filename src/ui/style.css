@@ -123,6 +123,16 @@ body {
   gap: 6px;
 }
 
+#panel .row > label {
+  flex: 1;
+  min-width: 0;
+}
+
+#panel .row input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
 #panel button {
   flex: 1;
   font: inherit;

@@ -22,12 +22,16 @@
       </div>
       <div id="panel-body">
       <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
-      <label>Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
+      <div class="row">
+        <label>Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
+        <label>Tile size, km <input id="tile-size" type="number" min="1" max="20" step="1" /></label>
+      </div>
       <div class="row">
         <button type="submit">Generate</button>
         <button type="button" id="random">New seed</button>
       </div>
       <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
+      <label class="check"><input id="ice" type="checkbox" /> Ice-age glaciers</label>
       <div class="row">
         <button type="button" id="fit">Show all</button>
         <button type="button" id="fullscreen">Fullscreen</button>
@@ -42,7 +46,7 @@
     <div id="tile" class="hud" hidden></div>
 
     <div id="help" class="hud muted">
-      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · G: grid · R: rivers · F: fullscreen</span>
+      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · G: grid · R: rivers · I: ice age · F: fullscreen</span>
       <span class="for-touch">Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in</span>
     </div>
 

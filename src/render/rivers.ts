@@ -67,6 +67,7 @@ export function drawRivers(g: Graphics, map: HexMap, size: number, minFlow: numb
   }
 
   const segments: Segment[] = [];
+  const falls: { at: Vec; width: number }[] = [];
   for (let j = 0; j < map.count; j++) {
     if (!isRiver(j)) continue;
     const J = junction(j);
@@ -87,6 +88,7 @@ export function drawRivers(g: Graphics, map: HexMap, size: number, minFlow: numb
       segments.push({ from: c.p, fromDir: c.dir, to: J, toDir: dirJ, flow: map.flow[i]! });
     }
     if (out) segments.push({ from: J, fromDir: dirJ, to: out.p, toDir: out.dir, flow: map.flow[j]! });
+    if (out && map.waterfall[j]! > 0) falls.push({ at: out.p, width: riverWidth(map.flow[j]!, minFlow, size) });
   }
 
   // Small rivers first so larger ones are drawn on top at confluences.
@@ -103,6 +105,12 @@ export function drawRivers(g: Graphics, map: HexMap, size: number, minFlow: numb
       g.lineTo(p.x, p.y);
     }
     g.stroke({ width: riverWidth(s.flow, minFlow, size), color: RIVER_COLOR, cap: 'round', join: 'round' });
+  }
+
+  // Waterfalls: a white-water mark where the river leaves a hanging valley.
+  for (const f of falls) {
+    const r = Math.max(f.width * 1.1, size * 0.12);
+    g.circle(f.at.x, f.at.y, r).fill(0xffffff).stroke({ width: r * 0.35, color: RIVER_COLOR });
   }
 }
 

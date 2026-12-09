@@ -32,6 +32,7 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
   const ridges = makeRidged(rng.fork('ridges'), { octaves: 4 });
   const seabed = makeFbm(rng.fork('seabed'), { octaves: 3 });
   const edgeNoise = makeFbm(rng.fork('edge'), { octaves: 3 });
+  const rugged = makeFbm(rng.fork('rugged'), { octaves: 2 });
   const islands = placeIslands(rng.fork('islands'), p, R);
 
   // Noise frequencies in cycles per km, so features keep their real-world size
@@ -42,6 +43,7 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
   const ridgeFreq = 1 / 160;
   const seabedFreq = 1 / 200;
   const edgeFreq = 1 / 150;
+  const ruggedFreq = 1 / 220;
   // Distance from the centre to the middle of a map side (the inscribed circle).
   const insideKm = inscribedRadiusKm(R, p.tileSizeKm);
 
@@ -71,7 +73,12 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
     // off into a plateau so the highest ground comes from mountain ranges, not
     // from always peaking at the map centre.
     if (s > 0) {
-      const inland = smoothstep(0.02, 0.4, s);
+      // Mountains normally rise some way inland, but along rugged stretches of coast
+      // (where `rugged` noise is high) they come right down to the sea: the
+      // coasts where ice-age glaciers carve fjords.
+      const ruggedness = smoothstep(0.05, 0.45, rugged(x * ruggedFreq + 7.1, y * ruggedFreq - 3.3));
+      const inland =
+        smoothstep(0.02, 0.4, s) * (1 - ruggedness) + smoothstep(0, 0.06, s) * ruggedness;
       // Plus a slight continuing rise so interior plains still drain towards the coast.
       s = LOWLAND * (1 - Math.exp(-s / 0.15)) + 0.15 * s;
       // Mountain ranges, fading in from the coast so they don't make sea cliffs everywhere.
@@ -119,17 +126,19 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
 export function placeIslands(rng: Rng, p: MapParams, radius: number): IslandSeed[] {
   const insideKm = inscribedRadiusKm(radius, p.tileSizeKm);
   const target =
-    p.islandCount === 'auto' ? Math.round(radius * 0.45) : Math.max(0, Math.floor(p.islandCount));
+    p.islandCount === 'auto'
+      ? Math.round(radius * p.tileSizeKm * 0.045)
+      : Math.max(0, Math.floor(p.islandCount));
   const inner = p.islandBandInner * insideKm;
   const outer = p.islandBandOuter * insideKm;
-  const gapKm = 1.5 * p.tileSizeKm;
+  const gapKm = 15;
 
   const out: IslandSeed[] = [];
   for (let attempt = 0; attempt < target * 40 && out.length < target; attempt++) {
     const angle = rng.range(0, Math.PI * 2);
     // sqrt for uniform density over the ring's area.
     const dist = Math.sqrt(rng.range(inner * inner, outer * outer));
-    const radiusKm = rng.range(p.islandSizeTiles[0], p.islandSizeTiles[1]) * p.tileSizeKm;
+    const radiusKm = rng.range(p.islandSizeKm[0], p.islandSizeKm[1]);
     const cand: IslandSeed = {
       x: Math.cos(angle) * dist,
       y: Math.sin(angle) * dist,

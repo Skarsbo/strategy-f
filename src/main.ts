@@ -1,7 +1,13 @@
 import { Application } from 'pixi.js';
 import { generateMap, type GeneratedMap } from './core/gen';
 import { pixelToHex } from './core/hex';
-import { DEFAULT_PARAMS, MAX_TILES_ACROSS, MIN_TILES_ACROSS } from './core/params';
+import {
+  DEFAULT_PARAMS,
+  MAX_TILE_SIZE_KM,
+  MAX_TILES_ACROSS,
+  MIN_TILE_SIZE_KM,
+  MIN_TILES_ACROSS,
+} from './core/params';
 import { randomSeed } from './core/rng';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
@@ -44,31 +50,40 @@ async function main() {
   const updateHover = () => {
     const idx = hoverScreen ? tileAt(hoverScreen) : pinned;
     hovered = idx;
+    view.setScale(camera.scale);
     view.setHighlight(idx, 1 / camera.scale);
     panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity);
   };
 
-  const generate = (seed: string, tilesAcross: number) => {
+  const generate = (seed: string, tilesAcross: number, tileSizeKm: number) => {
     const across = clampOdd(tilesAcross);
-    const params = { ...DEFAULT_PARAMS, seed, tilesAcross: across };
+    const tileKm = Math.min(MAX_TILE_SIZE_KM, Math.max(MIN_TILE_SIZE_KM, tileSizeKm));
+    const params = { ...DEFAULT_PARAMS, seed, tilesAcross: across, tileSizeKm: tileKm };
     current = generateMap(params);
     pinned = -1;
     view.setMap(current.map, params.tileSizeKm, params.riverMinFlow);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
-    panel.setInputs(seed, across);
+    panel.setInputs(seed, across, tileKm);
     panel.showStats(current.stats, across, params.tileSizeKm);
     updateHover();
     const url = new URL(location.href);
     url.searchParams.set('seed', seed);
     url.searchParams.set('size', String(across));
+    url.searchParams.set('tile', String(tileKm));
     history.replaceState(null, '', url);
   };
 
   const panel = new Panel({
     onGenerate: generate,
-    onRandomSeed: () => generate(randomSeed(), current?.params.tilesAcross ?? DEFAULT_PARAMS.tilesAcross),
+    onRandomSeed: () =>
+      generate(
+        randomSeed(),
+        current?.params.tilesAcross ?? DEFAULT_PARAMS.tilesAcross,
+        current?.params.tileSizeKm ?? DEFAULT_PARAMS.tileSizeKm,
+      ),
     onGridToggle: (on) => view.setGridVisible(on),
+    onIceToggle: (on) => view.setIceVisible(on),
     onFit: () => {
       camera.fit();
       updateHover();
@@ -106,6 +121,11 @@ async function main() {
       case 'R':
         view.setRiversVisible(!view.riversVisible);
         break;
+      case 'i':
+      case 'I':
+        view.setIceVisible(!view.iceVisible);
+        panel.setIceChecked(view.iceVisible);
+        break;
       case 'f':
       case 'F':
         if (document.fullscreenElement) void document.exitFullscreen();
@@ -119,7 +139,15 @@ async function main() {
   });
 
   const q = new URLSearchParams(location.search);
-  generate(q.get('seed') || randomSeed(), Number(q.get('size')) || DEFAULT_PARAMS.tilesAcross);
+  generate(
+    q.get('seed') || randomSeed(),
+    Number(q.get('size')) || DEFAULT_PARAMS.tilesAcross,
+    Number(q.get('tile')) || DEFAULT_PARAMS.tileSizeKm,
+  );
+  if (q.get('ice') === '1') {
+    view.setIceVisible(true);
+    panel.setIceChecked(true);
+  }
 
   // Debug/test hooks: the screenshot script waits for `ready` and can drive the camera.
   Object.assign(window, { strategy: { camera, get map() { return current; }, get hovered() { return hovered; } } });

@@ -9,7 +9,9 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm test`: Vitest unit tests
 - `npm run typecheck`: TypeScript strict check
 - `npm run build`: typecheck + production build
-- `npm run shot -- [--seed S] [--size N] [--zoom] [--river] [--touch]`: headless screenshot(s) into `shots/` using system Chromium.
+- `npm run shot -- [--seed S] [--size N] [--tile KM] [--ice] [--zoom] [--river|--fall] [--touch]`: headless screenshot(s)
+  into `shots/` using system Chromium. `--ice` shows the ice-age overlay. `--river`/`--fall` add a close-up of the
+  biggest confluence or the highest waterfall.
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.
 
@@ -26,6 +28,8 @@ then check the workflow run succeeded. Docs-only or tooling-only changes can wai
   Never use `Math.random` in core, except `randomSeed()`.
 - Hex tiles are pointy-top with axial (q, r) coordinates; see `src/core/hex.ts`.
   World units in rendering are kilometres.
+- Tile size is a setting. Express generator parameters in km, m, km² or m³/s, never in tiles, so changing
+  the resolution doesn't change the world. Check changes at 2 km too (`--size 275 --tile 2`).
 - Map data lives in flat typed arrays on `HexMap`, indexed by tile.
   Altitudes are in metres. `waterBody` is DRY, OCEAN or a lake id. `water` is the water surface for
   water tiles and the water table for land. Use `map.isWater(i)` / `map.surface(i)`; never test `water` for NaN.

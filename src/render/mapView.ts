@@ -21,13 +21,17 @@ export class MapView {
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
+  private ice = new Graphics();
   private highlight = new Graphics();
   private map: HexMap | null = null;
   private size = 1;
   private riverMinFlow = Infinity;
+  private gridWanted = true;
+  private gridLegible = true;
 
   constructor() {
-    this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.highlight);
+    this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.ice, this.highlight);
+    this.ice.visible = false;
   }
 
   /** Centre-to-corner hex size in world units (km). */
@@ -43,7 +47,23 @@ export class MapView {
   }
 
   setGridVisible(visible: boolean): void {
-    this.grid.visible = visible;
+    this.gridWanted = visible;
+    this.grid.visible = this.gridWanted && this.gridLegible;
+  }
+
+  /** Call when the zoom changes (scale = screen px per km). Hides the grid when tiles get too small for it. */
+  setScale(scale: number): void {
+    this.gridLegible = this.size * Math.sqrt(3) * scale >= 7;
+    this.grid.visible = this.gridWanted && this.gridLegible;
+  }
+
+  /** Show where the ice lay at the last glacial maximum. */
+  setIceVisible(visible: boolean): void {
+    this.ice.visible = visible;
+  }
+
+  get iceVisible(): boolean {
+    return this.ice.visible;
   }
 
   setRiversVisible(visible: boolean): void {
@@ -55,7 +75,7 @@ export class MapView {
   }
 
   get gridVisible(): boolean {
-    return this.grid.visible;
+    return this.gridWanted;
   }
 
   bounds(): Bounds {
@@ -83,6 +103,7 @@ export class MapView {
     this.grid.clear();
     this.coast.clear();
     this.rivers.clear();
+    this.ice.clear();
     this.highlight.clear();
 
     for (let i = 0; i < map.count; i++) {
@@ -112,6 +133,15 @@ export class MapView {
     this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
 
     drawRivers(this.rivers, map, s, this.riverMinFlow);
+
+    // Ice-age glaciers: white, more opaque where more ice flowed.
+    for (let i = 0; i < map.count; i++) {
+      const q = map.iceFlux[i]!;
+      if (q <= 0) continue;
+      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
+      const alpha = Math.min(0.75, 0.35 + 0.08 * Math.log10(1 + q / 1e8));
+      this.ice.poly(hexCorners(x, y, s * 1.01)).fill({ color: 0xf4f8fc, alpha });
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import { MinHeap } from '../src/core/heap';
 import { DRY, FIRST_LAKE, HexMap, OCEAN } from '../src/core/map';
 import { DEFAULT_PARAMS } from '../src/core/params';
 import { createRng } from '../src/core/rng';
+import { hexLength } from '../src/core/hex';
 
 describe('rng', () => {
   it('is deterministic per seed and differs between seeds', () => {
@@ -44,7 +45,7 @@ describe('hydrology', () => {
     map.ground[deep] = 40; // 60 m below its rim
     map.ground[shallow] = 95; // 5 m below its rim
 
-    const res = applyHydrology(map, { ...DEFAULT_PARAMS, minLakeDepthM: 20, maxLakeTiles: 10 });
+    const res = applyHydrology(map, { ...DEFAULT_PARAMS, minLakeDepthM: 20, maxLakeAreaKm2: 800 });
     expect(res.lakeCount).toBe(1);
     expect(map.waterBody[deep]).toBe(FIRST_LAKE);
     expect(map.water[deep]).toBe(100);
@@ -72,13 +73,35 @@ describe('generateMap', () => {
     expect(generateMap({ ...DEFAULT_PARAMS, tilesAcross: 101 }).map.radius).toBe(50);
   });
 
+  it('carves fjords on some maps', () => {
+    const fjords = seeds.map((seed) => generateMap({ ...DEFAULT_PARAMS, seed }).stats.fjordTiles);
+    expect(fjords.filter((n) => n > 0).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('works at 2 km resolution', () => {
+    const { map, stats } = generateMap({ ...DEFAULT_PARAMS, seed: 'fine', tilesAcross: 151, tileSizeKm: 2 });
+    expect(stats.landTiles).toBeGreaterThan(0);
+    for (let i = 0; i < map.count; i++) if (map.isEdge(i)) expect(map.waterBody[i]).toBe(OCEAN);
+    checkDrainage(map);
+  });
+
   for (const seed of seeds) {
     it(`produces a valid island world (seed "${seed}")`, () => {
       const { map, stats } = generateMap({ ...DEFAULT_PARAMS, seed });
 
-      // The rim is open ocean, the centre is land.
+      // The rim is open ocean; the centre is mostly land (a fjord may cut through it).
       for (let i = 0; i < map.count; i++) if (map.isEdge(i)) expect(map.waterBody[i]).toBe(OCEAN);
-      expect(map.waterBody[map.indexOf(0, 0)]).not.toBe(OCEAN);
+      let central = 0;
+      let centralLand = 0;
+      for (let i = 0; i < map.count; i++) {
+        if (hexLength(map.q[i]!, map.r[i]!) > 3) continue;
+        central++;
+        if (map.waterBody[i] !== OCEAN) centralLand++;
+      }
+      expect(centralLand / central).toBeGreaterThan(0.6);
+
+      // The ice age left its mark: glaciers on the mountains.
+      expect(stats.glaciatedTiles).toBeGreaterThan(0);
 
       // A large central island plus several smaller ones.
       const landShare = stats.landTiles / stats.tiles;

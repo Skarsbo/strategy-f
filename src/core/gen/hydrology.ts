@@ -1,11 +1,11 @@
 import { MinHeap } from '../heap';
-import { DRY, FIRST_LAKE, OCEAN, type HexMap } from '../map';
+import { DRY, FIRST_LAKE, HexMap, OCEAN } from '../map';
 
 export interface HydrologyParams {
   /** Closed basins become lakes only if at least this deep (m)… */
   minLakeDepthM: number;
-  /** …and at most this many tiles; others fill with sediment. */
-  maxLakeTiles: number;
+  /** …and at most this large (km²), unless carved by glaciers; others fill with sediment. */
+  maxLakeAreaKm2: number;
   /** Precipitation on every non-ocean tile (mm/year); all of it becomes surface runoff. */
   precipitationMm: number;
   /** Tile width (km), for tile area. */
@@ -25,7 +25,15 @@ export interface HydrologyResult {
   filledBasins: number;
   /** Tiles carrying at least `riverMinFlow`. */
   riverTiles: number;
+  /**
+   * Every non-ocean tile, ordered so that each tile's `downstream` comes before it
+   * (iterate backwards to go from sources to the sea).
+   */
+  order: number[];
 }
+
+/** A basin counts as glacial if ice carved at least this deep somewhere in it (m). */
+const GLACIAL_BASIN_MIN_CARVE = 100;
 
 const EPS = 1e-3;
 const SECONDS_PER_YEAR = 365.25 * 24 * 3600;
@@ -124,7 +132,9 @@ export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): H
         }
       }
     }
-    if (deepest >= p.minLakeDepthM && tiles.length <= p.maxLakeTiles) {
+    const areaKm2 = (tiles.length * HexMap.tileAreaM2(p.tileSizeKm)) / 1e6;
+    const glacial = tiles.some((i) => map.glacialErosion[i]! >= GLACIAL_BASIN_MIN_CARVE);
+    if (deepest >= p.minLakeDepthM && (areaKm2 <= p.maxLakeAreaKm2 || glacial)) {
       const id = nextLake++;
       for (const i of tiles) {
         waterBody[i] = id;
@@ -158,7 +168,7 @@ export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): H
   }
 
   // 5. Runoff accumulation, upstream to downstream.
-  const tileAreaM2 = (Math.sqrt(3) / 2) * (p.tileSizeKm * 1000) ** 2;
+  const tileAreaM2 = HexMap.tileAreaM2(p.tileSizeKm);
   const runoff = ((p.precipitationMm / 1000) * tileAreaM2) / SECONDS_PER_YEAR;
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k]!;
@@ -181,5 +191,5 @@ export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): H
     }
   }
 
-  return { lakeCount: nextLake - FIRST_LAKE, filledBasins, riverTiles };
+  return { lakeCount: nextLake - FIRST_LAKE, filledBasins, riverTiles, order };
 }

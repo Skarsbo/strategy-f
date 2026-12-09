@@ -4,9 +4,10 @@ import { DRY, OCEAN, type HexMap } from '../core/map';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export interface PanelCallbacks {
-  onGenerate(seed: string, tilesAcross: number): void;
+  onGenerate(seed: string, tilesAcross: number, tileSizeKm: number): void;
   onRandomSeed(): void;
   onGridToggle(visible: boolean): void;
+  onIceToggle(visible: boolean): void;
   onFit(): void;
 }
 
@@ -14,17 +15,24 @@ export interface PanelCallbacks {
 export class Panel {
   private seed = $<HTMLInputElement>('seed');
   private size = $<HTMLInputElement>('size');
+  private tileSize = $<HTMLInputElement>('tile-size');
   private grid = $<HTMLInputElement>('grid');
+  private ice = $<HTMLInputElement>('ice');
   private stats = $<HTMLDivElement>('stats');
   private tile = $<HTMLDivElement>('tile');
 
   constructor(cb: PanelCallbacks) {
     $<HTMLFormElement>('panel').addEventListener('submit', (e) => {
       e.preventDefault();
-      cb.onGenerate(this.seed.value.trim() || 'strategy', Number(this.size.value) || 55);
+      cb.onGenerate(
+        this.seed.value.trim() || 'strategy',
+        Number(this.size.value) || 55,
+        Number(this.tileSize.value) || 10,
+      );
     });
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
+    this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
     $<HTMLButtonElement>('fit').addEventListener('click', () => cb.onFit());
 
     // Collapsible, and collapsed from the start on small screens.
@@ -46,9 +54,14 @@ export class Panel {
     });
   }
 
-  setInputs(seed: string, tilesAcross: number): void {
+  setInputs(seed: string, tilesAcross: number, tileSizeKm: number): void {
     this.seed.value = seed;
     this.size.value = String(tilesAcross);
+    this.tileSize.value = String(tileSizeKm);
+  }
+
+  setIceChecked(on: boolean): void {
+    this.ice.checked = on;
   }
 
   setGridChecked(on: boolean): void {
@@ -61,6 +74,8 @@ export class Panel {
       `${s.tiles.toLocaleString()} tiles · ${tilesAcross * tileSizeKm} km across`,
       `Land ${pct(s.landTiles)} · ${s.landmasses} landmasses`,
       `Lakes ${s.lakeCount} (${s.lakeTiles} tiles) · river tiles ${s.riverTiles}`,
+      `Ice age: ${plural(s.glaciatedTiles, 'tile')} under ice · ${s.tidewaterGlaciers} reached the sea · ` +
+        `${plural(s.fjordTiles, 'fjord tile')} · ${plural(s.waterfalls, 'waterfall')}`,
       `Highest ${fmtM(s.highestM)} · deepest ${fmtM(s.deepestM)}`,
       `Generated in ${s.generationMs.toFixed(0)} ms`,
     ].join('\n');
@@ -83,6 +98,12 @@ export class Panel {
       lines.push(`${wb === OCEAN ? 'Seabed' : 'Lakebed'} ${fmtM(map.ground[i]!)}`);
       lines.push(`Depth ${fmtM(map.depth(i))}`);
     }
+    const ice = map.iceFlux[i]!;
+    const carved = map.glacialErosion[i]!;
+    if (ice > 0) lines.push(`Ice age: glacier, ${fmtIce(ice)}`);
+    if (map.waterfall[i]! > 0) lines.push(`Waterfall ${fmtM(map.waterfall[i]!)} (hanging valley)`);
+    if (carved >= 1) lines.push(`Carved ${fmtM(carved)} deeper by ice`);
+    else if (carved <= -1) lines.push(`End moraine ${fmtM(-carved)}`);
     if (wb !== OCEAN) {
       const f = map.flow[i]!;
       const river = wb === DRY && f >= riverMinFlow ? ' · river' : '';
@@ -91,6 +112,15 @@ export class Panel {
     this.tile.textContent = lines.join('\n');
     this.tile.hidden = false;
   }
+}
+
+function plural(n: number, word: string): string {
+  return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function fmtIce(m3PerYear: number): string {
+  const km3 = m3PerYear / 1e9;
+  return `${km3 >= 1 ? km3.toFixed(1) : km3.toFixed(2)} km³ ice/yr`;
 }
 
 function fmtM(m: number): string {
