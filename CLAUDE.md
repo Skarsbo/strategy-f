@@ -5,11 +5,13 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 ## Commands
 
 - `npm run dev`: dev server with hot reload
+- `npm run dev:lan`: same, reachable from other devices on the local network (phone testing)
 - `npm test`: Vitest unit tests
 - `npm run typecheck`: TypeScript strict check
 - `npm run build`: typecheck + production build
-- `npm run shot -- [--seed S] [--size N] [--zoom] [--river]`: headless screenshot(s) into `shots/` using system Chromium.
+- `npm run shot -- [--seed S] [--size N] [--zoom] [--river] [--touch]`: headless screenshot(s) into `shots/` using system Chromium.
   Use this to check rendering changes visually. It exits non-zero on page errors.
+  `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.
 
 ## Conventions
 
@@ -22,3 +24,4 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
   water tiles and the water table for land. Use `map.isWater(i)` / `map.surface(i)`; never test `water` for NaN.
   `downstream` and `flow` (m³/s) describe surface drainage.
 - After changing generation or rendering, run the tests and take a screenshot.
+- Input must keep working for both mouse and touch; check UI changes with `--touch` as well.

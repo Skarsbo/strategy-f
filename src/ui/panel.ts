@@ -7,6 +7,7 @@ export interface PanelCallbacks {
   onGenerate(seed: string, tilesAcross: number): void;
   onRandomSeed(): void;
   onGridToggle(visible: boolean): void;
+  onFit(): void;
 }
 
 /** The HTML overlay: generator controls, map statistics and the hovered-tile readout. */
@@ -24,6 +25,25 @@ export class Panel {
     });
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
+    $<HTMLButtonElement>('fit').addEventListener('click', () => cb.onFit());
+
+    // Collapsible, and collapsed from the start on small screens.
+    const panel = $<HTMLFormElement>('panel');
+    const toggle = $<HTMLButtonElement>('panel-toggle');
+    const setOpen = (open: boolean) => {
+      panel.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+    setOpen(!window.matchMedia('(max-width: 700px)').matches);
+    toggle.addEventListener('click', () => setOpen(panel.classList.contains('collapsed')));
+
+    // Fullscreen button where the browser supports it (not iPhone Safari).
+    const fs = $<HTMLButtonElement>('fullscreen');
+    fs.hidden = !document.fullscreenEnabled;
+    fs.addEventListener('click', () => {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen();
+    });
   }
 
   setInputs(seed: string, tilesAcross: number): void {

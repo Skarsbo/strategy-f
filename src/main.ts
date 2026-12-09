@@ -4,7 +4,7 @@ import { pixelToHex } from './core/hex';
 import { DEFAULT_PARAMS, MAX_TILES_ACROSS, MIN_TILES_ACROSS } from './core/params';
 import { randomSeed } from './core/rng';
 import { Camera } from './render/camera';
-import { attachMouseNavigation } from './render/input';
+import { attachNavigation, type ScreenPoint } from './render/input';
 import { MapView } from './render/mapView';
 import { Panel } from './ui/panel';
 
@@ -17,7 +17,8 @@ async function main() {
     background: '#0d1420',
     antialias: true,
     autoDensity: true,
-    resolution: window.devicePixelRatio || 1,
+    // Phones report 3+; 2 looks the same and costs far less fill rate.
+    resolution: Math.min(2, window.devicePixelRatio || 1),
   });
   host.appendChild(app.canvas);
 
@@ -27,16 +28,21 @@ async function main() {
   camera.resize(window.innerWidth, window.innerHeight);
 
   let current: GeneratedMap | null = null;
-  let hoverScreen: { x: number; y: number } | null = null;
+  /** Mouse position, while the mouse is over the map. */
+  let hoverScreen: ScreenPoint | null = null;
+  /** Tile picked by tapping (touch has no hover); stays until tapped again. */
+  let pinned = -1;
   let hovered = -1;
 
+  const tileAt = (p: ScreenPoint): number => {
+    if (!current) return -1;
+    const w = camera.screenToWorld(p.x, p.y);
+    const h = pixelToHex(w.x, w.y, view.hexSize);
+    return current.map.indexOf(h.q, h.r);
+  };
+
   const updateHover = () => {
-    let idx = -1;
-    if (current && hoverScreen) {
-      const w = camera.screenToWorld(hoverScreen.x, hoverScreen.y);
-      const h = pixelToHex(w.x, w.y, view.hexSize);
-      idx = current.map.indexOf(h.q, h.r);
-    }
+    const idx = hoverScreen ? tileAt(hoverScreen) : pinned;
     hovered = idx;
     view.setHighlight(idx, 1 / camera.scale);
     panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity);
@@ -46,6 +52,7 @@ async function main() {
     const across = clampOdd(tilesAcross);
     const params = { ...DEFAULT_PARAMS, seed, tilesAcross: across };
     current = generateMap(params);
+    pinned = -1;
     view.setMap(current.map, params.tileSizeKm, params.riverMinFlow);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
@@ -62,11 +69,20 @@ async function main() {
     onGenerate: generate,
     onRandomSeed: () => generate(randomSeed(), current?.params.tilesAcross ?? DEFAULT_PARAMS.tilesAcross),
     onGridToggle: (on) => view.setGridVisible(on),
+    onFit: () => {
+      camera.fit();
+      updateHover();
+    },
   });
 
-  attachMouseNavigation(app.canvas, camera, {
+  attachNavigation(app.canvas, camera, {
     onHover: (p) => {
       hoverScreen = p;
+      updateHover();
+    },
+    onTap: (p) => {
+      const idx = tileAt(p);
+      pinned = idx === pinned ? -1 : idx;
       updateHover();
     },
     onViewChange: updateHover,

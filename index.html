@@ -2,7 +2,12 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0d1420" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>Strategy — map generator</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/src/ui/style.css" />
@@ -11,7 +16,11 @@
     <div id="app"></div>
 
     <form id="panel" class="hud" autocomplete="off">
-      <h1>Map generator</h1>
+      <div class="head">
+        <h1>Map generator</h1>
+        <button type="button" id="panel-toggle" aria-controls="panel-body" aria-label="Show or hide settings">☰</button>
+      </div>
+      <div id="panel-body">
       <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
       <label>Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
       <div class="row">
@@ -19,13 +28,22 @@
         <button type="button" id="random">New seed</button>
       </div>
       <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
+      <div class="row">
+        <button type="button" id="fit">Show all</button>
+        <button type="button" id="fullscreen">Fullscreen</button>
+      </div>
       <div id="stats" class="muted"></div>
+      <div id="panel-help" class="muted">
+        Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in · Tap again: deselect
+      </div>
+      </div>
     </form>
 
     <div id="tile" class="hud" hidden></div>
 
     <div id="help" class="hud muted">
-      Middle-drag: pan · Wheel: zoom · Home: fit · G: grid · R: rivers · F: fullscreen
+      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · G: grid · R: rivers · F: fullscreen</span>
+      <span class="for-touch">Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in</span>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

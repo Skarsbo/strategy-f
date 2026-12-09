@@ -1,7 +1,9 @@
 // Renders the app headless and saves screenshots to shots/.
 //
-//   npm run shot -- [--seed S] [--size N] [--zoom] [--river]
+//   npm run shot -- [--seed S] [--size N] [--zoom] [--river] [--touch]
 //
+// --touch emulates a phone (390×844, touch screen) instead of a desktop and
+// exercises tap, double-tap, one-finger drag and two-finger pinch.
 // --river saves an extra close-up of the largest river confluence.
 // --zoom also exercises navigation (wheel zoom toward a point, middle-drag pan)
 // and saves a second, zoomed-in screenshot with a hovered tile.
@@ -20,6 +22,7 @@ const seed = opt('seed', 'strategy');
 const size = opt('size', '55');
 const zoom = args.includes('--zoom');
 const river = args.includes('--river');
+const touch = args.includes('--touch');
 
 mkdirSync('shots', { recursive: true });
 const server = await createServer({ server: { port: 0 }, logLevel: 'error' });
@@ -31,7 +34,11 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 try {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+  const page = await browser.newPage(
+    touch
+      ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
+      : { viewport: { width: 1600, height: 1000 } },
+  );
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
@@ -39,9 +46,60 @@ try {
   await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}`;
+  const base = `shots/${seed}-${size}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
+
+  if (touch) {
+    const cdp = await page.context().newCDPSession(page);
+    const touchEv = (type, points) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+      });
+    const state = () => page.evaluate(() => ({
+      scale: +window.strategy.camera.scale.toFixed(3),
+      center: window.strategy.camera.screenToWorld(195, 422),
+      tile: document.getElementById('tile').hidden ? null : document.getElementById('tile').textContent,
+    }));
+    const log = async (label) => console.log(label.padEnd(12), JSON.stringify(await state()));
+    await log('start');
+
+    // Pinch out: fingers 100 px → 300 px apart around the screen centre.
+    await touchEv('touchStart', [[145, 422], [245, 422]]);
+    for (let k = 1; k <= 10; k++) {
+      const h = 50 + 10 * k;
+      await touchEv('touchMove', [[195 - h, 422], [195 + h, 422]]);
+    }
+    await touchEv('touchEnd', []);
+    await log('pinch x3');
+
+    // One-finger drag 150 px left.
+    await touchEv('touchStart', [[300, 600]]);
+    for (let k = 1; k <= 10; k++) await touchEv('touchMove', [[300 - 15 * k, 600]]);
+    await touchEv('touchEnd', []);
+    await log('drag');
+
+    // Tap: inspect the tile under the finger.
+    await page.touchscreen.tap(195, 422);
+    await page.waitForTimeout(400); // longer than the double-tap window
+    await log('tap');
+
+    // Double-tap: zoom in ×2.
+    await page.touchscreen.tap(195, 422);
+    await page.waitForTimeout(80);
+    await page.touchscreen.tap(195, 422);
+    await log('double-tap');
+
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${base}-gestures.png` });
+    console.log(`saved ${base}-gestures.png`);
+
+    await page.click('#panel-toggle');
+    await page.waitForTimeout(100);
+    await page.screenshot({ path: `${base}-panel.png` });
+    console.log(`saved ${base}-panel.png`);
+  }
 
   if (zoom) {
     // Zoom toward a point right of centre, then pan with the middle button.

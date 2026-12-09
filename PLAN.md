@@ -17,6 +17,7 @@
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
 - **View:** 2D top-down. Hold the middle mouse button and drag to pan; scroll the wheel to zoom toward the cursor.
+  Touch: one finger drags to pan, two fingers pinch to zoom, tap inspects a tile, double-tap zooms in.
 - **Determinism:** the same seed and parameters always give the same map.
 
 ## Architecture
@@ -44,12 +45,13 @@ scripts/       tooling (headless screenshots)
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
-| 8 | Desktop packaging (Electron or Tauri) | todo |
+| 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
+| 8 | Web deployment for phone testing (GitHub → Pages, Railway or Cloudflare) | next |
+| 9 | Desktop packaging (Electron or Tauri) | todo |
 
 ## Ideas / open items
 
 - Tile art with coastlines inside the tiles (see `tiles.svg`), instead of flat-coloured tiles.
 - Precipitation varying with climate and altitude (rain shadow); evaporation; infiltration feeding the water table.
 - River erosion carving valleys; deltas; erosion in general, climate and biomes.
-- Touch input (pinch zoom, two-finger pan) for phones.
 - Run generation in a Web Worker for very large maps.
