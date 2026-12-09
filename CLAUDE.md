@@ -16,7 +16,9 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 ## Deployment
 
 Repo: github.com/Skarsbo/strategy-f (public). Every push to `main` runs tests, builds and deploys to
-https://skarsbo.github.io/strategy-f/ (`.github/workflows/pages.yml`). Push only when the user asks.
+https://skarsbo.github.io/strategy-f/ (`.github/workflows/pages.yml`).
+Push to `main` whenever a change can be tried on the phone version (after tests and screenshots pass),
+then check the workflow run succeeded. Docs-only or tooling-only changes can wait for the next such push.
 
 ## Conventions
 
