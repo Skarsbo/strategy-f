@@ -18,11 +18,11 @@ const LAND: readonly Stop[] = [
 
 /** Keyed by water depth (m). */
 const WATER: readonly Stop[] = [
-  [0, 0x4060a0],
-  [60, 0x004080],
-  [200, 0x003870],
-  [1000, 0x003060],
-  [4000, 0x003058],
+  [0, 0x22518a],
+  [60, 0x1b4b77],
+  [200, 0x154666],
+  [1000, 0x0f4054],
+  [4000, 0x093a45],
 ];
 
 /** Lakes: fresh water, a little greener than the sea. Keyed by depth (m). */
