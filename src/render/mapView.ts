@@ -2,7 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { lakeColor, landColor, shade, waterColor } from './palette';
-import { drawRivers } from './rivers';
+import { Rivers } from './rivers';
 
 export interface Bounds {
   minX: number;
@@ -26,6 +26,8 @@ export class MapView {
   private map: HexMap | null = null;
   private size = 1;
   private riverMinFlow = Infinity;
+  private riverPaths: Rivers | null = null;
+  private scale = 1;
   private gridWanted = true;
   private gridLegible = true;
 
@@ -51,8 +53,13 @@ export class MapView {
     this.grid.visible = this.gridWanted && this.gridLegible;
   }
 
-  /** Call when the zoom changes (scale = screen px per km). Hides the grid when tiles get too small for it. */
+  /**
+   * Call when the zoom changes (scale = screen px per km). Hides the grid when tiles get too small
+   * for it and keeps river lines at their on-screen width.
+   */
   setScale(scale: number): void {
+    this.scale = scale;
+    this.riverPaths?.draw(this.rivers, scale);
     this.gridLegible = this.size * Math.sqrt(3) * scale >= 7;
     this.grid.visible = this.gridWanted && this.gridLegible;
   }
@@ -132,7 +139,8 @@ export class MapView {
     }
     this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
 
-    drawRivers(this.rivers, map, s, this.riverMinFlow);
+    this.riverPaths = new Rivers(map, s, this.riverMinFlow);
+    this.riverPaths.draw(this.rivers, this.scale);
 
     // Ice-age glaciers: white, more opaque where more ice flowed.
     for (let i = 0; i < map.count; i++) {

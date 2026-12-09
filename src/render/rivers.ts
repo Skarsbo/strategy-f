@@ -2,32 +2,90 @@ import type { Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel } from '../core/hex';
 import { DRY, type HexMap } from '../core/map';
 
-const RIVER_COLOR = 0x4f86b8;
+/** Placid rivers: dark, like water seen from the air. */
+const RIVER_COLOR = 0x1f3a5a;
+/** White water where a river drops out of a hanging valley. */
+const FALL_COLOR = 0xa9c4da;
+
+/** Symbolic line width on screen (px): thin for the smallest rivers, growing with √flow. */
+const MIN_PX = 1.6;
+const PX_PER_SQRT_FLOW = 0.5;
+const MAX_PX = 6;
+/** Physical channel width ≈ 4.5 m × √(flow in m³/s) (downstream hydraulic geometry). */
+const WIDTH_M_PER_SQRT_FLOW = 4.5;
+/** Share of each segment next to the fall's edge drawn as white water. */
+const FALL_SHARE = 0.45;
 
 interface Vec {
   x: number;
   y: number;
 }
 
-interface Segment {
-  from: Vec;
-  fromDir: Vec;
-  to: Vec;
-  toDir: Vec;
+interface Path {
+  /** Sampled curve, flat x,y pairs. */
+  pts: number[];
   flow: number;
+  /** Which end of the path, if any, meets a waterfall. */
+  fall: 'start' | 'end' | null;
 }
 
 /**
- * Draws rivers: every dry tile whose outflow is at least `minFlow` (m³/s).
+ * River geometry for one map, laid out once and stroked again whenever the zoom
+ * changes enough: lines keep a symbolic width in screen pixels, unless the river's
+ * physical width is wider on screen.
  *
+ * Every dry tile whose outflow is at least `minFlow` (m³/s) carries a river.
  * Within a tile a river runs from where it enters (a point on the shared edge)
  * to a junction near the tile centre, then out across the edge towards its
  * downstream tile. Junctions and edge crossings are nudged by a per-tile hash,
  * and each piece is a cubic curve whose end tangents match its neighbours', so
  * the river winds smoothly instead of zig-zagging between tile centres.
- * Width grows with the square root of flow.
  */
-export function drawRivers(g: Graphics, map: HexMap, size: number, minFlow: number): void {
+export class Rivers {
+  private paths: Path[] = [];
+  private drawnScale = 0;
+
+  constructor(
+    map: HexMap,
+    size: number,
+    private readonly minFlow: number,
+  ) {
+    this.paths = layout(map, size, minFlow);
+  }
+
+  /** Restroke if `scale` (screen px per km) differs noticeably from the last draw. */
+  draw(g: Graphics, scale: number): void {
+    if (this.drawnScale > 0 && Math.abs(Math.log(scale / this.drawnScale)) < 0.04) return;
+    this.drawnScale = scale;
+    g.clear();
+    const width = (flow: number) => {
+      const px = Math.min(MAX_PX, MIN_PX + PX_PER_SQRT_FLOW * Math.sqrt(flow / this.minFlow));
+      const physicalKm = (WIDTH_M_PER_SQRT_FLOW * Math.sqrt(flow)) / 1000;
+      return Math.max(px / scale, physicalKm);
+    };
+    // Paths are sorted small to large so larger rivers are drawn on top at confluences.
+    for (const p of this.paths) {
+      polyline(g, p.pts, 0, p.pts.length / 2);
+      g.stroke({ width: width(p.flow), color: RIVER_COLOR, cap: 'round', join: 'round' });
+    }
+    // Waterfalls: the stretch either side of the drop, in white water.
+    const n = CURVE_STEPS + 1;
+    const k = Math.round(CURVE_STEPS * FALL_SHARE);
+    for (const p of this.paths) {
+      if (!p.fall) continue;
+      if (p.fall === 'end') polyline(g, p.pts, n - 1 - k, n);
+      else polyline(g, p.pts, 0, k + 1);
+      g.stroke({ width: width(p.flow), color: FALL_COLOR, cap: 'round', join: 'round' });
+    }
+  }
+}
+
+function polyline(g: Graphics, pts: number[], from: number, to: number): void {
+  g.moveTo(pts[2 * from]!, pts[2 * from + 1]!);
+  for (let i = from + 1; i < to; i++) g.lineTo(pts[2 * i]!, pts[2 * i + 1]!);
+}
+
+function layout(map: HexMap, size: number, minFlow: number): Path[] {
   const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
   const center = (i: number) => hexToPixel(map.q[i]!, map.r[i]!, size);
 
@@ -66,8 +124,21 @@ export function drawRivers(g: Graphics, map: HexMap, size: number, minFlow: numb
     list.push(i);
   }
 
-  const segments: Segment[] = [];
-  const falls: { at: Vec; width: number }[] = [];
+  const paths: Path[] = [];
+  const add = (from: Vec, fromDir: Vec, to: Vec, toDir: Vec, flow: number, fall: Path['fall']) => {
+    const len = Math.hypot(to.x - from.x, to.y - from.y) / 3;
+    const c1 = { x: from.x + fromDir.x * len, y: from.y + fromDir.y * len };
+    const c2 = { x: to.x - toDir.x * len, y: to.y - toDir.y * len };
+    // Sample the curve ourselves: Pixi's adaptive tessellation is tuned for pixel
+    // units and gives visibly straight pieces at our km scale when zoomed in.
+    const pts: number[] = [];
+    for (let k = 0; k <= CURVE_STEPS; k++) {
+      const p = cubic(from, c1, c2, to, k / CURVE_STEPS);
+      pts.push(p.x, p.y);
+    }
+    paths.push({ pts, flow, fall });
+  };
+
   for (let j = 0; j < map.count; j++) {
     if (!isRiver(j)) continue;
     const J = junction(j);
@@ -85,33 +156,13 @@ export function drawRivers(g: Graphics, map: HexMap, size: number, minFlow: numb
 
     for (const i of ins) {
       const c = crossing(i, j);
-      segments.push({ from: c.p, fromDir: c.dir, to: J, toDir: dirJ, flow: map.flow[i]! });
+      add(c.p, c.dir, J, dirJ, map.flow[i]!, map.waterfall[i]! > 0 ? 'start' : null);
     }
-    if (out) segments.push({ from: J, fromDir: dirJ, to: out.p, toDir: out.dir, flow: map.flow[j]! });
-    if (out && map.waterfall[j]! > 0) falls.push({ at: out.p, width: riverWidth(map.flow[j]!, minFlow, size) });
+    if (out) add(J, dirJ, out.p, out.dir, map.flow[j]!, map.waterfall[j]! > 0 ? 'end' : null);
   }
 
-  // Small rivers first so larger ones are drawn on top at confluences.
-  segments.sort((a, b) => a.flow - b.flow);
-  for (const s of segments) {
-    const len = Math.hypot(s.to.x - s.from.x, s.to.y - s.from.y) / 3;
-    const c1 = { x: s.from.x + s.fromDir.x * len, y: s.from.y + s.fromDir.y * len };
-    const c2 = { x: s.to.x - s.toDir.x * len, y: s.to.y - s.toDir.y * len };
-    // Sample the curve ourselves: Pixi's adaptive tessellation is tuned for pixel
-    // units and gives visibly straight pieces at our km scale when zoomed in.
-    g.moveTo(s.from.x, s.from.y);
-    for (let k = 1; k <= CURVE_STEPS; k++) {
-      const p = cubic(s.from, c1, c2, s.to, k / CURVE_STEPS);
-      g.lineTo(p.x, p.y);
-    }
-    g.stroke({ width: riverWidth(s.flow, minFlow, size), color: RIVER_COLOR, cap: 'round', join: 'round' });
-  }
-
-  // Waterfalls: a white-water mark where the river leaves a hanging valley.
-  for (const f of falls) {
-    const r = Math.max(f.width * 1.1, size * 0.12);
-    g.circle(f.at.x, f.at.y, r).fill(0xffffff).stroke({ width: r * 0.35, color: RIVER_COLOR });
-  }
+  paths.sort((a, b) => a.flow - b.flow);
+  return paths;
 }
 
 const CURVE_STEPS = 16;
@@ -126,11 +177,6 @@ function cubic(a: Vec, b: Vec, c: Vec, d: Vec, t: number): Vec {
     x: w0 * a.x + w1 * b.x + w2 * c.x + w3 * d.x,
     y: w0 * a.y + w1 * b.y + w2 * c.y + w3 * d.y,
   };
-}
-
-/** World-space width: thin for small rivers, growing with √flow, capped at a quarter tile. */
-function riverWidth(flow: number, minFlow: number, size: number): number {
-  return Math.min(0.45 * size, size * (0.06 + 0.05 * Math.sqrt(flow / minFlow)));
 }
 
 function directionTo(map: HexMap, i: number, j: number): number {

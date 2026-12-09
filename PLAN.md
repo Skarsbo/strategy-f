@@ -17,6 +17,8 @@
 - **Water:** each land tile drains to its lowest neighbour. On flats and in lakes, water follows the priority-flood path to the outlet.
   A fixed precipitation per tile (800 mm/yr) all becomes runoff and accumulates downstream.
   Flow of at least 15 m³/s (about 7 tiles upstream) is drawn as a river.
+  Rivers are dark blue lines of fixed on-screen width (1.6–6 px, growing with √flow), widened only where the
+  physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the same line in bright blue-grey.
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
 - **View:** 2D top-down. Hold the middle mouse button and drag to pan; scroll the wheel to zoom toward the cursor.
@@ -73,7 +75,7 @@ settles water into the carved landscape.
 - **Glacial lakes:** basins carved by glaciers may become lakes of any size. Other basins are limited
   to 1000 km².
 - **Waterfalls:** a river that drops ≥ 100 m into a tile carved ≥ 100 m deeper by a glacier with ≥ 4× more ice
-  is a waterfall (shown as a white dot).
+  is a waterfall (drawn as a bright stretch of the river either side of the drop).
 - **Rugged coasts:** low-frequency noise lets mountains reach the sea along some stretches of coast. That is where fjords form.
 
 ## Ideas / open items

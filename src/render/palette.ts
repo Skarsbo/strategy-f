@@ -1,6 +1,6 @@
 /**
  * Map colours. Land is coloured by altitude, water by depth. Base tones taken
- * from the tile sketch (tiles.svg): water #293d5f, land #5c7153.
+ * from the tile sketch (tiles.svg): land #5c7153.
  */
 
 type Stop = readonly [value: number, color: number];
@@ -16,20 +16,21 @@ const LAND: readonly Stop[] = [
   [3000, 0xeceae6],
 ];
 
-/** Keyed by water depth (m). */
+/**
+ * Keyed by water depth (m). A narrow range of saturated blues, so the sea reads
+ * as one surface and stands apart from the greens and browns of the land.
+ */
 const WATER: readonly Stop[] = [
-  [0, 0x4f78a0],
-  [60, 0x3f6690],
-  [200, 0x34537c],
-  [1000, 0x293d5f],
-  [4000, 0x172540],
+  [0, 0x34659a],
+  [100, 0x2d5c8f],
+  [1000, 0x285585],
+  [4000, 0x244e7e],
 ];
 
 /** Lakes: fresh water, a little greener than the sea. Keyed by depth (m). */
 const LAKE: readonly Stop[] = [
-  [0, 0x5a8aa0],
-  [100, 0x3f7088],
-  [500, 0x2d5570],
+  [0, 0x3a7097],
+  [200, 0x30628a],
 ];
 
 export function lakeColor(depthM: number): number {
