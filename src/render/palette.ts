@@ -21,16 +21,16 @@ const LAND: readonly Stop[] = [
  * as one surface and stands apart from the greens and browns of the land.
  */
 const WATER: readonly Stop[] = [
-  [0, 0x34659a],
-  [100, 0x2d5c8f],
-  [1000, 0x285585],
-  [4000, 0x244e7e],
+  [0, 0x2c5581],
+  [100, 0x264d78],
+  [1000, 0x224770],
+  [4000, 0x1e426a],
 ];
 
 /** Lakes: fresh water, a little greener than the sea. Keyed by depth (m). */
 const LAKE: readonly Stop[] = [
-  [0, 0x3a7097],
-  [200, 0x30628a],
+  [0, 0x315e7f],
+  [200, 0x285274],
 ];
 
 export function lakeColor(depthM: number): number {

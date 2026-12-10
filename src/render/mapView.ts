@@ -3,6 +3,7 @@ import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core
 import { OCEAN, type HexMap } from '../core/map';
 import { lakeColor, landColor, shade, waterColor } from './palette';
 import { Rivers } from './rivers';
+import { hillshade } from './shading';
 
 export interface Bounds {
   minX: number;
@@ -30,6 +31,7 @@ export class MapView {
   private scale = 1;
   private gridWanted = true;
   private gridLegible = true;
+  private shading = true;
 
   constructor() {
     this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.ice, this.highlight);
@@ -77,6 +79,17 @@ export class MapView {
     this.rivers.visible = visible;
   }
 
+  /** Relief shading of the land; redraws the terrain. */
+  setShadingVisible(visible: boolean): void {
+    if (visible === this.shading) return;
+    this.shading = visible;
+    if (this.map) this.drawTerrain();
+  }
+
+  get shadingVisible(): boolean {
+    return this.shading;
+  }
+
   get riversVisible(): boolean {
     return this.rivers.visible;
   }
@@ -103,21 +116,34 @@ export class MapView {
     g.poly(hexCorners(x, y, this.size)).stroke({ width: 2 * pixel, color: 0xffffff, alpha: 0.9 });
   }
 
-  private redraw(): void {
+  private drawTerrain(): void {
     const map = this.map!;
     const s = this.size;
     this.terrain.clear();
+    for (let i = 0; i < map.count; i++) {
+      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
+      // Draw slightly oversized so anti-aliased edges don't leave hairline gaps.
+      this.terrain.poly(hexCorners(x, y, s * 1.01)).fill(this.tileColor(i));
+    }
+  }
+
+  private tileColor(i: number): number {
+    const map = this.map!;
+    if (map.isWater(i)) return map.waterBody[i] === OCEAN ? waterColor(map.depth(i)) : lakeColor(map.depth(i));
+    const base = landColor(map.ground[i]!);
+    return this.shading ? shade(base, hillshade(map, i, this.size)) : base;
+  }
+
+  private redraw(): void {
+    const map = this.map!;
+    const s = this.size;
     this.grid.clear();
     this.coast.clear();
     this.rivers.clear();
     this.ice.clear();
     this.highlight.clear();
 
-    for (let i = 0; i < map.count; i++) {
-      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
-      // Draw slightly oversized so anti-aliased edges don't leave hairline gaps.
-      this.terrain.poly(hexCorners(x, y, s * 1.01)).fill(tileColor(map, i));
-    }
+    this.drawTerrain();
 
     for (let i = 0; i < map.count; i++) {
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
@@ -151,17 +177,4 @@ export class MapView {
       this.ice.poly(hexCorners(x, y, s * 1.01)).fill({ color: 0xf4f8fc, alpha });
     }
   }
-}
-
-/** Index of the north-west neighbour in HexMap.neighbors (see DIRECTIONS). */
-const NW = 2;
-
-function tileColor(map: HexMap, i: number): number {
-  if (map.isWater(i)) return map.waterBody[i] === OCEAN ? waterColor(map.depth(i)) : lakeColor(map.depth(i));
-  // Simple hill shading: lit from the north-west.
-  const nw = map.neighbors[i * 6 + NW]!;
-  const base = landColor(map.ground[i]!);
-  if (nw < 0) return base;
-  const rise = map.ground[i]! - map.surface(nw);
-  return shade(base, 1 + Math.max(-0.18, Math.min(0.18, rise / 1500)));
 }

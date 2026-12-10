@@ -83,6 +83,7 @@ async function main() {
         current?.params.tileSizeKm ?? DEFAULT_PARAMS.tileSizeKm,
       ),
     onGridToggle: (on) => view.setGridVisible(on),
+    onShadingToggle: (on) => view.setShadingVisible(on),
     onIceToggle: (on) => view.setIceVisible(on),
     onFit: () => {
       camera.fit();
@@ -116,6 +117,11 @@ async function main() {
       case 'G':
         view.setGridVisible(!view.gridVisible);
         panel.setGridChecked(view.gridVisible);
+        break;
+      case 'h':
+      case 'H':
+        view.setShadingVisible(!view.shadingVisible);
+        panel.setShadingChecked(view.shadingVisible);
         break;
       case 'r':
       case 'R':

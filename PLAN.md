@@ -21,6 +21,10 @@
   physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the same line in bright blue-grey.
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
+- **Land colours:** hypsometric tint by altitude (`palette.ts`), with Lambertian hill shading (`shading.ts`, toggle: H).
+  The slope is a least-squares plane through all six neighbours in metres per metre, so a hillside shades the same at
+  any tile size; sun from the north-west at 45°, ×3 vertical exaggeration. Relief reads well at 2 km tiles; at 10 km
+  the averaged slopes are gentle and the shading is subtle.
 - **View:** 2D top-down. Hold the middle mouse button and drag to pan; scroll the wheel to zoom toward the cursor.
   Touch: one finger drags to pan, two fingers pinch to zoom, tap inspects a tile, double-tap zooms in.
 - **Determinism:** the same seed and parameters always give the same map.

@@ -7,6 +7,7 @@ export interface PanelCallbacks {
   onGenerate(seed: string, tilesAcross: number, tileSizeKm: number): void;
   onRandomSeed(): void;
   onGridToggle(visible: boolean): void;
+  onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
   onFit(): void;
 }
@@ -17,6 +18,7 @@ export class Panel {
   private size = $<HTMLInputElement>('size');
   private tileSize = $<HTMLInputElement>('tile-size');
   private grid = $<HTMLInputElement>('grid');
+  private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
   private stats = $<HTMLDivElement>('stats');
   private tile = $<HTMLDivElement>('tile');
@@ -32,6 +34,7 @@ export class Panel {
     });
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
+    this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
     $<HTMLButtonElement>('fit').addEventListener('click', () => cb.onFit());
 
@@ -62,6 +65,10 @@ export class Panel {
 
   setIceChecked(on: boolean): void {
     this.ice.checked = on;
+  }
+
+  setShadingChecked(on: boolean): void {
+    this.shading.checked = on;
   }
 
   setGridChecked(on: boolean): void {
