@@ -107,7 +107,11 @@ export class Panel {
     }
     const ice = map.iceFlux[i]!;
     const carved = map.glacialErosion[i]!;
-    if (ice > 0) lines.push(`Ice age: glacier, ${fmtIce(ice)}`);
+    if (ice > 0) {
+      const h = map.iceThickness[i]!;
+      lines.push(`Ice age: glacier ${fmtM(h)} thick, surface ${fmtM(map.iceSurface[i]!)}`);
+      lines.push(`Ice flow ${fmtIce(ice)}`);
+    }
     if (map.waterfall[i]! > 0) lines.push(`Waterfall ${fmtM(map.waterfall[i]!)} (hanging valley)`);
     if (carved >= 1) lines.push(`Carved ${fmtM(carved)} deeper by ice`);
     else if (carved <= -1) lines.push(`End moraine ${fmtM(-carved)}`);

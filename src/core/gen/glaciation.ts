@@ -37,6 +37,11 @@ const ICE_SPREAD_EXPONENT = 1.5;
  * every small gully and carves rows of parallel grooves.
  */
 const ICE_SURFACE_SMOOTHING_KM = 5;
+/** Basal yield stress of ice (Pa) for the perfectly plastic thickness model. */
+const ICE_YIELD_STRESS_PA = 100e3;
+const ICE_DENSITY = 917;
+const SEAWATER_DENSITY = 1028;
+const GRAVITY = 9.81;
 
 /**
  * Glaciers of the last ice age, and the valleys, lakes and fjords they carved.
@@ -59,6 +64,8 @@ const ICE_SURFACE_SMOOTHING_KM = 5;
  *    where the glacier was thickest and shallow towards its front (the sill),
  *    and tributary valleys left hanging above the main trough.
  * 5. An end moraine is deposited just beyond each glacier front.
+ * 6. Ice thickness and surface at the maximum, from a perfectly plastic ice
+ *    model on the carved bed (see iceThicknessFromMargins).
  *
  * Needs the ocean from a preceding hydrology pass. Hydrology must be run again
  * afterwards to settle the new lakes, fjords and rivers.
@@ -183,7 +190,71 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
     ground[m] = raised;
   }
 
+  iceThicknessFromMargins(map, p.tileSizeKm);
+
   return { glaciatedTiles, termini, tidewater };
+}
+
+/**
+ * Ice thickness of the glaciers, treating ice as perfectly plastic: the ice
+ * surface steepens until the driving stress ρ·g·H·slope equals the yield stress.
+ * On a flat bed that gives the Nye profile H = √(2τx/ρg), about 1.5 km thick
+ * 100 km in from the margin; over a rough bed the surface drapes the terrain,
+ * thin over ridges and thick over troughs.
+ *
+ * Solved like Benn & Hulton's "Profiler", but in 2D: a Dijkstra-style sweep from
+ * the margins inwards, always extending the lowest ice surface found so far.
+ * Margin tiles start with the thickness reached half a tile in from the edge;
+ * at sea they start at the flotation thickness (ice thinner than that floats off).
+ */
+function iceThicknessFromMargins(map: HexMap, tileSizeKm: number): void {
+  const { count, neighbors, ground, iceFlux, iceThickness, iceSurface } = map;
+  iceThickness.fill(0);
+  iceSurface.fill(0);
+  const dx = tileSizeKm * 1000;
+  /** 2τΔx/(ρg): the square of the thickness gained over one tile on a flat bed. */
+  const c = (2 * ICE_YIELD_STRESS_PA * dx) / (ICE_DENSITY * GRAVITY);
+  const iced = (i: number) => iceFlux[i]! > 0;
+
+  const done = new Uint8Array(count);
+  const heap = new MinHeap();
+  const best = new Float32Array(count).fill(Infinity);
+  for (let i = 0; i < count; i++) {
+    if (!iced(i)) continue;
+    let margin = map.isEdge(i);
+    for (let d = 0; d < 6 && !margin; d++) {
+      const n = neighbors[i * 6 + d]!;
+      margin = n < 0 || !iced(n);
+    }
+    if (!margin) continue;
+    const afloat = map.waterBody[i] === OCEAN ? Math.max(0, -ground[i]!) * (SEAWATER_DENSITY / ICE_DENSITY) : 0;
+    const h = Math.max(afloat, Math.sqrt(c / 2));
+    best[i] = ground[i]! + h;
+    heap.push(i, best[i]!);
+  }
+
+  while (heap.size > 0) {
+    const i = heap.pop()!;
+    if (done[i]) continue;
+    done[i] = 1;
+    const S = best[i]!;
+    const H = S - ground[i]!;
+    iceSurface[i] = S;
+    iceThickness[i] = H;
+    for (let d = 0; d < 6; d++) {
+      const n = neighbors[i * 6 + d]!;
+      if (n < 0 || done[n] || !iced(n)) continue;
+      // Rise s of the surface over one tile, with the mean thickness on the step:
+      // s · (H + Hn) / 2 = τΔx/(ρg) = c / 2, where Hn = S + s − bed(n).
+      const b = S - ground[n]! + H;
+      const s = (-b + Math.sqrt(b * b + 4 * c)) / 2;
+      const Sn = Math.max(S + s, ground[n]! + 1);
+      if (Sn < best[n]!) {
+        best[n] = Sn;
+        heap.push(n, Sn);
+      }
+    }
+  }
 }
 
 /**

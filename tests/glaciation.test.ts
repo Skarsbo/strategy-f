@@ -54,6 +54,15 @@ describe('glaciation', () => {
     expect(fjord.length).toBeGreaterThan(0);
   });
 
+  it('has ice thickness exactly where there was ice, with the surface above the bed', () => {
+    for (let i = 0; i < map.count; i++) {
+      if (map.iceFlux[i]! > 0) {
+        expect(map.iceThickness[i]!).toBeGreaterThan(0);
+        expect(map.iceThickness[i]!).toBeLessThan(4000);
+      } else expect(map.iceThickness[i]).toBe(0);
+    }
+  });
+
   it('only removes rock, except for end moraines', () => {
     for (let i = 0; i < map.count; i++) {
       expect(map.glacialErosion[i]!).toBeLessThanOrEqual(p.glacialMaxCarveM + 1e-3);
@@ -69,5 +78,20 @@ describe('glaciation', () => {
     const r = applyGlaciation(low, p);
     expect(r.glaciatedTiles).toBe(0);
     expect(Math.max(...low.glacialErosion)).toBe(0);
+  });
+
+  it('gives an ice cap on a flat plateau the Nye profile, H = √(2τx/ρg)', () => {
+    const cap = new HexMap(12);
+    cap.ground.fill(2500);
+    applyHydrology(cap, p);
+    applyGlaciation(cap, p);
+    // Twelve 10 km steps in from the edge, plus the half tile the margin starts with.
+    const x = 12.5 * 10_000;
+    const nye = Math.sqrt((2 * 100e3 * x) / (917 * 9.81));
+    const centre = cap.indexOf(0, 0);
+    expect(cap.iceThickness[centre]!).toBeGreaterThan(0.9 * nye);
+    expect(cap.iceThickness[centre]!).toBeLessThan(1.1 * nye);
+    const edge = cap.iceThickness[cap.indexOf(12, 0)]!;
+    expect(edge).toBeLessThan(cap.iceThickness[centre]! / 3);
   });
 });

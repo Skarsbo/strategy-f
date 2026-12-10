@@ -33,6 +33,17 @@ const LAKE: readonly Stop[] = [
   [200, 0x285274],
 ];
 
+/** Glacier ice at the glacial maximum, keyed by thickness (m): whiter when thin, bluer when thick. */
+const ICE: readonly Stop[] = [
+  [0, 0xdde7ef],
+  [400, 0xd0dfeb],
+  [1500, 0xbccfe2],
+];
+
+export function iceColor(thicknessM: number): number {
+  return sample(ICE, thicknessM);
+}
+
 export function lakeColor(depthM: number): number {
   return sample(LAKE, depthM);
 }

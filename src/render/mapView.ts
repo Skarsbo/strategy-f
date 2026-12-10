@@ -1,7 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
-import { lakeColor, landColor, shade, waterColor } from './palette';
+import { iceColor, lakeColor, landColor, shade, waterColor } from './palette';
 import { Rivers } from './rivers';
 import { hillshade } from './shading';
 
@@ -34,7 +34,7 @@ export class MapView {
   private shading = true;
 
   constructor() {
-    this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.ice, this.highlight);
+    this.root.addChild(this.terrain, this.coast, this.rivers, this.ice, this.grid, this.highlight);
     this.ice.visible = false;
   }
 
@@ -83,7 +83,10 @@ export class MapView {
   setShadingVisible(visible: boolean): void {
     if (visible === this.shading) return;
     this.shading = visible;
-    if (this.map) this.drawTerrain();
+    if (this.map) {
+      this.drawTerrain();
+      this.drawIce();
+    }
   }
 
   get shadingVisible(): boolean {
@@ -124,6 +127,26 @@ export class MapView {
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
       // Draw slightly oversized so anti-aliased edges don't leave hairline gaps.
       this.terrain.poly(hexCorners(x, y, s * 1.01)).fill(this.tileColor(i));
+    }
+  }
+
+  /**
+   * Ice-age glaciers as opaque ice, coloured by thickness and hill-shaded on
+   * the ice surface (neighbours without ice count at their present surface).
+   */
+  private drawIce(): void {
+    const map = this.map!;
+    const s = this.size;
+    this.ice.clear();
+    const height = (j: number) => (map.iceThickness[j]! > 0 ? map.iceSurface[j]! : map.surface(j));
+    for (let i = 0; i < map.count; i++) {
+      const h = map.iceThickness[i]!;
+      if (h <= 0) continue;
+      let color = iceColor(h);
+      // Ice is bright: shade it more gently so lit slopes don't wash out.
+      if (this.shading) color = shade(color, 1 + ICE_SHADING * (hillshade(map, i, s, height) - 1));
+      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
+      this.ice.poly(hexCorners(x, y, s * 1.01)).fill(color);
     }
   }
 
@@ -168,13 +191,9 @@ export class MapView {
     this.riverPaths = new Rivers(map, s, this.riverMinFlow);
     this.riverPaths.draw(this.rivers, this.scale);
 
-    // Ice-age glaciers: white, more opaque where more ice flowed.
-    for (let i = 0; i < map.count; i++) {
-      const q = map.iceFlux[i]!;
-      if (q <= 0) continue;
-      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
-      const alpha = Math.min(0.75, 0.35 + 0.08 * Math.log10(1 + q / 1e8));
-      this.ice.poly(hexCorners(x, y, s * 1.01)).fill({ color: 0xf4f8fc, alpha });
-    }
+    this.drawIce();
   }
 }
+
+/** Strength of hill shading on ice relative to land. */
+const ICE_SHADING = 0.6;

@@ -17,9 +17,15 @@ const MAX_LIGHT = 1.3;
  * The slope is the least-squares plane through the heights of all neighbours
  * (water counts at its surface), divided by the distance between tile centres,
  * so the same hillside gets the same shade at any tile size.
+ * `height` gives the surface to shade (m); by default the present land or water surface.
  */
-export function hillshade(map: HexMap, i: number, size: number): number {
-  const h0 = map.ground[i]!;
+export function hillshade(
+  map: HexMap,
+  i: number,
+  size: number,
+  height: (j: number) => number = (j) => map.surface(j),
+): number {
+  const h0 = height(i);
   // Normal equations for dh = gx·dx + gy·dy over the available neighbours.
   let sxx = 0;
   let sxy = 0;
@@ -32,7 +38,7 @@ export function hillshade(map: HexMap, i: number, size: number): number {
     const { x, y } = OFFSETS[d]!;
     const dx = x * size * 1000; // metres
     const dy = y * size * 1000;
-    const dh = map.surface(n) - h0;
+    const dh = height(n) - h0;
     sxx += dx * dx;
     sxy += dx * dy;
     syy += dy * dy;

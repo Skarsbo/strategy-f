@@ -38,6 +38,10 @@ export class HexMap {
   readonly flow: Float32Array;
   /** Mean ice discharge through this tile at the last glacial maximum (m³/yr); 0 if never glaciated. */
   readonly iceFlux: Float32Array;
+  /** Ice thickness (m) at the last glacial maximum; 0 if never glaciated. */
+  readonly iceThickness: Float32Array;
+  /** Altitude (m) of the ice surface at the last glacial maximum; only meaningful where iceThickness > 0. */
+  readonly iceSurface: Float32Array;
   /** Depth of rock removed by glaciers (m). Negative where moraine was deposited. */
   readonly glacialErosion: Float32Array;
   /** Height (m) of the waterfall where this tile's river drops out of a hanging valley; 0 if none. */
@@ -77,6 +81,8 @@ export class HexMap {
     this.downstream = new Int32Array(this.count).fill(-1);
     this.flow = new Float32Array(this.count);
     this.iceFlux = new Float32Array(this.count);
+    this.iceThickness = new Float32Array(this.count);
+    this.iceSurface = new Float32Array(this.count);
     this.glacialErosion = new Float32Array(this.count);
     this.waterfall = new Float32Array(this.count);
   }

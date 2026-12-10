@@ -80,6 +80,11 @@ settles water into the carved landscape.
   to 1000 km².
 - **Waterfalls:** a river that drops ≥ 100 m into a tile carved ≥ 100 m deeper by a glacier with ≥ 4× more ice
   is a waterfall (drawn as a bright stretch of the river either side of the drop).
+- **Ice thickness:** perfectly plastic ice (yield stress 100 kPa) on the carved bed, swept inwards from the margins
+  (Dijkstra, lowest surface first). On a flat bed this is the Nye profile H = √(2τx/ρg), ~1.5 km at 100 km in.
+  Margins start at half a tile's growth; at sea at flotation thickness. Stored as `iceThickness` and `iceSurface`.
+- **Display:** with the ice-age toggle (I), glaciers are opaque blue-white ice, bluer where thicker, hill-shaded on
+  the ice surface at 60% of the land strength.
 - **Rugged coasts:** low-frequency noise lets mountains reach the sea along some stretches of coast. That is where fjords form.
 
 ## Ideas / open items
