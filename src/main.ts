@@ -12,7 +12,7 @@ import { randomSeed } from './core/rng';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MapView } from './render/mapView';
-import { Panel } from './ui/panel';
+import { Panel, type GeneratorSettings } from './ui/panel';
 
 async function main() {
   const host = document.getElementById('app')!;
@@ -55,33 +55,41 @@ async function main() {
     panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity);
   };
 
-  const generate = (seed: string, tilesAcross: number, tileSizeKm: number) => {
-    const across = clampOdd(tilesAcross);
-    const tileKm = Math.min(MAX_TILE_SIZE_KM, Math.max(MIN_TILE_SIZE_KM, tileSizeKm));
-    const params = { ...DEFAULT_PARAMS, seed, tilesAcross: across, tileSizeKm: tileKm };
+  const generate = (settings: GeneratorSettings) => {
+    const s: GeneratorSettings = {
+      seed: settings.seed,
+      tilesAcross: clampOdd(settings.tilesAcross),
+      tileSizeKm: clamp(settings.tileSizeKm, MIN_TILE_SIZE_KM, MAX_TILE_SIZE_KM),
+      iceAgeCoolingC: clamp(settings.iceAgeCoolingC, 0, 15),
+      iceAgeDurationKyr: clamp(settings.iceAgeDurationKyr, 0, 1000),
+    };
+    const params = { ...DEFAULT_PARAMS, ...s };
     current = generateMap(params);
     pinned = -1;
     view.setMap(current.map, params.tileSizeKm, params.riverMinFlow);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
-    panel.setInputs(seed, across, tileKm);
-    panel.showStats(current.stats, across, params.tileSizeKm);
+    panel.setInputs(s);
+    panel.showStats(current.stats, s.tilesAcross, s.tileSizeKm);
     updateHover();
     const url = new URL(location.href);
-    url.searchParams.set('seed', seed);
-    url.searchParams.set('size', String(across));
-    url.searchParams.set('tile', String(tileKm));
+    url.searchParams.set('seed', s.seed);
+    url.searchParams.set('size', String(s.tilesAcross));
+    url.searchParams.set('tile', String(s.tileSizeKm));
+    url.searchParams.set('cool', String(s.iceAgeCoolingC));
+    url.searchParams.set('kyr', String(s.iceAgeDurationKyr));
     history.replaceState(null, '', url);
+  };
+
+  /** The current settings, with a new seed. */
+  const settings = (seed: string): GeneratorSettings => {
+    const p = current?.params ?? DEFAULT_PARAMS;
+    return { seed, tilesAcross: p.tilesAcross, tileSizeKm: p.tileSizeKm, iceAgeCoolingC: p.iceAgeCoolingC, iceAgeDurationKyr: p.iceAgeDurationKyr };
   };
 
   const panel = new Panel({
     onGenerate: generate,
-    onRandomSeed: () =>
-      generate(
-        randomSeed(),
-        current?.params.tilesAcross ?? DEFAULT_PARAMS.tilesAcross,
-        current?.params.tileSizeKm ?? DEFAULT_PARAMS.tileSizeKm,
-      ),
+    onRandomSeed: () => generate(settings(randomSeed())),
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
     onIceToggle: (on) => view.setIceVisible(on),
@@ -145,11 +153,17 @@ async function main() {
   });
 
   const q = new URLSearchParams(location.search);
-  generate(
-    q.get('seed') || randomSeed(),
-    Number(q.get('size')) || DEFAULT_PARAMS.tilesAcross,
-    Number(q.get('tile')) || DEFAULT_PARAMS.tileSizeKm,
-  );
+  const num = (key: string, fallback: number) => {
+    const v = q.get(key);
+    return v !== null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : fallback;
+  };
+  generate({
+    seed: q.get('seed') || randomSeed(),
+    tilesAcross: num('size', DEFAULT_PARAMS.tilesAcross),
+    tileSizeKm: num('tile', DEFAULT_PARAMS.tileSizeKm),
+    iceAgeCoolingC: num('cool', DEFAULT_PARAMS.iceAgeCoolingC),
+    iceAgeDurationKyr: num('kyr', DEFAULT_PARAMS.iceAgeDurationKyr),
+  });
   if (q.get('ice') === '1') {
     view.setIceVisible(true);
     panel.setIceChecked(true);
@@ -158,6 +172,10 @@ async function main() {
   // Debug/test hooks: the screenshot script waits for `ready` and can drive the camera.
   Object.assign(window, { strategy: { camera, get map() { return current; }, get hovered() { return hovered; } } });
   document.body.dataset.ready = 'true';
+}
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, n));
 }
 
 function clampOdd(n: number): number {

@@ -48,17 +48,27 @@ export interface MapParams {
   waterTableDepthFactor: number;
 
   /**
-   * Ice age. At the last glacial maximum, snow accumulated above this altitude (m),
-   * the equilibrium-line altitude. Glaciers flowed down the valleys from there.
+   * Present-day snowline (m): the equilibrium-line altitude, above which snow
+   * outlasts the summer. Also the reference for seasonal snow.
    */
-  iceAgeSnowlineM: number;
+  snowlineM: number;
+  /**
+   * How much colder (°C) the glacial maximum was than today. Lowers the snowline
+   * by cooling / 6.5 °C per km, and so sets how much of the land the ice covered.
+   */
+  iceAgeCoolingC: number;
+  /**
+   * Total time (thousands of years) under ice-age conditions, over all glacial
+   * cycles. Sets how deep the ice carved; 0 for a world without an ice-age history.
+   */
+  iceAgeDurationKyr: number;
   /** Ice gained or lost per metre above or below the snowline (m/yr per m). */
   iceBalanceGradient: number;
   /** Highest net snow accumulation (m of ice per year). */
   iceMaxAccumulation: number;
   /**
-   * Glacial erosion: depth carved (m) by a glacier discharging 1 km³ of ice a year.
-   * Depth grows with the square root of discharge.
+   * Glacial erosion: depth carved (m) by a glacier discharging 1 km³ of ice a year
+   * over a 100 000-year ice age. Grows with √discharge and linearly with duration.
    */
   glacialErosionM: number;
   /** Deepest a glacier can carve (m). */
@@ -92,7 +102,9 @@ export const DEFAULT_PARAMS: MapParams = {
   riverMinFlow: 15,
   waterTableDepthFactor: 0.25,
 
-  iceAgeSnowlineM: 1000,
+  snowlineM: 2300,
+  iceAgeCoolingC: 8,
+  iceAgeDurationKyr: 100,
   iceBalanceGradient: 0.007,
   iceMaxAccumulation: 2,
   glacialErosionM: 450,

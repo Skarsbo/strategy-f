@@ -70,6 +70,26 @@ describe('glaciation', () => {
     }
   });
 
+  it('has no ice and no carving in a world without an ice age', () => {
+    const none = valleyToSea();
+    applyHydrology(none, p);
+    const r = applyGlaciation(none, { ...p, iceAgeDurationKyr: 0 });
+    expect(r.glaciatedTiles).toBe(0);
+    expect(Math.max(...none.iceFlux, ...none.iceThickness, ...none.glacialErosion)).toBe(0);
+  });
+
+  it('covers more land and carves deeper with a colder, longer ice age', () => {
+    const run = (cooling: number, kyr: number) => {
+      const m = valleyToSea();
+      applyHydrology(m, p);
+      const r = applyGlaciation(m, { ...p, iceAgeCoolingC: cooling, iceAgeDurationKyr: kyr });
+      return { tiles: r.glaciatedTiles, carved: m.glacialErosion.reduce((a, b) => a + Math.max(0, b), 0) };
+    };
+    const mild = run(6, 100);
+    expect(run(10, 100).tiles).toBeGreaterThan(mild.tiles);
+    expect(run(6, 300).carved).toBeGreaterThan(mild.carved);
+  });
+
   it('leaves low ground with no ice above it alone', () => {
     const low = new HexMap(6);
     low.ground.fill(200);
@@ -84,7 +104,8 @@ describe('glaciation', () => {
     const cap = new HexMap(12);
     cap.ground.fill(2500);
     applyHydrology(cap, p);
-    applyGlaciation(cap, p);
+    // No erosion, so the bed stays flat.
+    applyGlaciation(cap, { ...p, glacialErosionM: 0 });
     // Twelve 10 km steps in from the edge, plus the half tile the margin starts with.
     const x = 12.5 * 10_000;
     const nye = Math.sqrt((2 * 100e3 * x) / (917 * 9.81));

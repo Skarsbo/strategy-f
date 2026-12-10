@@ -3,8 +3,17 @@ import { DRY, OCEAN, type HexMap } from '../core/map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** The generator settings the panel edits. */
+export interface GeneratorSettings {
+  seed: string;
+  tilesAcross: number;
+  tileSizeKm: number;
+  iceAgeCoolingC: number;
+  iceAgeDurationKyr: number;
+}
+
 export interface PanelCallbacks {
-  onGenerate(seed: string, tilesAcross: number, tileSizeKm: number): void;
+  onGenerate(settings: GeneratorSettings): void;
   onRandomSeed(): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
@@ -17,6 +26,8 @@ export class Panel {
   private seed = $<HTMLInputElement>('seed');
   private size = $<HTMLInputElement>('size');
   private tileSize = $<HTMLInputElement>('tile-size');
+  private iceCooling = $<HTMLInputElement>('ice-cooling');
+  private iceDuration = $<HTMLInputElement>('ice-duration');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -26,11 +37,13 @@ export class Panel {
   constructor(cb: PanelCallbacks) {
     $<HTMLFormElement>('panel').addEventListener('submit', (e) => {
       e.preventDefault();
-      cb.onGenerate(
-        this.seed.value.trim() || 'strategy',
-        Number(this.size.value) || 55,
-        Number(this.tileSize.value) || 10,
-      );
+      cb.onGenerate({
+        seed: this.seed.value.trim() || 'strategy',
+        tilesAcross: Number(this.size.value) || 55,
+        tileSizeKm: Number(this.tileSize.value) || 10,
+        iceAgeCoolingC: numberOr(this.iceCooling.value, 8),
+        iceAgeDurationKyr: numberOr(this.iceDuration.value, 100),
+      });
     });
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
@@ -57,10 +70,12 @@ export class Panel {
     });
   }
 
-  setInputs(seed: string, tilesAcross: number, tileSizeKm: number): void {
-    this.seed.value = seed;
-    this.size.value = String(tilesAcross);
-    this.tileSize.value = String(tileSizeKm);
+  setInputs(s: GeneratorSettings): void {
+    this.seed.value = s.seed;
+    this.size.value = String(s.tilesAcross);
+    this.tileSize.value = String(s.tileSizeKm);
+    this.iceCooling.value = String(s.iceAgeCoolingC);
+    this.iceDuration.value = String(s.iceAgeDurationKyr);
   }
 
   setIceChecked(on: boolean): void {
@@ -136,4 +151,10 @@ function fmtIce(m3PerYear: number): string {
 
 function fmtM(m: number): string {
   return `${Math.round(m).toLocaleString()} m`;
+}
+
+/** The number in an input, or `fallback` if it is empty or not a number (0 is kept). */
+function numberOr(value: string, fallback: number): number {
+  const n = value.trim() === '' ? NaN : Number(value);
+  return Number.isFinite(n) ? n : fallback;
 }

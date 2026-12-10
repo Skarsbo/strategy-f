@@ -3,7 +3,9 @@ import { HexMap, OCEAN } from '../map';
 
 export interface GlaciationParams {
   tileSizeKm: number;
-  iceAgeSnowlineM: number;
+  snowlineM: number;
+  iceAgeCoolingC: number;
+  iceAgeDurationKyr: number;
   iceBalanceGradient: number;
   iceMaxAccumulation: number;
   glacialErosionM: number;
@@ -20,7 +22,15 @@ export interface GlaciationResult {
   tidewater: number;
 }
 
-/** Reference discharge for erosion and trough width: 1 km³ of ice per year. */
+/** Air temperature falls this much per metre of height (°C/m). */
+export const LAPSE_RATE_C_PER_M = 0.0065;
+
+/** Snowline at the glacial maximum: today's, lowered by the ice-age cooling. */
+export function iceAgeSnowline(p: Pick<GlaciationParams, 'snowlineM' | 'iceAgeCoolingC'>): number {
+  return p.snowlineM - p.iceAgeCoolingC / LAPSE_RATE_C_PER_M;
+}
+
+/** Reference discharge for trough width: 1 km³ of ice per year. */
 const Q_REF = 1e9;
 /** Trough width (km) of a glacier discharging Q_REF; width grows with discharge^0.4. */
 const TROUGH_WIDTH_KM = 2.5;
@@ -31,51 +41,140 @@ const MIN_SEA_ICE_FLUX = 3e8;
 /** How strongly ice prefers the steepest way down (higher = more channelled). */
 const ICE_SPREAD_EXPONENT = 1.5;
 /**
- * Ice flows down its own surface, which is smooth over a few ice thicknesses,
- * not down every bump of the bed. The ice surface is approximated by blurring
- * the land surface over this distance (km); without it, flow concentrates into
- * every small gully and carves rows of parallel grooves.
+ * The first pass routes ice down the land surface blurred over this distance (km),
+ * a stand-in for the ice surface, which is smooth over a few ice thicknesses;
+ * without it, flow concentrates into every small gully and carves rows of
+ * parallel grooves.
  */
-const ICE_SURFACE_SMOOTHING_KM = 5;
+const LAND_SMOOTHING_KM = 5;
+/** Later passes route ice down the modelled ice surface, smoothed only a little (km). */
+const ICE_SMOOTHING_KM = 2;
+/**
+ * Flow passes. Each routes the ice down the ice surface of the pass before, so
+ * thick ice can spill over low passes into the next valley, and snow accumulates
+ * on the ice surface rather than the ground.
+ */
+const FLOW_PASSES = 3;
 /** Basal yield stress of ice (Pa) for the perfectly plastic thickness model. */
 const ICE_YIELD_STRESS_PA = 100e3;
 const ICE_DENSITY = 917;
 const SEAWATER_DENSITY = 1028;
 const GRAVITY = 9.81;
+/**
+ * The ice surface at the maximum is smoothed over this distance (km): ice
+ * bridges bumps in its bed over a few ice thicknesses, which the plastic model,
+ * computed tile by tile, does not capture.
+ */
+const ICE_SURFACE_SMOOTHING_KM = 4;
+/** Ice-age duration (kyr) for which glacialErosionM is given; erosion grows linearly with time. */
+const REFERENCE_KYR = 100;
 
 /**
- * Glaciers of the last ice age, and the valleys, lakes and fjords they carved.
+ * Glaciers of the ice ages, and the valleys, lakes and fjords they carved.
  *
  * A deliberately simple model, run on the pre-glacial landscape:
  *
- * 1. Mass balance: above the snowline each tile gains ice in proportion to its
- *    height above it (up to a maximum); below it ice melts likewise.
- * 2. Ice flows down a smoothed ice surface to all lower neighbours, favouring
- *    the steepest, so it spreads as a sheet on open slopes and gathers in the
- *    large valleys.
- *    Discharge accumulates downstream like runoff, minus melting; the glacier
- *    ends where nothing is left.
- * 3. Glaciers that reach the coast continue out to sea, losing ice to calving,
- *    and keep carving their trough below sea level.
- * 4. Erosion depth grows with the square root of discharge, over a U-shaped
- *    trough whose width also grows with discharge. Because erosion follows
- *    discharge rather than slope, it produces the classic glacial forms:
- *    overdeepened basins (lakes inland, fjords at the coast) that are deepest
- *    where the glacier was thickest and shallow towards its front (the sill),
- *    and tributary valleys left hanging above the main trough.
- * 5. An end moraine is deposited just beyond each glacier front.
- * 6. Ice thickness and surface at the maximum, from a perfectly plastic ice
- *    model on the carved bed (see iceThicknessFromMargins).
+ * 1. Mass balance: above the ice-age snowline each tile gains ice in proportion
+ *    to the height of the ice surface above it (up to a maximum); below it ice
+ *    melts likewise.
+ * 2. Ice flows down the ice surface to all lower neighbours, favouring the
+ *    steepest, so it spreads as a sheet on open slopes and gathers in the large
+ *    valleys. Discharge accumulates downstream like runoff, minus melting; the
+ *    glacier ends where nothing is left.
+ * 3. Glaciers that reach the coast continue out to sea, losing ice to calving.
+ * 4. Ice thickness and surface follow from a perfectly plastic ice model. Steps
+ *    1–4 are repeated, each time routing the ice down the last ice surface.
+ * 5. Erosion depth grows with the square root of discharge and linearly with
+ *    the duration of the ice age, across a U-shaped trough whose width grows
+ *    with discharge. Because erosion follows discharge rather than slope, it
+ *    produces the classic glacial forms: overdeepened basins (lakes inland,
+ *    fjords at the coast) deepest where the glacier was largest and shallow
+ *    towards its front (the sill), and tributary valleys left hanging above the
+ *    main trough.
+ * 6. An end moraine is deposited just beyond each glacier front, and the ice
+ *    thickness at the maximum is recomputed on the carved bed.
  *
  * Needs the ocean from a preceding hydrology pass. Hydrology must be run again
  * afterwards to settle the new lakes, fjords and rivers.
  */
 export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationResult {
-  const { count, ground, neighbors, iceFlux, glacialErosion } = map;
-  const { level, parent, order } = iceSurface(map, p.tileSizeKm);
+  const { count, ground, iceFlux, iceThickness, iceSurface, glacialErosion } = map;
+  glacialErosion.fill(0);
+  if (p.iceAgeDurationKyr <= 0) {
+    iceFlux.fill(0);
+    iceThickness.fill(0);
+    iceSurface.fill(0);
+    return { glaciatedTiles: 0, termini: 0, tidewater: 0 };
+  }
+  const snowline = iceAgeSnowline(p);
+
+  // 1–4. Ice flow and thickness, refined over several passes.
+  const surface = new Float32Array(count);
+  for (let i = 0; i < count; i++) surface[i] = map.surface(i);
+  let flow!: ReturnType<typeof flowIce>;
+  for (let pass = 0; pass < FLOW_PASSES; pass++) {
+    const smoothing = pass === 0 ? LAND_SMOOTHING_KM : ICE_SMOOTHING_KM;
+    flow = flowIce(map, p, snowline, routingSurface(map, p.tileSizeKm, surface, smoothing), surface);
+    iceThicknessFromMargins(map, p.tileSizeKm);
+    for (let i = 0; i < count; i++) surface[i] = iceThickness[i]! > 0 ? iceSurface[i]! : map.surface(i);
+  }
+
+  // 5. Carve U-shaped troughs. Each glaciated tile lowers itself and, if its
+  // trough is wide enough, its neighbours; overlapping troughs take the deepest.
+  const carve = new Float32Array(count);
+  const tileKm = p.tileSizeKm;
+  const kyr = p.iceAgeDurationKyr;
+  let glaciatedTiles = 0;
+  for (let c = 0; c < count; c++) {
+    const q = iceFlux[c]!;
+    if (q <= 0) continue;
+    glaciatedTiles++;
+    const widthKm = TROUGH_WIDTH_KM * Math.pow(q / Q_REF, 0.4);
+    const depth = Math.min(p.glacialMaxCarveM, p.glacialErosionM * Math.sqrt(q / Q_REF) * (kyr / REFERENCE_KYR));
+    // The floor reaches `reach` km from the tile centre before the walls rise.
+    const reach = widthKm / 2 + tileKm / 2;
+    // Hex rings needed to cover `reach` (a ring k tiles out can be as close as k·√3/2 widths).
+    const rings = Math.floor(reach / (tileKm * (Math.sqrt(3) / 2)));
+    forEachWithin(map, c, rings, (j, distTiles) => {
+      const x = (distTiles * tileKm) / reach;
+      const f = 1 - x * x * x * x; // flat floor, steep walls
+      if (f > 0 && depth * f > carve[j]!) carve[j] = depth * f;
+    });
+  }
+  for (let i = 0; i < count; i++) {
+    ground[i] = ground[i]! - carve[i]!;
+    glacialErosion[i] = carve[i]!;
+  }
+
+  // 6. End moraines. On the seabed they stay below the surface, forming the sill.
+  for (const m of new Set(flow.moraines)) {
+    let raised = ground[m]! + p.moraineHeightM;
+    if (map.waterBody[m] === OCEAN) raised = Math.min(raised, -20);
+    if (raised <= ground[m]!) continue;
+    glacialErosion[m] = glacialErosion[m]! - (raised - ground[m]!);
+    ground[m] = raised;
+  }
+  iceThicknessFromMargins(map, p.tileSizeKm);
+  smoothIceSurface(map, p.tileSizeKm);
+
+  return { glaciatedTiles, termini: flow.termini, tidewater: flow.tidewater };
+}
+
+/**
+ * Routes ice from the heads of the valleys down `route` and out to sea, filling
+ * map.iceFlux. Mass balance is taken at `surface` (the ice surface where there is ice).
+ */
+function flowIce(
+  map: HexMap,
+  p: GlaciationParams,
+  snowline: number,
+  route: ReturnType<typeof routingSurface>,
+  surface: Float32Array,
+) {
+  const { count, neighbors, iceFlux } = map;
+  const { level, parent, order } = route;
   const area = HexMap.tileAreaM2(p.tileSizeKm);
   iceFlux.fill(0);
-  glacialErosion.fill(0);
 
   const inflow = new Float64Array(count);
   /** Tiles just beyond a glacier front, where the end moraine goes. */
@@ -89,10 +188,10 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
     else inflow[to] = inflow[to]! + q;
   };
 
-  // 1–2. Ice on land, from the heads of the valleys down.
+  // Ice on land, from the heads of the valleys down.
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k]!;
-    const balance = Math.min(p.iceMaxAccumulation, p.iceBalanceGradient * (map.surface(i) - p.iceAgeSnowlineM));
+    const balance = Math.min(p.iceMaxAccumulation, p.iceBalanceGradient * (surface[i]! - snowline));
     const qIn = inflow[i]!;
     const qOut = Math.max(0, qIn + balance * area);
     if (qIn <= 0 && qOut <= 0) continue;
@@ -123,7 +222,7 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
     }
   }
 
-  // 3. Tidewater glaciers: out to sea, heading for the deepest water ahead.
+  // Tidewater glaciers: out to sea, heading for the deepest water ahead.
   const survival = Math.pow(CALVING_SURVIVAL_PER_10KM, p.tileSizeKm / 10);
   const tidewaterFrom = new Set<number>();
   for (const front of seaFronts) {
@@ -154,45 +253,7 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
       q = qOut;
     }
   }
-
-  // 4. Carve U-shaped troughs. Each glaciated tile lowers itself and, if its
-  // trough is wide enough, its neighbours; overlapping troughs take the deepest.
-  const carve = new Float32Array(count);
-  const tileKm = p.tileSizeKm;
-  let glaciatedTiles = 0;
-  for (let c = 0; c < count; c++) {
-    const q = iceFlux[c]!;
-    if (q <= 0) continue;
-    glaciatedTiles++;
-    const depth = Math.min(p.glacialMaxCarveM, p.glacialErosionM * Math.sqrt(q / Q_REF));
-    const halfWidth = (TROUGH_WIDTH_KM * Math.pow(q / Q_REF, 0.4)) / 2;
-    // The floor reaches `reach` km from the tile centre before the walls rise.
-    const reach = halfWidth + tileKm / 2;
-    // Hex rings needed to cover `reach` (a ring k tiles out can be as close as k·√3/2 widths).
-    const rings = Math.floor(reach / (tileKm * (Math.sqrt(3) / 2)));
-    forEachWithin(map, c, rings, (j, distTiles) => {
-      const x = (distTiles * tileKm) / reach;
-      const f = 1 - x * x * x * x; // flat floor, steep walls
-      if (f > 0 && depth * f > carve[j]!) carve[j] = depth * f;
-    });
-  }
-  for (let i = 0; i < count; i++) {
-    ground[i] = ground[i]! - carve[i]!;
-    glacialErosion[i] = carve[i]!;
-  }
-
-  // 5. End moraines. On the seabed they stay below the surface, forming the sill.
-  for (const m of new Set(moraines)) {
-    let raised = ground[m]! + p.moraineHeightM;
-    if (map.waterBody[m] === OCEAN) raised = Math.min(raised, -20);
-    if (raised <= ground[m]!) continue;
-    glacialErosion[m] = glacialErosion[m]! - (raised - ground[m]!);
-    ground[m] = raised;
-  }
-
-  iceThicknessFromMargins(map, p.tileSizeKm);
-
-  return { glaciatedTiles, termini, tidewater };
+  return { moraines, termini, tidewater };
 }
 
 /**
@@ -258,14 +319,43 @@ function iceThicknessFromMargins(map: HexMap, tileSizeKm: number): void {
 }
 
 /**
- * The ice surface: the land surface blurred over ICE_SURFACE_SMOOTHING_KM, with
+ * Blurs the ice surface over ICE_SURFACE_SMOOTHING_KM among glaciated tiles,
+ * keeping at least a metre of ice everywhere, and updates the thickness to match.
+ */
+function smoothIceSurface(map: HexMap, tileSizeKm: number): void {
+  const { count, ground, iceThickness, iceSurface } = map;
+  const sigma = ICE_SURFACE_SMOOTHING_KM / tileSizeKm; // in tile widths
+  if (sigma < 0.5) return;
+  const rings = Math.ceil((2 * sigma) / (Math.sqrt(3) / 2));
+  const smooth = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    if (iceThickness[i]! <= 0) continue;
+    let sum = 0;
+    let wsum = 0;
+    forEachWithin(map, i, rings, (j, dist) => {
+      if (iceThickness[j]! <= 0) return;
+      const w = Math.exp(-(dist * dist) / (sigma * sigma));
+      sum += w * iceSurface[j]!;
+      wsum += w;
+    });
+    smooth[i] = Math.max(sum / wsum, ground[i]! + 1);
+  }
+  for (let i = 0; i < count; i++) {
+    if (iceThickness[i]! <= 0) continue;
+    iceSurface[i] = smooth[i]!;
+    iceThickness[i] = smooth[i]! - ground[i]!;
+  }
+}
+
+/**
+ * The surface ice is routed down: `surface` blurred over `smoothingKm`, with
  * hollows filled (priority-flood from the sea and the map edge) so ice can always
  * flow on. Returns the filled level, the tile each was reached from, and the
  * non-ocean tiles in order of increasing level (receivers before givers).
  */
-function iceSurface(map: HexMap, tileSizeKm: number) {
+function routingSurface(map: HexMap, tileSizeKm: number, surface: Float32Array, smoothingKm: number) {
   const { count, neighbors } = map;
-  const sigma = ICE_SURFACE_SMOOTHING_KM / tileSizeKm; // in tile widths
+  const sigma = smoothingKm / tileSizeKm; // in tile widths
   const rings = Math.ceil((2 * sigma) / (Math.sqrt(3) / 2));
   const smooth = new Float32Array(count);
   for (let i = 0; i < count; i++) {
@@ -275,7 +365,7 @@ function iceSurface(map: HexMap, tileSizeKm: number) {
     forEachWithin(map, i, rings, (j, dist) => {
       if (map.waterBody[j] === OCEAN) return;
       const w = Math.exp(-(dist * dist) / (sigma * sigma));
-      sum += w * map.surface(j);
+      sum += w * surface[j]!;
       wsum += w;
     });
     smooth[i] = sum / wsum;

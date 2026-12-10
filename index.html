@@ -27,6 +27,10 @@
         <label>Tile size, km <input id="tile-size" type="number" min="1" max="20" step="1" /></label>
       </div>
       <div class="row">
+        <label title="Ice age: how much colder the glacial maximum was than today. Sets how much land the ice covered">Cooling, °C <input id="ice-cooling" type="number" min="0" max="15" step="0.5" /></label>
+        <label title="Ice age: total time in thousands of years under ice, over all glacial cycles. Sets how deep the ice carved; 0 for no ice age">Ice age, kyr <input id="ice-duration" type="number" min="0" max="1000" step="10" /></label>
+      </div>
+      <div class="row">
         <button type="submit">Generate</button>
         <button type="button" id="random">New seed</button>
       </div>

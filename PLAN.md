@@ -64,14 +64,19 @@ scripts/       tooling (headless screenshots)
 The pipeline is terrain → hydrology → glaciation → hydrology again. The first hydrology pass finds the ocean; the second
 settles water into the carved landscape.
 
-- **Mass balance:** ice gain or loss per year = 0.007 × (surface − snowline at the glacial maximum, 1000 m), capped
-  at +2 m/yr. Every mountain range high enough gets ice.
-- **Ice flow:** ice runs down a smoothed, pit-filled ice surface (5 km blur) to all lower neighbours, weighted
-  by slope^1.5. It spreads as a sheet on open slopes and gathers in large valleys. The blur stops flow from
-  concentrating in every gully, which carved rows of parallel grooves.
+- **Settings:** `iceAgeCoolingC` (default 8 °C) lowers the present-day snowline (`snowlineM`, 2300 m) by
+  cooling / 6.5 °C per km, to ~1070 m; it sets how much land the ice covers. `iceAgeDurationKyr` (default 100,
+  total time under ice over all cycles) scales erosion linearly; 0 gives a world without an ice-age history.
+  Both are in the panel and the URL (`cool`, `kyr`).
+- **Mass balance:** ice gain or loss per year = 0.007 × (ice surface − ice-age snowline), capped at +2 m/yr.
+  Taken at the ice surface, so thick ice gathers more snow.
+- **Ice flow:** ice runs down a pit-filled surface to all lower neighbours, weighted by slope^1.5. It spreads as a
+  sheet on open slopes and gathers in large valleys. Three passes: the first routes down the land blurred over 5 km
+  (so flow doesn't concentrate in every gully); the next two down the modelled ice surface of the pass before
+  (2 km blur), so thick ice spills over low passes into neighbouring valleys.
 - **Tidewater glaciers:** glaciers reaching the coast continue out to sea. Calving lets 20% survive each
   10 km, and they head for the deepest water.
-- **Carving:** depth = 450 m × √(discharge / 1 km³ per yr), at most 1500 m, across a U-shaped trough whose width grows
+- **Carving:** depth = 450 m × √(discharge / 1 km³ per yr) × duration / 100 kyr, at most 1500 m, across a U-shaped trough whose width grows
   with discharge^0.4. Because depth follows discharge, this gives overdeepened basins (lakes inland, fjords at the coast),
   shallower sills towards the glacier front, and hanging side valleys.
 - **End moraines:** 60 m of moraine just beyond each glacier front; under water it stays below −20 m and forms
@@ -82,15 +87,28 @@ settles water into the carved landscape.
   is a waterfall (drawn as a bright stretch of the river either side of the drop).
 - **Ice thickness:** perfectly plastic ice (yield stress 100 kPa) on the carved bed, swept inwards from the margins
   (Dijkstra, lowest surface first). On a flat bed this is the Nye profile H = √(2τx/ρg), ~1.5 km at 100 km in.
-  Margins start at half a tile's growth; at sea at flotation thickness. Stored as `iceThickness` and `iceSurface`.
+  Margins start at half a tile's growth; at sea at flotation thickness. Recomputed on the carved bed, then the
+  surface is blurred over 4 km (ice bridges bumps over a few thicknesses). Stored as `iceThickness` and `iceSurface`.
 - **Display:** with the ice-age toggle (I), glaciers are opaque blue-white ice, bluer where thicker, hill-shaded on
   the ice surface at 60% of the land strength.
 - **Rugged coasts:** low-frequency noise lets mountains reach the sea along some stretches of coast. That is where fjords form.
 
+## Climate and seasons (planned)
+
+A season cycle with winter snowfall and spring thaw is likely later. Keep glaciation and seasons on one climate
+model: temperature falls 6.5 °C per km (`LAPSE_RATE_C_PER_M`), the present-day snowline is `snowlineM`, and the
+ice age is the same model `iceAgeCoolingC` colder. Seasonal snow should come from a seasonal temperature swing
+around that, so the permanent snow (present-day glaciers) and the winter snowline agree.
+
 ## Ideas / open items
 
-- Ice flowing over low passes between valleys (fjord networks), wider troughs, skerries and strandflat at fjord mouths.
-- Glaciation as an optional setting (some worlds without an ice-age history).
+- Wider troughs, skerries and strandflat at fjord mouths.
+- Ice shelves: tidewater ice thinner than flotation floats, stops carving the seabed, drawn flatter.
+- Present-day glaciers on the highest peaks from `snowlineM`, replacing the plain snow colour band.
+- Ice-age sea level ~120 m lower in the ice-age view (land bridges, exposed shelf).
+- Soil from glacial history: scoured rock inside the ice limit, fertile drift and outwash beyond the moraines.
+- Large high basins are filled flat with sediment before the ice age (e.g. seed gamma at 2 km): flat plains at
+  ~1300 m. The terrain generator, or the fill rule, should avoid these.
 
 - Tile art with coastlines inside the tiles (see `tiles.svg`), instead of flat-coloured tiles.
 - Precipitation varying with climate and altitude (rain shadow); evaporation; infiltration feeding the water table.
