@@ -15,7 +15,7 @@
   and a water level. For the ocean the water level is the sea surface (0 m); for lakes it is the spill level.
   For land it is the water table.
 - **Water:** each land tile drains to its lowest neighbour. On flats and in lakes, water follows the priority-flood path to the outlet.
-  A fixed precipitation per tile (800 mm/yr) all becomes runoff and accumulates downstream.
+  Runoff (precipitation minus evaporation, from the climate model) accumulates downstream.
   Flow of at least 15 m³/s (about 7 tiles upstream) is drawn as a river.
   Rivers are dark blue lines of fixed on-screen width (1.6–6 px, growing with √flow), widened only where the
   physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the same line in bright blue-grey.
@@ -52,6 +52,7 @@ scripts/       tooling (headless screenshots)
 | 4 | Water: ocean flood-fill, lakes via priority-flood, sediment-filled basins | done |
 | 4b | Drainage, runoff accumulation, rivers, water table | done (first pass) |
 | 4c | Ice age: glaciers, U-shaped valleys, overdeepened lakes, fjords, end moraines, hanging-valley waterfalls | done (first pass) |
+| 4d | Climate (temperature, seasonal swing, rain shadow, evaporation), soil, biomes; map modes | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -91,26 +92,54 @@ settles water into the carved landscape.
   surface is blurred over 4 km (ice bridges bumps over a few thicknesses). Stored as `iceThickness` and `iceSurface`.
 - **Display:** with the ice-age toggle (I), glaciers are opaque blue-white ice, bluer where thicker, hill-shaded on
   the ice surface at 60% of the land strength.
+- **Outlying islands:** elongated (aspect 1–2.5), rotated and warped by noise at 18 km, plus 25 km coastline
+  detail everywhere, so they are not round cones.
 - **Rugged coasts:** low-frequency noise lets mountains reach the sea along some stretches of coast. That is where fjords form.
+
+## Climate, soil and biomes (`climate.ts`, `soil.ts`, `biome.ts`)
+
+Pipeline: terrain → hydrology → glaciation → hydrology → climate → hydrology with the climate's runoff → waterfalls →
+soil → biomes.
+
+- **Temperature:** mean = `seaLevelTempC` (8 °C) − 6.5 °C/km × altitude, 0.7 °C colder per 100 km north. Seasonal
+  swing ±7 °C on the coast, up to ±12 °C far inland (continentality over 120 km). Warmest month = mean + swing.
+- **Snowline:** where the warmest month averages 0 °C: (8 + 7) / 6.5 ≈ 2300 m. The ice age is the same model
+  `iceAgeCoolingC` colder; its snowline also drops to the north.
+- **Precipitation:** air comes in on the prevailing wind (`windFromDeg`, 250° = WSW) at `precipitationMm`
+  (1000 mm/yr) and is followed tile by tile downwind. Rain × (1 + 40 × upslope), × (1 − 15 × downslope) in the lee,
+  on terrain smoothed over 6 km; the air dries as it rains (400 km at the base rate) and recharges over the sea
+  (150 km).
+- **Evaporation:** potential = 300 + 45 × mean °C mm/yr; actual from the Budyko curve (Fu, w = 2.6). Lakes
+  evaporate freely. Runoff = precipitation − evaporation.
+- **Soil:** steep (> 0.35) → thin soil on rock; end moraine → gravel; flat, wet, cool, water table < 1.5 m → peat
+  (also blanket bog on gentle slopes where runoff > 1500 mm and mean < 6 °C); sediment-filled basin → lake clay;
+  river with gradient < 0.4% → alluvium; 30 km down rivers from ice fronts → outwash sand; under the old ice:
+  scoured rock > 25 km inside the margin where carved > 100 m, else till; never glaciated → weathered soil.
+  `SOIL_INFO` has typical depth and a rough fertility for later gameplay.
+- **Biomes:** by warmest month: < 0 °C snow and ice (present-day glaciers), < 4 alpine rock, < 10 tundra (tree line);
+  then peat → bog; moisture (precipitation / potential evaporation) < 0.5 steppe, < 0.8 grassland; cool coastal
+  rock → heath; < 14 °C boreal; poor soils → pine; ≥ 17 °C deciduous; else mixed forest.
+- **Map modes** (M or the Map menu; `?mode=`): natural (biome colours with a quarter of the altitude tint),
+  relief (altitude only), temperature, precipitation, soil.
 
 ## Climate and seasons (planned)
 
-A season cycle with winter snowfall and spring thaw is likely later. Keep glaciation and seasons on one climate
-model: temperature falls 6.5 °C per km (`LAPSE_RATE_C_PER_M`), the present-day snowline is `snowlineM`, and the
-ice age is the same model `iceAgeCoolingC` colder. Seasonal snow should come from a seasonal temperature swing
-around that, so the permanent snow (present-day glaciers) and the winter snowline agree.
+A season cycle with winter snowfall and spring thaw is likely later. It should use the same model: monthly
+temperature = mean + swing × cos(season), snow where it is below 0 °C and precipitation falls, melt when above.
+The permanent snow and the winter snowline then agree with the biomes and the ice age.
 
 ## Ideas / open items
 
 - Wider troughs, skerries and strandflat at fjord mouths.
 - Ice shelves: tidewater ice thinner than flotation floats, stops carving the seabed, drawn flatter.
-- Present-day glaciers on the highest peaks from `snowlineM`, replacing the plain snow colour band.
+- Present-day glaciers as ice that flows (now only a snow-and-ice biome where summers stay below 0 °C).
 - Ice-age sea level ~120 m lower in the ice-age view (land bridges, exposed shelf).
-- Soil from glacial history: scoured rock inside the ice limit, fertile drift and outwash beyond the moraines.
+- Loess, raised marine clay along the coasts (needs item: ice-age sea level), bedrock types.
+- Climate settings in the panel (temperature, rain, wind direction).
 - Large high basins are filled flat with sediment before the ice age (e.g. seed gamma at 2 km): flat plains at
   ~1300 m. The terrain generator, or the fill rule, should avoid these.
 
 - Tile art with coastlines inside the tiles (see `tiles.svg`), instead of flat-coloured tiles.
-- Precipitation varying with climate and altitude (rain shadow); evaporation; infiltration feeding the water table.
-- River erosion carving valleys; deltas; erosion in general, climate and biomes.
+- Infiltration feeding the water table.
+- River erosion carving valleys; deltas; erosion in general.
 - Run generation in a Web Worker for very large maps.

@@ -1,9 +1,14 @@
 import { MinHeap } from '../heap';
 import { HexMap, OCEAN } from '../map';
+import { blurField, forEachWithin } from '../neighbourhood';
+import { hexToPixel, sizeForWidth } from '../hex';
+import { LAPSE_RATE_C_PER_M, presentSnowline } from './climate';
 
 export interface GlaciationParams {
   tileSizeKm: number;
-  snowlineM: number;
+  seaLevelTempC: number;
+  seasonalSwingC: number;
+  northCoolingPer100Km: number;
   iceAgeCoolingC: number;
   iceAgeDurationKyr: number;
   iceBalanceGradient: number;
@@ -22,12 +27,11 @@ export interface GlaciationResult {
   tidewater: number;
 }
 
-/** Air temperature falls this much per metre of height (°C/m). */
-export const LAPSE_RATE_C_PER_M = 0.0065;
-
-/** Snowline at the glacial maximum: today's, lowered by the ice-age cooling. */
-export function iceAgeSnowline(p: Pick<GlaciationParams, 'snowlineM' | 'iceAgeCoolingC'>): number {
-  return p.snowlineM - p.iceAgeCoolingC / LAPSE_RATE_C_PER_M;
+/** Snowline at the glacial maximum in the middle of the map: today's, lowered by the ice-age cooling. */
+export function iceAgeSnowline(
+  p: Pick<GlaciationParams, 'seaLevelTempC' | 'seasonalSwingC' | 'iceAgeCoolingC'>,
+): number {
+  return presentSnowline(p) - p.iceAgeCoolingC / LAPSE_RATE_C_PER_M;
 }
 
 /** Reference discharge for trough width: 1 km³ of ice per year. */
@@ -144,6 +148,7 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
   for (let i = 0; i < count; i++) {
     ground[i] = ground[i]! - carve[i]!;
     glacialErosion[i] = carve[i]!;
+    map.sediment[i] = Math.max(0, map.sediment[i]! - carve[i]!);
   }
 
   // 6. End moraines. On the seabed they stay below the surface, forming the sill.
@@ -174,6 +179,10 @@ function flowIce(
   const { count, neighbors, iceFlux } = map;
   const { level, parent, order } = route;
   const area = HexMap.tileAreaM2(p.tileSizeKm);
+  // The snowline is lower to the north, where it is colder.
+  const size = sizeForWidth(p.tileSizeKm);
+  const snowlineAt = (i: number) =>
+    snowline + (p.northCoolingPer100Km * hexToPixel(map.q[i]!, map.r[i]!, size).y) / 100 / LAPSE_RATE_C_PER_M;
   iceFlux.fill(0);
 
   const inflow = new Float64Array(count);
@@ -191,7 +200,7 @@ function flowIce(
   // Ice on land, from the heads of the valleys down.
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k]!;
-    const balance = Math.min(p.iceMaxAccumulation, p.iceBalanceGradient * (surface[i]! - snowline));
+    const balance = Math.min(p.iceMaxAccumulation, p.iceBalanceGradient * (surface[i]! - snowlineAt(i)));
     const qIn = inflow[i]!;
     const qOut = Math.max(0, qIn + balance * area);
     if (qIn <= 0 && qOut <= 0) continue;
@@ -324,26 +333,14 @@ function iceThicknessFromMargins(map: HexMap, tileSizeKm: number): void {
  */
 function smoothIceSurface(map: HexMap, tileSizeKm: number): void {
   const { count, ground, iceThickness, iceSurface } = map;
-  const sigma = ICE_SURFACE_SMOOTHING_KM / tileSizeKm; // in tile widths
-  if (sigma < 0.5) return;
-  const rings = Math.ceil((2 * sigma) / (Math.sqrt(3) / 2));
-  const smooth = new Float32Array(count);
+  if (ICE_SURFACE_SMOOTHING_KM / tileSizeKm < 0.5) return;
+  const iced = (i: number) => iceThickness[i]! > 0;
+  const smooth = blurField(map, iceSurface, ICE_SURFACE_SMOOTHING_KM, tileSizeKm, iced);
   for (let i = 0; i < count; i++) {
-    if (iceThickness[i]! <= 0) continue;
-    let sum = 0;
-    let wsum = 0;
-    forEachWithin(map, i, rings, (j, dist) => {
-      if (iceThickness[j]! <= 0) return;
-      const w = Math.exp(-(dist * dist) / (sigma * sigma));
-      sum += w * iceSurface[j]!;
-      wsum += w;
-    });
-    smooth[i] = Math.max(sum / wsum, ground[i]! + 1);
-  }
-  for (let i = 0; i < count; i++) {
-    if (iceThickness[i]! <= 0) continue;
-    iceSurface[i] = smooth[i]!;
-    iceThickness[i] = smooth[i]! - ground[i]!;
+    if (!iced(i)) continue;
+    const s = Math.max(smooth[i]!, ground[i]! + 1);
+    iceSurface[i] = s;
+    iceThickness[i] = s - ground[i]!;
   }
 }
 
@@ -355,21 +352,7 @@ function smoothIceSurface(map: HexMap, tileSizeKm: number): void {
  */
 function routingSurface(map: HexMap, tileSizeKm: number, surface: Float32Array, smoothingKm: number) {
   const { count, neighbors } = map;
-  const sigma = smoothingKm / tileSizeKm; // in tile widths
-  const rings = Math.ceil((2 * sigma) / (Math.sqrt(3) / 2));
-  const smooth = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    if (map.waterBody[i] === OCEAN) continue;
-    let sum = 0;
-    let wsum = 0;
-    forEachWithin(map, i, rings, (j, dist) => {
-      if (map.waterBody[j] === OCEAN) return;
-      const w = Math.exp(-(dist * dist) / (sigma * sigma));
-      sum += w * surface[j]!;
-      wsum += w;
-    });
-    smooth[i] = sum / wsum;
-  }
+  const smooth = blurField(map, surface, smoothingKm, tileSizeKm, (i) => map.waterBody[i] !== OCEAN);
 
   const level = new Float32Array(count);
   const parent = new Int32Array(count).fill(-1);
@@ -454,22 +437,4 @@ function nextSeaTile(map: HexMap, prev: number, t: number): number {
     if (best < 0 || map.ground[n]! < map.ground[best]!) best = n;
   }
   return best;
-}
-
-/** Calls fn for every tile within `rings` steps of `centre` (including it), with its distance in tiles. */
-function forEachWithin(map: HexMap, centre: number, rings: number, fn: (i: number, dist: number) => void): void {
-  fn(centre, 0);
-  if (rings <= 0) return;
-  const cq = map.q[centre]!;
-  const cr = map.r[centre]!;
-  for (let dq = -rings; dq <= rings; dq++) {
-    for (let dr = Math.max(-rings, -dq - rings); dr <= Math.min(rings, -dq + rings); dr++) {
-      if (dq === 0 && dr === 0) continue;
-      const j = map.indexOf(cq + dq, cr + dr);
-      if (j < 0) continue;
-      // Euclidean distance between hex centres, in tile widths.
-      const dist = Math.sqrt(dq * dq + dr * dr + dq * dr);
-      fn(j, dist);
-    }
-  }
 }

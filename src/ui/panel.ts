@@ -1,4 +1,6 @@
 import type { MapStats } from '../core/gen';
+import { BIOME_NAMES } from '../core/gen/biome';
+import { SOIL_INFO } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -15,6 +17,7 @@ export interface GeneratorSettings {
 export interface PanelCallbacks {
   onGenerate(settings: GeneratorSettings): void;
   onRandomSeed(): void;
+  onModeChange(mode: string): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
@@ -28,6 +31,7 @@ export class Panel {
   private tileSize = $<HTMLInputElement>('tile-size');
   private iceCooling = $<HTMLInputElement>('ice-cooling');
   private iceDuration = $<HTMLInputElement>('ice-duration');
+  private mode = $<HTMLSelectElement>('mode');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -46,6 +50,7 @@ export class Panel {
       });
     });
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
+    this.mode.addEventListener('change', () => cb.onModeChange(this.mode.value));
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -86,6 +91,10 @@ export class Panel {
     this.shading.checked = on;
   }
 
+  setMode(mode: string): void {
+    this.mode.value = mode;
+  }
+
   setGridChecked(on: boolean): void {
     this.grid.checked = on;
   }
@@ -120,6 +129,12 @@ export class Panel {
       lines.push(`${wb === OCEAN ? 'Seabed' : 'Lakebed'} ${fmtM(map.ground[i]!)}`);
       lines.push(`Depth ${fmtM(map.depth(i))}`);
     }
+    const t = map.temperature[i]!;
+    const swing = map.seasonality[i]!;
+    lines.push(`Climate ${fmtC(t)} mean (${fmtC(t - swing)} to ${fmtC(t + swing)}), ${fmtMm(map.precipitation[i]!)}`);
+    if (wb === DRY) {
+      lines.push(`${cap(BIOME_NAMES[map.biome[i] as 0])} · ${SOIL_INFO[map.soil[i] as 0].name}, ${fmtSoil(map.soilDepth[i]!)}`);
+    }
     const ice = map.iceFlux[i]!;
     const carved = map.glacialErosion[i]!;
     if (ice > 0) {
@@ -151,6 +166,22 @@ function fmtIce(m3PerYear: number): string {
 
 function fmtM(m: number): string {
   return `${Math.round(m).toLocaleString()} m`;
+}
+
+function fmtC(c: number): string {
+  return `${c < 0 ? '−' : ''}${Math.abs(c).toFixed(0)} °C`;
+}
+
+function fmtMm(mm: number): string {
+  return `${(Math.round(mm / 10) * 10).toLocaleString()} mm/yr`;
+}
+
+function fmtSoil(m: number): string {
+  return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(0)} m`;
+}
+
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 /** The number in an input, or `fallback` if it is empty or not a number (0 is kept). */

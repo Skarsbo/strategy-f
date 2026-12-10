@@ -82,7 +82,7 @@ describe('generateMap', () => {
     const { map, stats } = generateMap({ ...DEFAULT_PARAMS, seed: 'fine', tilesAcross: 151, tileSizeKm: 2 });
     expect(stats.landTiles).toBeGreaterThan(0);
     for (let i = 0; i < map.count; i++) if (map.isEdge(i)) expect(map.waterBody[i]).toBe(OCEAN);
-    checkDrainage(map);
+    checkDrainage(map, 2);
   });
 
   for (const seed of seeds) {
@@ -125,7 +125,7 @@ describe('generateMap', () => {
         }
       }
 
-      checkDrainage(map);
+      checkDrainage(map, DEFAULT_PARAMS.tileSizeKm);
 
       // Every dry tile drains to the sea: re-running hydrology finds no new basins.
       const before = Array.from(map.waterBody);
@@ -140,8 +140,9 @@ describe('generateMap', () => {
 });
 
 /** Drainage reaches the sea without loops or uphill steps, and conserves water. */
-function checkDrainage(map: HexMap) {
-  const perTile = Math.min(...Array.from(map.flow).filter((f) => f > 0));
+function checkDrainage(map: HexMap, tileKm: number) {
+  const toM3s = (mm: number) => (mm / 1000) * HexMap.tileAreaM2(tileKm) / (365.25 * 24 * 3600);
+  let runoffTotal = 0;
   let nonOcean = 0;
   let intoSea = 0;
   for (let i = 0; i < map.count; i++) {
@@ -150,11 +151,12 @@ function checkDrainage(map: HexMap) {
       continue;
     }
     nonOcean++;
+    runoffTotal += toM3s(map.runoff[i]!);
     const j = map.downstream[i]!;
     if (j < 0 || map.waterBody[j] === OCEAN) intoSea += map.flow[i]!;
     if (j >= 0) {
       expect(map.surface(j)).toBeLessThanOrEqual(map.surface(i) + 1e-3);
-      if (map.waterBody[j] !== OCEAN) expect(map.flow[j]!).toBeGreaterThan(map.flow[i]!);
+      if (map.waterBody[j] !== OCEAN) expect(map.flow[j]!).toBeGreaterThanOrEqual(map.flow[i]!);
     }
     // Following the flow ends at the sea within `count` steps.
     let k = i;
@@ -164,5 +166,6 @@ function checkDrainage(map: HexMap) {
       expect(++steps).toBeLessThanOrEqual(map.count);
     }
   }
-  expect(intoSea).toBeCloseTo(nonOcean * perTile, 0);
+  expect(nonOcean).toBeGreaterThan(0);
+  expect(intoSea / runoffTotal).toBeCloseTo(1, 3);
 }

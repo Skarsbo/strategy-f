@@ -109,13 +109,18 @@ body {
 }
 
 #panel input[type='text'],
-#panel input[type='number'] {
+#panel input[type='number'],
+#panel select {
   font: inherit;
   color: var(--hud-fg);
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 5px;
   padding: 4px 6px;
+}
+
+#panel select option {
+  background: #1b2230;
 }
 
 #panel .row {
@@ -188,7 +193,8 @@ body {
   }
   /* 16px stops iOS Safari zooming into focused inputs. */
   #panel input[type='text'],
-  #panel input[type='number'] {
+  #panel input[type='number'],
+  #panel select {
     font-size: 16px;
     padding: 6px 8px;
   }

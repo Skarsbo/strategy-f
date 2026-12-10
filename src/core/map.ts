@@ -46,6 +46,23 @@ export class HexMap {
   readonly glacialErosion: Float32Array;
   /** Height (m) of the waterfall where this tile's river drops out of a hanging valley; 0 if none. */
   readonly waterfall: Float32Array;
+  /** Sediment filling a former closed basin (m); 0 elsewhere. */
+  readonly sediment: Float32Array;
+
+  /** Mean annual air temperature at the surface (°C). */
+  readonly temperature: Float32Array;
+  /** Seasonal swing (°C): the warmest month is about temperature + seasonality, the coldest − seasonality. */
+  readonly seasonality: Float32Array;
+  /** Precipitation (mm/yr). */
+  readonly precipitation: Float32Array;
+  /** Precipitation left after evaporation and transpiration (mm/yr); feeds the rivers. */
+  readonly runoff: Float32Array;
+  /** Soil class (see soil.ts); 0 for water. */
+  readonly soil: Uint8Array;
+  /** Soil depth to bedrock (m). */
+  readonly soilDepth: Float32Array;
+  /** Biome (see biome.ts); 0 for water. */
+  readonly biome: Uint8Array;
 
   private readonly rowStart: Int32Array;
 
@@ -85,6 +102,14 @@ export class HexMap {
     this.iceSurface = new Float32Array(this.count);
     this.glacialErosion = new Float32Array(this.count);
     this.waterfall = new Float32Array(this.count);
+    this.sediment = new Float32Array(this.count);
+    this.temperature = new Float32Array(this.count);
+    this.seasonality = new Float32Array(this.count);
+    this.precipitation = new Float32Array(this.count);
+    this.runoff = new Float32Array(this.count);
+    this.soil = new Uint8Array(this.count);
+    this.soilDepth = new Float32Array(this.count);
+    this.biome = new Uint8Array(this.count);
   }
 
   /** Area of one tile (m²). */

@@ -11,7 +11,7 @@ import {
 import { randomSeed } from './core/rng';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
-import { MapView } from './render/mapView';
+import { MAP_MODES, MapView, type MapMode } from './render/mapView';
 import { Panel, type GeneratorSettings } from './ui/panel';
 
 async function main() {
@@ -90,6 +90,10 @@ async function main() {
   const panel = new Panel({
     onGenerate: generate,
     onRandomSeed: () => generate(settings(randomSeed())),
+    onModeChange: (mode) => {
+      view.setMode(mode as MapMode);
+      setModeParam(mode);
+    },
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
     onIceToggle: (on) => view.setIceVisible(on),
@@ -126,6 +130,14 @@ async function main() {
         view.setGridVisible(!view.gridVisible);
         panel.setGridChecked(view.gridVisible);
         break;
+      case 'm':
+      case 'M': {
+        const next = MAP_MODES[(MAP_MODES.indexOf(view.currentMode) + 1) % MAP_MODES.length]!;
+        view.setMode(next);
+        panel.setMode(next);
+        setModeParam(next);
+        break;
+      }
       case 'h':
       case 'H':
         view.setShadingVisible(!view.shadingVisible);
@@ -164,6 +176,11 @@ async function main() {
     iceAgeCoolingC: num('cool', DEFAULT_PARAMS.iceAgeCoolingC),
     iceAgeDurationKyr: num('kyr', DEFAULT_PARAMS.iceAgeDurationKyr),
   });
+  const mode = q.get('mode');
+  if (mode && (MAP_MODES as readonly string[]).includes(mode)) {
+    view.setMode(mode as MapMode);
+    panel.setMode(mode);
+  }
   if (q.get('ice') === '1') {
     view.setIceVisible(true);
     panel.setIceChecked(true);
@@ -172,6 +189,13 @@ async function main() {
   // Debug/test hooks: the screenshot script waits for `ready` and can drive the camera.
   Object.assign(window, { strategy: { camera, get map() { return current; }, get hovered() { return hovered; } } });
   document.body.dataset.ready = 'true';
+}
+
+/** Remember the map mode in the address. */
+function setModeParam(mode: string): void {
+  const url = new URL(location.href);
+  url.searchParams.set('mode', mode);
+  history.replaceState(null, '', url);
 }
 
 function clamp(n: number, lo: number, hi: number): number {

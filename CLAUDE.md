@@ -9,8 +9,9 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm test`: Vitest unit tests
 - `npm run typecheck`: TypeScript strict check
 - `npm run build`: typecheck + production build
-- `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--ice] [--zoom] [--river|--fall] [--touch]`: headless screenshot(s)
-  into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration. `--river`/`--fall` add a close-up of the
+- `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--mode M] [--ice] [--zoom] [--river|--fall] [--touch]`: headless screenshot(s)
+  into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration;
+  `--mode` picks the map mode (natural, relief, temperature, rain, soil). `--river`/`--fall` add a close-up of the
   biggest confluence or the highest waterfall.
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.

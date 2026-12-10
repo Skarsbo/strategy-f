@@ -6,7 +6,7 @@ export interface HydrologyParams {
   minLakeDepthM: number;
   /** …and at most this large (km²), unless carved by glaciers; others fill with sediment. */
   maxLakeAreaKm2: number;
-  /** Precipitation on every non-ocean tile (mm/year); all of it becomes surface runoff. */
+  /** Runoff (mm/year) on every non-ocean tile, unless `useMapRunoff` takes it from map.runoff. */
   precipitationMm: number;
   /** Tile width (km), for tile area. */
   tileSizeKm: number;
@@ -55,7 +55,12 @@ const SECONDS_PER_YEAR = 365.25 * 24 * 3600;
  * 6. Water table: under rivers and lakes it is at the surface; elsewhere it lies
  *    below ground by a fraction of the local relief.
  */
-export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): HydrologyResult {
+export function applyHydrology(
+  map: HexMap,
+  p: HydrologyParams,
+  options: { seaLevel?: number; useMapRunoff?: boolean } = {},
+): HydrologyResult {
+  const seaLevel = options.seaLevel ?? 0;
   const { count, ground, water, waterBody, neighbors, downstream, flow } = map;
   waterBody.fill(DRY);
   water.fill(0);
@@ -142,7 +147,10 @@ export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): H
       }
     } else {
       filledBasins++;
-      for (const i of tiles) ground[i] = surface;
+      for (const i of tiles) {
+        map.sediment[i] = map.sediment[i]! + (surface - ground[i]!);
+        ground[i] = surface;
+      }
     }
   }
   // From here on, every non-ocean tile's visible surface equals its spill level,
@@ -169,10 +177,11 @@ export function applyHydrology(map: HexMap, p: HydrologyParams, seaLevel = 0): H
 
   // 5. Runoff accumulation, upstream to downstream.
   const tileAreaM2 = HexMap.tileAreaM2(p.tileSizeKm);
-  const runoff = ((p.precipitationMm / 1000) * tileAreaM2) / SECONDS_PER_YEAR;
+  const toM3s = tileAreaM2 / 1000 / SECONDS_PER_YEAR;
+  const uniform = p.precipitationMm * toM3s;
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k]!;
-    flow[i] = flow[i]! + runoff;
+    flow[i] = flow[i]! + (options.useMapRunoff ? map.runoff[i]! * toM3s : uniform);
     const j = downstream[i]!;
     if (j >= 0 && waterBody[j] !== OCEAN) flow[j] = flow[j]! + flow[i]!;
   }

@@ -34,6 +34,15 @@
         <button type="submit">Generate</button>
         <button type="button" id="random">New seed</button>
       </div>
+      <label>Map
+        <select id="mode">
+          <option value="natural">Natural</option>
+          <option value="relief">Relief</option>
+          <option value="temperature">Temperature</option>
+          <option value="rain">Precipitation</option>
+          <option value="soil">Soil</option>
+        </select>
+      </label>
       <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
       <label class="check"><input id="shading" type="checkbox" checked /> Hill shading</label>
       <label class="check"><input id="ice" type="checkbox" /> Ice-age glaciers</label>
@@ -51,7 +60,7 @@
     <div id="tile" class="hud" hidden></div>
 
     <div id="help" class="hud muted">
-      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · G: grid · H: shading · R: rivers · I: ice age · F: fullscreen</span>
+      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · M: map · G: grid · H: shading · R: rivers · I: ice age · F: fullscreen</span>
       <span class="for-touch">Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in</span>
     </div>
 

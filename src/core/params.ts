@@ -37,7 +37,17 @@ export interface MapParams {
   minLakeDepthM: number;
   maxLakeAreaKm2: number;
 
-  /** Precipitation on every land and lake tile (mm/year); for now all of it runs off. */
+  /** Mean annual temperature at sea level in the middle of the map (°C). */
+  seaLevelTempC: number;
+  /** Seasonal swing on the coast (°C): warmest month ≈ mean + swing, coldest ≈ mean − swing. */
+  seasonalSwingC: number;
+  /** Extra seasonal swing far inland (°C). */
+  continentalityC: number;
+  /** Cooling towards the north (top of the map), °C per 100 km. */
+  northCoolingPer100Km: number;
+  /** Compass direction the prevailing wind blows from (degrees; 270 = west). */
+  windFromDeg: number;
+  /** Precipitation on low ground facing the wind, near the coast (mm/yr). */
   precipitationMm: number;
   /** Flow (m³/s) from which surface water counts as a river and is drawn. */
   riverMinFlow: number;
@@ -47,11 +57,6 @@ export interface MapParams {
    */
   waterTableDepthFactor: number;
 
-  /**
-   * Present-day snowline (m): the equilibrium-line altitude, above which snow
-   * outlasts the summer. Also the reference for seasonal snow.
-   */
-  snowlineM: number;
   /**
    * How much colder (°C) the glacial maximum was than today. Lowers the snowline
    * by cooling / 6.5 °C per km, and so sets how much of the land the ice covered.
@@ -98,11 +103,15 @@ export const DEFAULT_PARAMS: MapParams = {
   minLakeDepthM: 30,
   maxLakeAreaKm2: 1000,
 
-  precipitationMm: 800,
+  seaLevelTempC: 8,
+  seasonalSwingC: 7,
+  continentalityC: 5,
+  northCoolingPer100Km: 0.7,
+  windFromDeg: 250,
+  precipitationMm: 1000,
   riverMinFlow: 15,
   waterTableDepthFactor: 0.25,
 
-  snowlineM: 2300,
   iceAgeCoolingC: 8,
   iceAgeDurationKyr: 100,
   iceBalanceGradient: 0.007,

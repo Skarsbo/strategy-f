@@ -11,6 +11,10 @@ export interface IslandSeed {
   radiusKm: number;
   /** Peak strength in shape units (the main island's centre is ~1). */
   strength: number;
+  /** Elongation: long axis / short axis (≥ 1). */
+  aspect: number;
+  /** Direction of the long axis (radians). */
+  angle: number;
 }
 
 /**
@@ -33,6 +37,9 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
   const seabed = makeFbm(rng.fork('seabed'), { octaves: 3 });
   const edgeNoise = makeFbm(rng.fork('edge'), { octaves: 3 });
   const rugged = makeFbm(rng.fork('rugged'), { octaves: 2 });
+  const islandWarpX = makeFbm(rng.fork('island-warp-x'), { octaves: 4 });
+  const islandWarpY = makeFbm(rng.fork('island-warp-y'), { octaves: 4 });
+  const coastDetail = makeFbm(rng.fork('coast-detail'), { octaves: 3 });
   const islands = placeIslands(rng.fork('islands'), p, R);
 
   // Noise frequencies in cycles per km, so features keep their real-world size
@@ -44,6 +51,10 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
   const seabedFreq = 1 / 200;
   const edgeFreq = 1 / 150;
   const ruggedFreq = 1 / 220;
+  // Small-scale coastline detail (headlands, coves), and the warp that makes
+  // outlying islands irregular rather than round.
+  const coastDetailFreq = 1 / 25;
+  const islandWarpFreq = 1 / 18;
   // Distance from the centre to the middle of a map side (the inscribed circle).
   const insideKm = inscribedRadiusKm(R, p.tileSizeKm);
 
@@ -60,14 +71,25 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
     const wy = y + warpY(x * warpFreq + 31.7, y * warpFreq - 12.3) * warpAmp;
     let s = 1 - Math.hypot(wx, wy) / mainRadiusKm;
 
-    // Outlying islands: smaller cones; the union of all landmasses.
-    for (const isl of islands) {
-      const d = Math.hypot(x - isl.x, y - isl.y) / isl.radiusKm;
-      s = Math.max(s, (1 - d) * isl.strength);
+    // Outlying islands: smaller warped, elongated cones; the union of all landmasses.
+    if (islands.length > 0) {
+      const iwx = islandWarpX(x * islandWarpFreq, y * islandWarpFreq);
+      const iwy = islandWarpY(x * islandWarpFreq + 5.3, y * islandWarpFreq - 8.9);
+      for (const isl of islands) {
+        const ix = x + iwx * ISLAND_WARP * isl.radiusKm - isl.x;
+        const iy = y + iwy * ISLAND_WARP * isl.radiusKm - isl.y;
+        const c = Math.cos(isl.angle);
+        const sn = Math.sin(isl.angle);
+        const along = (ix * c + iy * sn) / Math.sqrt(isl.aspect);
+        const across = (-ix * sn + iy * c) * Math.sqrt(isl.aspect);
+        const d = Math.hypot(along, across) / isl.radiusKm;
+        s = Math.max(s, (1 - d) * isl.strength);
+      }
     }
 
-    // Local relief.
+    // Local relief, and finer detail that roughens coastlines at every scale.
     s += detail(x * detailFreq, y * detailFreq) * 0.16;
+    s += coastDetail(x * coastDetailFreq, y * coastDetailFreq) * 0.05;
 
     // On land the cone only sets the coastline and a gentle rise inland; it levels
     // off into a plateau so the highest ground comes from mountain ranges, not
@@ -144,14 +166,25 @@ export function placeIslands(rng: Rng, p: MapParams, radius: number): IslandSeed
       y: Math.sin(angle) * dist,
       radiusKm,
       strength: rng.range(0.2, 0.45),
+      aspect: 1,
+      angle: 0,
     };
     const clear = out.every(
       (o) => Math.hypot(o.x - cand.x, o.y - cand.y) > o.radiusKm + cand.radiusKm + gapKm,
     );
     if (clear) out.push(cand);
   }
+  // Shapes from a separate stream, so placement stays as it was.
+  const shapes = rng.fork('shapes');
+  for (const isl of out) {
+    isl.aspect = shapes.range(1, 2.5);
+    isl.angle = shapes.range(0, Math.PI);
+  }
   return out;
 }
+
+/** How far island outlines are pushed around, as a fraction of their radius. */
+const ISLAND_WARP = 0.45;
 
 /** Shape value the land surface levels off at, before mountains are added. */
 const LOWLAND = 0.25;

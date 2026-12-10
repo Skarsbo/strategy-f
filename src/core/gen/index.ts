@@ -2,7 +2,10 @@ import { radiusForTilesAcross } from '../hex';
 import { DRY, HexMap, OCEAN } from '../map';
 import { MAX_TILES_ACROSS, MIN_TILES_ACROSS, type MapParams } from '../params';
 import { createRng } from '../rng';
+import { applyBiomes } from './biome';
+import { applyClimate } from './climate';
 import { applyGlaciation, markWaterfalls } from './glaciation';
+import { applySoil } from './soil';
 import { applyHydrology } from './hydrology';
 import { generateTerrain } from './terrain';
 
@@ -45,8 +48,13 @@ export function generateMap(params: MapParams): GeneratedMap {
   // settles into the carved landscape.
   applyHydrology(map, params);
   const ice = applyGlaciation(map, params);
-  const hydro = applyHydrology(map, params);
+  applyHydrology(map, params);
+  // Climate on the final landscape, then route its runoff.
+  applyClimate(map, params);
+  const hydro = applyHydrology(map, params, { useMapRunoff: true });
   const waterfalls = markWaterfalls(map, params.riverMinFlow);
+  applySoil(map, params);
+  applyBiomes(map);
 
   const stats = computeStats(map, hydro.lakeCount, hydro.riverTiles);
   stats.glaciatedTiles = ice.glaciatedTiles;

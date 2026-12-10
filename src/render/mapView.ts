@@ -1,9 +1,24 @@
 import { Container, Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
-import { iceColor, lakeColor, landColor, shade, waterColor } from './palette';
+import {
+  BIOME_COLORS,
+  SOIL_COLORS,
+  iceColor,
+  lakeColor,
+  landColor,
+  lerpColor,
+  rainColor,
+  shade,
+  temperatureColor,
+  waterColor,
+} from './palette';
 import { Rivers } from './rivers';
 import { hillshade } from './shading';
+
+/** What the land tiles show. */
+export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil'];
 
 export interface Bounds {
   minX: number;
@@ -26,12 +41,14 @@ export class MapView {
   private highlight = new Graphics();
   private map: HexMap | null = null;
   private size = 1;
+  private tileKm = 1;
   private riverMinFlow = Infinity;
   private riverPaths: Rivers | null = null;
   private scale = 1;
   private gridWanted = true;
   private gridLegible = true;
   private shading = true;
+  private mode: MapMode = 'natural';
 
   constructor() {
     this.root.addChild(this.terrain, this.coast, this.rivers, this.ice, this.grid, this.highlight);
@@ -46,6 +63,7 @@ export class MapView {
   setMap(map: HexMap, tileSizeKm: number, riverMinFlow: number): void {
     this.map = map;
     this.size = sizeForWidth(tileSizeKm);
+    this.tileKm = tileSizeKm;
     this.riverMinFlow = riverMinFlow;
     this.redraw();
   }
@@ -87,6 +105,16 @@ export class MapView {
       this.drawTerrain();
       this.drawIce();
     }
+  }
+
+  setMode(mode: MapMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    if (this.map) this.drawTerrain();
+  }
+
+  get currentMode(): MapMode {
+    return this.mode;
   }
 
   get shadingVisible(): boolean {
@@ -144,7 +172,7 @@ export class MapView {
       if (h <= 0) continue;
       let color = iceColor(h);
       // Ice is bright: shade it more gently so lit slopes don't wash out.
-      if (this.shading) color = shade(color, 1 + ICE_SHADING * (hillshade(map, i, s, height) - 1));
+      if (this.shading) color = shade(color, 1 + ICE_SHADING * (hillshade(map, i, this.tileKm, height) - 1));
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
       this.ice.poly(hexCorners(x, y, s * 1.01)).fill(color);
     }
@@ -153,8 +181,25 @@ export class MapView {
   private tileColor(i: number): number {
     const map = this.map!;
     if (map.isWater(i)) return map.waterBody[i] === OCEAN ? waterColor(map.depth(i)) : lakeColor(map.depth(i));
-    const base = landColor(map.ground[i]!);
-    return this.shading ? shade(base, hillshade(map, i, this.size)) : base;
+    const base = this.landBase(i);
+    return this.shading ? shade(base, hillshade(map, i, this.tileKm)) : base;
+  }
+
+  private landBase(i: number): number {
+    const map = this.map!;
+    switch (this.mode) {
+      case 'relief':
+        return landColor(map.ground[i]!);
+      case 'temperature':
+        return temperatureColor(map.temperature[i]!);
+      case 'rain':
+        return rainColor(map.precipitation[i]!);
+      case 'soil':
+        return SOIL_COLORS[map.soil[i]!]!;
+      case 'natural':
+        // Biome colour, with a little of the altitude tint so the land isn't flat patches.
+        return lerpColor(BIOME_COLORS[map.biome[i]!]!, landColor(map.ground[i]!), 0.25);
+    }
   }
 
   private redraw(): void {

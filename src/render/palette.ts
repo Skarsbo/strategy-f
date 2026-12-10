@@ -44,6 +44,63 @@ export function iceColor(thicknessM: number): number {
   return sample(ICE, thicknessM);
 }
 
+/** Natural colours, as seen from the air in summer. Indexed by Biome. */
+export const BIOME_COLORS: readonly number[] = [
+  0x000000, // water (unused)
+  0xe9eef2, // snow and ice
+  0x8f8a84, // alpine rock
+  0x8c8a66, // alpine tundra
+  0x7d7a56, // heath
+  0x6f7552, // bog
+  0x3f5b3d, // boreal forest
+  0x4b6640, // pine forest
+  0x52733f, // mixed forest
+  0x5d8343, // deciduous forest
+  0x8fa05c, // grassland
+  0xaea56c, // steppe
+];
+
+/** Soil classes. Indexed by Soil. */
+export const SOIL_COLORS: readonly number[] = [
+  0x000000, // none
+  0x8d8b88, // rock
+  0xa08a5c, // till
+  0xc7b07a, // moraine gravel
+  0xdcc98e, // outwash sand
+  0x7d5a3c, // lake clay
+  0x5f4a35, // alluvium
+  0x3d3a2c, // peat
+  0x9c7a55, // weathered soil
+];
+
+const TEMPERATURE: readonly Stop[] = [
+  [-10, 0x4b4fa8],
+  [-4, 0x7c9bd6],
+  [0, 0xc9dcec],
+  [4, 0xe9e3bf],
+  [8, 0xeeb56a],
+  [12, 0xd56a3a],
+];
+
+const RAIN: readonly Stop[] = [
+  [0, 0xb9925a],
+  [400, 0xd8c88f],
+  [800, 0x9cc48a],
+  [1500, 0x4ea39a],
+  [2500, 0x2f6fa8],
+  [4000, 0x2b3f8a],
+];
+
+/** Mean annual temperature (°C). */
+export function temperatureColor(c: number): number {
+  return sample(TEMPERATURE, c);
+}
+
+/** Precipitation (mm/yr). */
+export function rainColor(mm: number): number {
+  return sample(RAIN, mm);
+}
+
 export function lakeColor(depthM: number): number {
   return sample(LAKE, depthM);
 }
@@ -76,7 +133,7 @@ function sample(stops: readonly Stop[], v: number): number {
   return stops[stops.length - 1]![1];
 }
 
-function lerpColor(a: number, b: number, t: number): number {
+export function lerpColor(a: number, b: number, t: number): number {
   const ch = (shift: number) => {
     const x = (a >> shift) & 0xff;
     const y = (b >> shift) & 0xff;
