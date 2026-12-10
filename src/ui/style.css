@@ -159,6 +159,41 @@ body {
   white-space: pre-line;
 }
 
+#time {
+  top: var(--inset-top);
+  right: var(--inset-right);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+#time button,
+#time select {
+  font: inherit;
+  color: var(--hud-fg);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+#time select option {
+  background: #1b2230;
+}
+
+#time input[type='range'] {
+  width: 160px;
+  accent-color: #8fb3d9;
+}
+
+#time-label {
+  min-width: 136px;
+  font-size: 12px;
+}
+
 #tile {
   left: var(--inset-left);
   bottom: var(--inset-bottom);
@@ -207,6 +242,26 @@ body {
 
 /* Narrow screens: no room for a separate help box; the help goes in the panel. */
 @media (max-width: 700px) {
+  /* The time bar goes along the bottom, the tile readout above it. */
+  #time {
+    top: auto;
+    bottom: var(--inset-bottom);
+    left: var(--inset-left);
+    right: var(--inset-right);
+  }
+  #time input[type='range'] {
+    flex: 1;
+    width: auto;
+    min-width: 60px;
+  }
+  #time-label {
+    min-width: 0;
+    flex: none;
+    width: 96px;
+  }
+  #tile {
+    bottom: calc(var(--inset-bottom) + 52px);
+  }
   #help {
     display: none;
   }

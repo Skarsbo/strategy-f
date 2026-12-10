@@ -27,6 +27,7 @@ const tile = opt('tile', '10');
 const cool = opt('cool', null);
 const kyr = opt('kyr', null);
 const mode = opt('mode', null);
+const week = opt('week', null);
 const iceOverlay = args.includes('--ice');
 const zoom = args.includes('--zoom');
 const river = args.includes('--river') || args.includes('--fall');
@@ -52,10 +53,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}&tile=${tile}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${iceOverlay ? '&ice=1' : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}&tile=${tile}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${iceOverlay ? '&ice=1' : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${tile !== '10' ? `-${tile}km` : ''}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${tile !== '10' ? `-${tile}km` : ''}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 

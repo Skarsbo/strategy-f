@@ -57,10 +57,22 @@
       </div>
     </form>
 
+    <div id="time" class="hud">
+      <button type="button" id="time-play" title="Play or pause the seasons (Space)" aria-label="Play">▶</button>
+      <input id="time-week" type="range" min="0" max="51" step="1" value="28" aria-label="Week of the year" />
+      <span id="time-label">Typical summer</span>
+      <select id="time-speed" aria-label="Speed" title="Weeks per second">
+        <option value="2">2 wk/s</option>
+        <option value="5" selected>5 wk/s</option>
+        <option value="10">10 wk/s</option>
+      </select>
+      <button type="button" id="time-off" title="Back to the typical summer view" aria-label="Stop seasons">✕</button>
+    </div>
+
     <div id="tile" class="hud" hidden></div>
 
     <div id="help" class="hud muted">
-      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · M: map · G: grid · H: shading · R: rivers · I: ice age · F: fullscreen</span>
+      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · Space: seasons · ,/.: week · M: map · G: grid · H: shading · R: rivers · I: ice age · F: fullscreen</span>
       <span class="for-touch">Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in</span>
     </div>
 

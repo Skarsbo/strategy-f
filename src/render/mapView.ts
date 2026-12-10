@@ -1,6 +1,7 @@
 import { Container, Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
+import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
 import {
   BIOME_COLORS,
   SOIL_COLORS,
@@ -14,7 +15,9 @@ import {
   waterColor,
 } from './palette';
 import { Rivers } from './rivers';
+import { seasonalLake, seasonalLand } from './seasonColors';
 import { hillshade } from './shading';
+import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
 export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil';
@@ -29,11 +32,16 @@ export interface Bounds {
 
 /**
  * Draws a HexMap. World units are kilometres; the map centre is at (0, 0).
- * Terrain is drawn once per map and then only transformed by the camera.
+ * Geometry is built once per map and then only transformed by the camera; tile
+ * colours can change cheaply (map modes, seasons).
  */
 export class MapView {
   readonly root = new Container();
-  private terrain = new Graphics();
+  private terrain = new Container();
+  private terrainMesh: TerrainMesh | null = null;
+  /** Hill-shading factor per tile, computed once per map. */
+  private relief = new Float32Array(0);
+  private season: SeasonSim | null = null;
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
@@ -113,6 +121,19 @@ export class MapView {
     if (this.map) this.drawTerrain();
   }
 
+  /** Show a season (or the typical summer, with null). Call seasonChanged() after the simulation moves. */
+  setSeason(sim: SeasonSim | null): void {
+    this.season = sim;
+    this.seasonChanged();
+  }
+
+  /** Redraw what the season affects: tile colours and river widths. */
+  seasonChanged(): void {
+    if (!this.map) return;
+    this.drawTerrain();
+    this.riverPaths?.draw(this.rivers, this.scale, this.season?.flow ?? this.map.flow, true);
+  }
+
   get currentMode(): MapMode {
     return this.mode;
   }
@@ -148,14 +169,7 @@ export class MapView {
   }
 
   private drawTerrain(): void {
-    const map = this.map!;
-    const s = this.size;
-    this.terrain.clear();
-    for (let i = 0; i < map.count; i++) {
-      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
-      // Draw slightly oversized so anti-aliased edges don't leave hairline gaps.
-      this.terrain.poly(hexCorners(x, y, s * 1.01)).fill(this.tileColor(i));
-    }
+    this.terrainMesh!.setColors((i) => this.tileColor(i));
   }
 
   /**
@@ -180,20 +194,30 @@ export class MapView {
 
   private tileColor(i: number): number {
     const map = this.map!;
-    if (map.isWater(i)) return map.waterBody[i] === OCEAN ? waterColor(map.depth(i)) : lakeColor(map.depth(i));
-    const base = this.landBase(i);
-    return this.shading ? shade(base, hillshade(map, i, this.tileKm)) : base;
+    const sim = this.season;
+    if (map.isWater(i)) {
+      if (map.waterBody[i] === OCEAN) return waterColor(map.depth(i));
+      const lake = lakeColor(map.depth(i));
+      return sim ? seasonalLake(sim, i, lake) : lake;
+    }
+    let c = this.landBase(i);
+    if (sim && (this.mode === 'natural' || this.mode === 'relief')) {
+      c = seasonalLand(map, sim, i, c, this.mode === 'natural');
+    }
+    return this.shading ? shade(c, this.relief[i]!) : c;
   }
 
   private landBase(i: number): number {
     const map = this.map!;
+    const sim = this.season;
     switch (this.mode) {
       case 'relief':
         return landColor(map.ground[i]!);
       case 'temperature':
-        return temperatureColor(map.temperature[i]!);
+        return temperatureColor(sim ? sim.temperature[i]! : map.temperature[i]!);
       case 'rain':
-        return rainColor(map.precipitation[i]!);
+        // A week's precipitation at its yearly rate, so it reads on the same scale.
+        return rainColor(sim ? sim.precipitation[i]! * WEEKS_PER_YEAR : map.precipitation[i]!);
       case 'soil':
         return SOIL_COLORS[map.soil[i]!]!;
       case 'natural':
@@ -211,6 +235,12 @@ export class MapView {
     this.ice.clear();
     this.highlight.clear();
 
+    this.terrainMesh?.destroy();
+    this.terrainMesh = new TerrainMesh(map, s);
+    this.terrain.addChild(this.terrainMesh.mesh);
+    this.relief = new Float32Array(map.count);
+    for (let i = 0; i < map.count; i++) this.relief[i] = map.isWater(i) ? 1 : hillshade(map, i, this.tileKm);
+    this.season = null;
     this.drawTerrain();
 
     for (let i = 0; i < map.count; i++) {

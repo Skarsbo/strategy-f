@@ -9,10 +9,12 @@ import {
   MIN_TILES_ACROSS,
 } from './core/params';
 import { randomSeed } from './core/rng';
+import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MAP_MODES, MapView, type MapMode } from './render/mapView';
 import { Panel, type GeneratorSettings } from './ui/panel';
+import { TimeBar } from './ui/timeBar';
 
 async function main() {
   const host = document.getElementById('app')!;
@@ -52,8 +54,77 @@ async function main() {
     hovered = idx;
     view.setScale(camera.scale);
     view.setHighlight(idx, 1 / camera.scale);
-    panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity);
+    panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity, season);
   };
+
+  // Seasons: a weekly simulation, created when first needed.
+  let season: SeasonSim | null = null;
+  let timer: number | undefined;
+  const startSeasons = (): SeasonSim => {
+    if (!season && current) {
+      season = new SeasonSim(current.map, current.params);
+      view.setSeason(season);
+    }
+    return season!;
+  };
+  const showSeason = () => {
+    if (season) timeBar.show(season.year, Math.max(0, season.shownWeek));
+    else timeBar.show(null, SUMMER_WEEK);
+    view.seasonChanged();
+    updateHover();
+  };
+  const stopTimer = () => {
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = undefined;
+  };
+  const play = (on: boolean) => {
+    stopTimer();
+    timeBar.setPlaying(on);
+    if (!on || !current) return;
+    const fresh = !season;
+    const sim = startSeasons();
+    // Start from the week on the slider.
+    if (fresh || sim.shownWeek < 0) sim.goToWeek(timeBar.selectedWeek);
+    showSeason();
+    // One frame per week. Chained timeouts rather than an interval, so a slow
+    // device skips nothing and never builds up a backlog of frames.
+    const tick = () => {
+      const t0 = performance.now();
+      sim.step();
+      showSeason();
+      const spent = performance.now() - t0;
+      timer = window.setTimeout(tick, Math.max(0, 1000 / timeBar.weeksPerSecond - spent));
+    };
+    timer = window.setTimeout(tick, 1000 / timeBar.weeksPerSecond);
+  };
+  const stepWeek = (delta: number) => {
+    if (!current) return;
+    play(false);
+    const sim = startSeasons();
+    const target = sim.shownWeek + delta;
+    if (target >= WEEKS_PER_YEAR) sim.step();
+    else sim.goToWeek(Math.max(0, target));
+    showSeason();
+  };
+  const seasonsOff = () => {
+    play(false);
+    season = null;
+    view.setSeason(null);
+    showSeason();
+  };
+  const timeBar = new TimeBar({
+    onPlay: play,
+    onWeek: (week) => {
+      if (!current) return;
+      play(false);
+      startSeasons().goToWeek(week);
+      showSeason();
+    },
+    onSpeed: () => {
+      if (timeBar.isPlaying) play(true);
+    },
+    onOff: seasonsOff,
+  });
 
   const generate = (settings: GeneratorSettings) => {
     const s: GeneratorSettings = {
@@ -66,6 +137,9 @@ async function main() {
     const params = { ...DEFAULT_PARAMS, ...s };
     current = generateMap(params);
     pinned = -1;
+    play(false);
+    season = null;
+    timeBar.show(null, SUMMER_WEEK);
     view.setMap(current.map, params.tileSizeKm, params.riverMinFlow);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
@@ -123,12 +197,23 @@ async function main() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (e.target instanceof HTMLInputElement) return;
+    const t = e.target;
+    if ((t instanceof HTMLInputElement && t.type !== 'range') || t instanceof HTMLSelectElement) return;
     switch (e.key) {
       case 'g':
       case 'G':
         view.setGridVisible(!view.gridVisible);
         panel.setGridChecked(view.gridVisible);
+        break;
+      case ' ':
+        e.preventDefault();
+        play(!timeBar.isPlaying);
+        break;
+      case ',':
+        stepWeek(-1);
+        break;
+      case '.':
+        stepWeek(1);
         break;
       case 'm':
       case 'M': {
@@ -176,6 +261,11 @@ async function main() {
     iceAgeCoolingC: num('cool', DEFAULT_PARAMS.iceAgeCoolingC),
     iceAgeDurationKyr: num('kyr', DEFAULT_PARAMS.iceAgeDurationKyr),
   });
+  const week = q.get('week');
+  if (week !== null && Number.isFinite(Number(week))) {
+    startSeasons().goToWeek(Number(week));
+    showSeason();
+  }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {
     view.setMode(mode as MapMode);
@@ -187,9 +277,27 @@ async function main() {
   }
 
   // Debug/test hooks: the screenshot script waits for `ready` and can drive the camera.
-  Object.assign(window, { strategy: { camera, get map() { return current; }, get hovered() { return hovered; } } });
+  Object.assign(window, {
+    strategy: {
+      camera,
+      get map() {
+        return current;
+      },
+      get hovered() {
+        return hovered;
+      },
+      /** Advance the seasons one week and redraw (for timing and tests). */
+      seasonFrame() {
+        startSeasons().step();
+        showSeason();
+      },
+    },
+  });
   document.body.dataset.ready = 'true';
 }
+
+/** The typical-summer view corresponds to about this week (mid-July). */
+const SUMMER_WEEK = 28;
 
 /** Remember the map mode in the address. */
 function setModeParam(mode: string): void {

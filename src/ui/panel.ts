@@ -2,6 +2,7 @@ import type { MapStats } from '../core/gen';
 import { BIOME_NAMES } from '../core/gen/biome';
 import { SOIL_INFO } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
+import { snowDepthM, type SeasonSim } from '../core/season';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -112,7 +113,7 @@ export class Panel {
     ].join('\n');
   }
 
-  showTile(map: HexMap | null, i: number, riverMinFlow: number): void {
+  showTile(map: HexMap | null, i: number, riverMinFlow: number, season: SeasonSim | null = null): void {
     if (!map || i < 0) {
       this.tile.hidden = true;
       return;
@@ -132,6 +133,15 @@ export class Panel {
     const t = map.temperature[i]!;
     const swing = map.seasonality[i]!;
     lines.push(`Climate ${fmtC(t)} mean (${fmtC(t - swing)} to ${fmtC(t + swing)}), ${fmtMm(map.precipitation[i]!)}`);
+    if (season) {
+      const parts = [fmtC(season.temperature[i]!)];
+      if (wb !== OCEAN) parts.push(`${Math.round(season.precipitation[i]!)} mm`);
+      const snow = season.snow[i]!;
+      if (snow >= 1) parts.push(`snow ${fmtSnow(snowDepthM(snow))}`);
+      if (wb !== DRY && wb !== OCEAN && season.lakeIce[i]! > 0.5) parts.push('ice');
+      if (wb !== OCEAN && season.flow[i]! >= riverMinFlow) parts.push(`river ${season.flow[i]!.toFixed(0)} m³/s`);
+      lines.push(`This week: ${parts.join(', ')}`);
+    }
     if (wb === DRY) {
       lines.push(`${cap(BIOME_NAMES[map.biome[i] as 0])} · ${SOIL_INFO[map.soil[i] as 0].name}, ${fmtSoil(map.soilDepth[i]!)}`);
     }
@@ -174,6 +184,10 @@ function fmtC(c: number): string {
 
 function fmtMm(mm: number): string {
   return `${(Math.round(mm / 10) * 10).toLocaleString()} mm/yr`;
+}
+
+function fmtSnow(m: number): string {
+  return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(1)} m`;
 }
 
 function fmtSoil(m: number): string {

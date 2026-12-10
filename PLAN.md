@@ -53,6 +53,7 @@ scripts/       tooling (headless screenshots)
 | 4b | Drainage, runoff accumulation, rivers, water table | done (first pass) |
 | 4c | Ice age: glaciers, U-shaped valleys, overdeepened lakes, fjords, end moraines, hanging-valley waterfalls | done (first pass) |
 | 4d | Climate (temperature, seasonal swing, rain shadow, evaporation), soil, biomes; map modes | done (first pass) |
+| 4e | Seasons: weekly weather, snow, lake ice, river flow, vegetation; animated time bar | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -122,11 +123,34 @@ soil → biomes.
 - **Map modes** (M or the Map menu; `?mode=`): natural (biome colours with a quarter of the altitude tint),
   relief (altitude only), temperature, precipitation, soil.
 
-## Climate and seasons (planned)
+## Seasons and weather (`src/core/season.ts`, `render/seasonColors.ts`)
 
-A season cycle with winter snowfall and spring thaw is likely later. It should use the same model: monthly
-temperature = mean + swing × cos(season), snow where it is below 0 °C and precipitation falls, melt when above.
-The permanent snow and the winter snowline then agree with the biomes and the ice age.
+A weekly simulation (52 weeks from 1 January), created when the seasons are first played. It spins up one year from
+bare ground, keeps the state at the start of the current year so the slider can go back, and steps forward from there.
+
+- **Temperature:** yearly mean + swing × cos(week − 29), so the warmest week is late July and the warmest-month
+  temperature matches the biomes. Weather: smooth noise 300 km across, changing over ~2 weeks (±2 °C, more in
+  winter) plus a slow one over ~10 weeks (±1.2 °C: mild winters, cold springs).
+- **Precipitation:** yearly total / 52 × seasonal pattern (±30 %, peaking in November on the coast and July inland,
+  by continentality) × passing weather (noise 150 km across, ±90 %).
+- **Snow:** falls on days below +1 °C, melts at 4 mm per positive degree-day; days within a week vary by
+  ±3.5 °C (normal distribution), so a week averaging −1 °C still has some thaw. Cover = 1 − exp(−snow / 25 mm).
+  Snow that outlasts the summer is the permanent snow; it is capped at 3000 mm of water.
+- **Lake ice:** forms after ~60 freezing degree-days (more for deep lakes), thaws 2.5× as fast.
+- **Water:** soil bucket (150 mm) → groundwater (empties over ~4 weeks) → rivers, routed downstream each week.
+  Rivers swell with the spring melt and shrink in late summer; line widths follow the weekly flow.
+- **Vegetation:** growing degree-days above 5 °C since January and chilling below 10 °C since midsummer. Broadleaf
+  forest leafs out at 80–250, turns at 40–150 chilling and drops its leaves at 170–330; grass greens with warmth
+  and soil water and goes straw-coloured when dry or dormant; tundra, heath and bog green briefly; conifers dull
+  slightly in winter. Snow over forest shows grey (trees stand out), over open ground white.
+- **Weather is deterministic:** it depends on the seed and the absolute week, so every year differs but replays.
+- **Display:** the terrain is one mesh whose tile colours live in a small texture (one texel per tile), so a week
+  costs ~15 ms at 2 km (simulation + recolour + rivers). Time bar top right (bottom on phones): play/pause (Space),
+  week slider, date, 2/5/10 weeks per second (one frame per week), ✕ back to the typical-summer view. `,`/`.` step
+  a week. `?week=N` opens at that week of year 1. Temperature and precipitation modes show the week's values.
+
+Later: sea ice for cold settings; snow depth and frozen lakes for movement; growing season for farming; a weather
+(cloud/rain) overlay; a chart of the hovered tile's year.
 
 ## Ideas / open items
 

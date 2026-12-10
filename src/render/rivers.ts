@@ -24,6 +24,9 @@ interface Vec {
 interface Path {
   /** Sampled curve, flat x,y pairs. */
   pts: number[];
+  /** Tile whose outflow this stretch carries. */
+  tile: number;
+  /** Its yearly mean flow (m³/s), for drawing order. */
   flow: number;
   /** Which end of the path, if any, meets a waterfall. */
   fall: 'start' | 'end' | null;
@@ -44,6 +47,7 @@ interface Path {
 export class Rivers {
   private paths: Path[] = [];
   private drawnScale = 0;
+  private flowNow: ArrayLike<number>;
 
   constructor(
     map: HexMap,
@@ -51,12 +55,18 @@ export class Rivers {
     private readonly minFlow: number,
   ) {
     this.paths = layout(map, size, minFlow);
+    this.flowNow = map.flow;
   }
 
-  /** Restroke if `scale` (screen px per km) differs noticeably from the last draw. */
-  draw(g: Graphics, scale: number): void {
-    if (this.drawnScale > 0 && Math.abs(Math.log(scale / this.drawnScale)) < 0.04) return;
+  /**
+   * Restroke if `scale` (screen px per km) differs noticeably from the last draw,
+   * or always with `force`. Widths follow `flow` (m³/s per tile), by default the yearly mean.
+   */
+  draw(g: Graphics, scale: number, flow?: ArrayLike<number>, force = false): void {
+    if (!force && this.drawnScale > 0 && Math.abs(Math.log(scale / this.drawnScale)) < 0.04) return;
     this.drawnScale = scale;
+    if (flow) this.flowNow = flow;
+    const now = this.flowNow;
     g.clear();
     const width = (flow: number) => {
       const px = Math.min(MAX_PX, MIN_PX + PX_PER_SQRT_FLOW * Math.sqrt(flow / this.minFlow));
@@ -66,7 +76,7 @@ export class Rivers {
     // Paths are sorted small to large so larger rivers are drawn on top at confluences.
     for (const p of this.paths) {
       polyline(g, p.pts, 0, p.pts.length / 2);
-      g.stroke({ width: width(p.flow), color: RIVER_COLOR, cap: 'round', join: 'round' });
+      g.stroke({ width: width(now[p.tile]!), color: RIVER_COLOR, cap: 'round', join: 'round' });
     }
     // Waterfalls: the stretch either side of the drop, in white water.
     const n = CURVE_STEPS + 1;
@@ -75,7 +85,7 @@ export class Rivers {
       if (!p.fall) continue;
       if (p.fall === 'end') polyline(g, p.pts, n - 1 - k, n);
       else polyline(g, p.pts, 0, k + 1);
-      g.stroke({ width: width(p.flow), color: FALL_COLOR, cap: 'round', join: 'round' });
+      g.stroke({ width: width(now[p.tile]!), color: FALL_COLOR, cap: 'round', join: 'round' });
     }
   }
 }
@@ -125,7 +135,7 @@ function layout(map: HexMap, size: number, minFlow: number): Path[] {
   }
 
   const paths: Path[] = [];
-  const add = (from: Vec, fromDir: Vec, to: Vec, toDir: Vec, flow: number, fall: Path['fall']) => {
+  const add = (from: Vec, fromDir: Vec, to: Vec, toDir: Vec, tile: number, fall: Path['fall']) => {
     const len = Math.hypot(to.x - from.x, to.y - from.y) / 3;
     const c1 = { x: from.x + fromDir.x * len, y: from.y + fromDir.y * len };
     const c2 = { x: to.x - toDir.x * len, y: to.y - toDir.y * len };
@@ -136,7 +146,7 @@ function layout(map: HexMap, size: number, minFlow: number): Path[] {
       const p = cubic(from, c1, c2, to, k / CURVE_STEPS);
       pts.push(p.x, p.y);
     }
-    paths.push({ pts, flow, fall });
+    paths.push({ pts, tile, flow: map.flow[tile]!, fall });
   };
 
   for (let j = 0; j < map.count; j++) {
@@ -156,9 +166,9 @@ function layout(map: HexMap, size: number, minFlow: number): Path[] {
 
     for (const i of ins) {
       const c = crossing(i, j);
-      add(c.p, c.dir, J, dirJ, map.flow[i]!, map.waterfall[i]! > 0 ? 'start' : null);
+      add(c.p, c.dir, J, dirJ, i, map.waterfall[i]! > 0 ? 'start' : null);
     }
-    if (out) add(J, dirJ, out.p, out.dir, map.flow[j]!, map.waterfall[j]! > 0 ? 'end' : null);
+    if (out) add(J, dirJ, out.p, out.dir, j, map.waterfall[j]! > 0 ? 'end' : null);
   }
 
   paths.sort((a, b) => a.flow - b.flow);
