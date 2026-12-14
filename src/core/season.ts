@@ -46,6 +46,17 @@ const SOIL_CAPACITY_MM = 150;
 const GROUNDWATER_WEEKS = 4;
 /** Lake ice forms after this many freezing degree-days (for a 20 m deep lake). */
 const LAKE_FREEZE_DEGREE_DAYS = 60;
+/** Sea water freezes at this temperature (°C). */
+const SEA_FREEZING_C = -1.8;
+/**
+ * Sea ice forms after this many degree-days below freezing in water 10 m deep;
+ * deeper water holds more heat (up to 12× in the deep sea, from 1.4 km).
+ */
+const SEA_FREEZE_DEGREE_DAYS = 80;
+/** Freezing degree-days beyond those that form the ice, at most, that a thaw must undo (thick ice). */
+const SEA_ICE_MAX_EXTRA = 300;
+/** Sea ice melts this many times as fast as it formed (sun and waves). */
+const SEA_THAW_FACTOR = 2;
 /** Weather patterns: temperature anomalies span this distance (km)… */
 const WEATHER_TEMP_KM = 300;
 /** …and precipitation anomalies (storm tracks) this. */
@@ -79,6 +90,7 @@ interface State {
   week: number;
   snow: Float32Array;
   lakeIceIndex: Float32Array;
+  seaIceIndex: Float32Array;
   soilWater: Float32Array;
   groundwater: Float32Array;
   growth: Float32Array;
@@ -100,6 +112,8 @@ export class SeasonSim {
   readonly snowCover: Float32Array;
   /** Share of a lake under ice, 0–1. */
   readonly lakeIce: Float32Array;
+  /** Share of a sea tile under ice, 0–1. */
+  readonly seaIce: Float32Array;
   /** River and stream flow out of each tile this week (m³/s). */
   readonly flow: Float32Array;
   /** Water in the soil (mm, 0 to SOIL_CAPACITY_MM). */
@@ -117,6 +131,8 @@ export class SeasonSim {
   private readonly toM3s: number;
   private readonly groundwater: Float32Array;
   private readonly lakeIceIndex: Float32Array;
+  private readonly seaIceIndex: Float32Array;
+  private readonly seaFreeze: Float32Array;
   private readonly grid: WeatherGrid;
   private readonly noiseTemp: NoiseFunction3D;
   private readonly noiseSlow: NoiseFunction3D;
@@ -133,6 +149,9 @@ export class SeasonSim {
     this.snow = new Float32Array(n);
     this.snowCover = new Float32Array(n);
     this.lakeIce = new Float32Array(n);
+    this.seaIce = new Float32Array(n);
+    this.seaIceIndex = new Float32Array(n);
+    this.seaFreeze = new Float32Array(n);
     this.flow = new Float32Array(n);
     this.soilWater = new Float32Array(n).fill(SOIL_CAPACITY_MM / 2);
     this.growth = new Float32Array(n);
@@ -146,6 +165,7 @@ export class SeasonSim {
     for (let i = 0; i < n; i++) {
       const depth = map.depth(i);
       this.lakeDepthFactor[i] = Math.min(4, Math.max(1, Math.sqrt(depth / 20)));
+      this.seaFreeze[i] = SEA_FREEZE_DEGREE_DAYS * Math.min(12, Math.max(1, Math.sqrt(depth / 10)));
       this.continental[i] =
         p.continentalityC > 0 ? clamp01((map.seasonality[i]! - p.seasonalSwingC) / p.continentalityC) : 0;
     }
@@ -217,17 +237,21 @@ export class SeasonSim {
     const afterMidsummer = this.week >= MIDSUMMER_WEEK;
 
     for (let i = 0; i < n; i++) {
+      let t = map.temperature[i]! + map.seasonality[i]! * seasonal;
+      if (this.weather) t += anomalySize * this.grid.at(0, i) + SLOW_ANOMALY_C * this.grid.at(1, i);
+      this.temperature[i] = t;
       if (map.waterBody[i] === OCEAN) {
-        this.temperature[i] = map.temperature[i]! + map.seasonality[i]! * seasonal;
+        // Sea ice: freezing degree-days below the freezing point of sea water, melting faster than it forms.
+        const freeze = this.seaFreeze[i]!;
+        const index = Math.max(
+          0,
+          Math.min(freeze + SEA_ICE_MAX_EXTRA, this.seaIceIndex[i]! + degreeDays(SEA_FREEZING_C - t) - SEA_THAW_FACTOR * degreeDays(t - SEA_FREEZING_C)),
+        );
+        this.seaIceIndex[i] = index;
+        this.seaIce[i] = smoothstep(freeze * 0.7, freeze * 1.3, index);
         continue;
       }
-      let t = map.temperature[i]! + map.seasonality[i]! * seasonal;
-      let rainFactor = 1;
-      if (this.weather) {
-        t += anomalySize * this.grid.at(0, i) + SLOW_ANOMALY_C * this.grid.at(1, i);
-        rainFactor = Math.max(0.05, 1 + RAIN_VARIABILITY * this.grid.at(2, i));
-      }
-      this.temperature[i] = t;
+      const rainFactor = this.weather ? Math.max(0.05, 1 + RAIN_VARIABILITY * this.grid.at(2, i)) : 1;
       const c = this.continental[i]!;
       const shape = 1 + RAIN_SEASONALITY * ((1 - c) * coastRain + c * inlandRain);
       const precip = (map.precipitation[i]! / WEEKS_PER_YEAR) * shape * rainFactor;
@@ -297,6 +321,7 @@ export class SeasonSim {
       week: this.week,
       snow: this.snow.slice(),
       lakeIceIndex: this.lakeIceIndex.slice(),
+      seaIceIndex: this.seaIceIndex.slice(),
       soilWater: this.soilWater.slice(),
       groundwater: this.groundwater.slice(),
       growth: this.growth.slice(),
@@ -309,6 +334,7 @@ export class SeasonSim {
     this.week = s.week;
     this.snow.set(s.snow);
     this.lakeIceIndex.set(s.lakeIceIndex);
+    this.seaIceIndex.set(s.seaIceIndex);
     this.soilWater.set(s.soilWater);
     this.groundwater.set(s.groundwater);
     this.growth.set(s.growth);

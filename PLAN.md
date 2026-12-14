@@ -149,7 +149,15 @@ bare ground, keeps the state at the start of the current year so the slider can 
   week slider, date, 2/5/10 weeks per second (one frame per week), ✕ back to the typical-summer view. `,`/`.` step
   a week. `?week=N` opens at that week of year 1. Temperature and precipitation modes show the week's values.
 
-Later: sea ice for cold settings; snow depth and frozen lakes for movement; growing season for farming; a weather
+- **Sea ice:** degree-days below −1.8 °C; shallow water freezes first (80 °C·days at 10 m, up to 12× that in the
+  deep sea), thick ice takes up to 300 °C·days more to undo, and it melts twice as fast as it forms.
+- **Climate settings:** a preset (warm temperate, mild maritime = default, cool temperate, boreal, subarctic,
+  arctic) fills in sea-level mean temperature, seasonal swing and precipitation, which can then be edited
+  (`?climate=boreal`, or `temp`, `swing`, `rain`). The ice age is relative to today's climate, so a colder climate
+  also gets more ice-age ice, more fjords and a changed coastline. Mild maritime has frozen lakes inland in
+  winter but no sea ice; boreal freezes the coastal shelf; subarctic most of the sea; arctic keeps pack ice into summer.
+
+Later: snow depth and frozen lakes for movement; growing season for farming; a weather
 (cloud/rain) overlay; a chart of the hovered tile's year.
 
 ## Ideas / open items
@@ -159,7 +167,7 @@ Later: sea ice for cold settings; snow depth and frozen lakes for movement; grow
 - Present-day glaciers as ice that flows (now only a snow-and-ice biome where summers stay below 0 °C).
 - Ice-age sea level ~120 m lower in the ice-age view (land bridges, exposed shelf).
 - Loess, raised marine clay along the coasts (needs item: ice-age sea level), bedrock types.
-- Climate settings in the panel (temperature, rain, wind direction).
+- Wind direction and continentality settings; sea ice drift; warm ocean currents (an ice-free coast in a cold climate).
 - Large high basins are filled flat with sediment before the ice age (e.g. seed gamma at 2 km): flat plains at
   ~1300 m. The terrain generator, or the fill rule, should avoid these.
 

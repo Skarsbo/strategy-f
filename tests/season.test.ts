@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateMap } from '../src/core/gen';
-import { DRY } from '../src/core/map';
+import { DRY, OCEAN } from '../src/core/map';
 import { DEFAULT_PARAMS } from '../src/core/params';
 import { normalCdf, SeasonSim, WEEKS_PER_YEAR, weekLabel } from '../src/core/season';
 
@@ -27,6 +27,30 @@ describe('seasons', () => {
     sim.goToWeek(30);
     expect(sim.snowCover[highest]!).toBeGreaterThan(0.9);
     expect(sim.snow[warmest]!).toBe(0);
+  });
+
+  it('freezes the sea in a cold climate but not in the mild default', () => {
+    const seaIce = (sim: SeasonSim, m = map) => {
+      let ice = 0;
+      let sea = 0;
+      for (let i = 0; i < m.count; i++) {
+        if (m.waterBody[i] !== OCEAN) continue;
+        sea++;
+        ice += sim.seaIce[i]!;
+      }
+      return ice / sea;
+    };
+    const mild = new SeasonSim(map, params);
+    mild.goToWeek(8);
+    expect(seaIce(mild)).toBe(0);
+
+    const coldParams = { ...params, seaLevelTempC: -2, seasonalSwingC: 12, precipitationMm: 500 };
+    const coldMap = generateMap(coldParams).map;
+    const cold = new SeasonSim(coldMap, coldParams);
+    cold.goToWeek(10);
+    expect(seaIce(cold, coldMap)).toBeGreaterThan(0.5);
+    cold.goToWeek(32);
+    expect(seaIce(cold, coldMap)).toBe(0);
   });
 
   it('has more snow in late winter than in late summer', () => {

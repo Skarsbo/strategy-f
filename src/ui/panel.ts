@@ -13,7 +13,22 @@ export interface GeneratorSettings {
   tileSizeKm: number;
   iceAgeCoolingC: number;
   iceAgeDurationKyr: number;
+  seaLevelTempC: number;
+  seasonalSwingC: number;
+  precipitationMm: number;
 }
+
+type Climate = Pick<GeneratorSettings, 'seaLevelTempC' | 'seasonalSwingC' | 'precipitationMm'>;
+
+/** Climate presets: sea-level mean temperature, seasonal swing (±) and precipitation. */
+export const CLIMATES: Record<string, Climate> = {
+  warm: { seaLevelTempC: 14, seasonalSwingC: 7, precipitationMm: 800 },
+  maritime: { seaLevelTempC: 8, seasonalSwingC: 7, precipitationMm: 1000 },
+  cool: { seaLevelTempC: 5, seasonalSwingC: 9, precipitationMm: 800 },
+  boreal: { seaLevelTempC: 2, seasonalSwingC: 12, precipitationMm: 650 },
+  subarctic: { seaLevelTempC: -2, seasonalSwingC: 12, precipitationMm: 500 },
+  arctic: { seaLevelTempC: -8, seasonalSwingC: 10, precipitationMm: 300 },
+};
 
 export interface PanelCallbacks {
   onGenerate(settings: GeneratorSettings): void;
@@ -32,6 +47,10 @@ export class Panel {
   private tileSize = $<HTMLInputElement>('tile-size');
   private iceCooling = $<HTMLInputElement>('ice-cooling');
   private iceDuration = $<HTMLInputElement>('ice-duration');
+  private climate = $<HTMLSelectElement>('climate');
+  private seaTemp = $<HTMLInputElement>('sea-temp');
+  private swing = $<HTMLInputElement>('swing');
+  private rain = $<HTMLInputElement>('rain');
   private mode = $<HTMLSelectElement>('mode');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
@@ -48,8 +67,18 @@ export class Panel {
         tileSizeKm: Number(this.tileSize.value) || 10,
         iceAgeCoolingC: numberOr(this.iceCooling.value, 8),
         iceAgeDurationKyr: numberOr(this.iceDuration.value, 100),
+        seaLevelTempC: numberOr(this.seaTemp.value, 8),
+        seasonalSwingC: numberOr(this.swing.value, 7),
+        precipitationMm: numberOr(this.rain.value, 1000),
       });
     });
+    this.climate.addEventListener('change', () => {
+      const c = CLIMATES[this.climate.value];
+      if (c) this.setClimate(c);
+    });
+    for (const el of [this.seaTemp, this.swing, this.rain]) {
+      el.addEventListener('input', () => (this.climate.value = presetName(this.readClimate())));
+    }
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.mode.addEventListener('change', () => cb.onModeChange(this.mode.value));
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
@@ -82,6 +111,22 @@ export class Panel {
     this.tileSize.value = String(s.tileSizeKm);
     this.iceCooling.value = String(s.iceAgeCoolingC);
     this.iceDuration.value = String(s.iceAgeDurationKyr);
+    this.setClimate(s);
+  }
+
+  private setClimate(c: Climate): void {
+    this.seaTemp.value = String(c.seaLevelTempC);
+    this.swing.value = String(c.seasonalSwingC);
+    this.rain.value = String(c.precipitationMm);
+    this.climate.value = presetName(c);
+  }
+
+  private readClimate(): Climate {
+    return {
+      seaLevelTempC: Number(this.seaTemp.value),
+      seasonalSwingC: Number(this.swing.value),
+      precipitationMm: Number(this.rain.value),
+    };
   }
 
   setIceChecked(on: boolean): void {
@@ -139,6 +184,7 @@ export class Panel {
       const snow = season.snow[i]!;
       if (snow >= 1) parts.push(`snow ${fmtSnow(snowDepthM(snow))}`);
       if (wb !== DRY && wb !== OCEAN && season.lakeIce[i]! > 0.5) parts.push('ice');
+      if (wb === OCEAN && season.seaIce[i]! > 0.5) parts.push('sea ice');
       if (wb !== OCEAN && season.flow[i]! >= riverMinFlow) parts.push(`river ${season.flow[i]!.toFixed(0)} m³/s`);
       lines.push(`This week: ${parts.join(', ')}`);
     }
@@ -199,6 +245,16 @@ function cap(s: string): string {
 }
 
 /** The number in an input, or `fallback` if it is empty or not a number (0 is kept). */
+/** The preset with exactly these values, or 'custom'. */
+function presetName(c: Climate): string {
+  for (const [name, p] of Object.entries(CLIMATES)) {
+    if (p.seaLevelTempC === c.seaLevelTempC && p.seasonalSwingC === c.seasonalSwingC && p.precipitationMm === c.precipitationMm) {
+      return name;
+    }
+  }
+  return 'custom';
+}
+
 function numberOr(value: string, fallback: number): number {
   const n = value.trim() === '' ? NaN : Number(value);
   return Number.isFinite(n) ? n : fallback;

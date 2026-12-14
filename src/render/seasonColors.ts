@@ -80,6 +80,15 @@ export function seasonalLand(map: HexMap, sim: SeasonSim, i: number, base: numbe
   return c;
 }
 
+/** Sea ice: lighter and greyer than lake ice, snow-covered and broken. */
+const SEA_ICE = 0xd9e1e7;
+
+/** A sea tile's colour this week: open water or sea ice. */
+export function seasonalSea(sim: SeasonSim, i: number, water: number): number {
+  const ice = sim.seaIce[i]!;
+  return ice <= 0.01 ? water : lerpColor(water, SEA_ICE, ice);
+}
+
 /** A lake's colour this week: open water, or ice (with snow on it). */
 export function seasonalLake(sim: SeasonSim, i: number, water: number): number {
   const ice = sim.lakeIce[i]!;

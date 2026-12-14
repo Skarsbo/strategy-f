@@ -13,7 +13,7 @@ import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MAP_MODES, MapView, type MapMode } from './render/mapView';
-import { Panel, type GeneratorSettings } from './ui/panel';
+import { CLIMATES, Panel, type GeneratorSettings } from './ui/panel';
 import { TimeBar } from './ui/timeBar';
 
 async function main() {
@@ -133,6 +133,9 @@ async function main() {
       tileSizeKm: clamp(settings.tileSizeKm, MIN_TILE_SIZE_KM, MAX_TILE_SIZE_KM),
       iceAgeCoolingC: clamp(settings.iceAgeCoolingC, 0, 15),
       iceAgeDurationKyr: clamp(settings.iceAgeDurationKyr, 0, 1000),
+      seaLevelTempC: clamp(settings.seaLevelTempC, -20, 25),
+      seasonalSwingC: clamp(settings.seasonalSwingC, 0, 25),
+      precipitationMm: clamp(settings.precipitationMm, 100, 5000),
     };
     const params = { ...DEFAULT_PARAMS, ...s };
     current = generateMap(params);
@@ -152,13 +155,25 @@ async function main() {
     url.searchParams.set('tile', String(s.tileSizeKm));
     url.searchParams.set('cool', String(s.iceAgeCoolingC));
     url.searchParams.set('kyr', String(s.iceAgeDurationKyr));
+    url.searchParams.set('temp', String(s.seaLevelTempC));
+    url.searchParams.set('swing', String(s.seasonalSwingC));
+    url.searchParams.set('rain', String(s.precipitationMm));
     history.replaceState(null, '', url);
   };
 
   /** The current settings, with a new seed. */
   const settings = (seed: string): GeneratorSettings => {
     const p = current?.params ?? DEFAULT_PARAMS;
-    return { seed, tilesAcross: p.tilesAcross, tileSizeKm: p.tileSizeKm, iceAgeCoolingC: p.iceAgeCoolingC, iceAgeDurationKyr: p.iceAgeDurationKyr };
+    return {
+      seed,
+      tilesAcross: p.tilesAcross,
+      tileSizeKm: p.tileSizeKm,
+      iceAgeCoolingC: p.iceAgeCoolingC,
+      iceAgeDurationKyr: p.iceAgeDurationKyr,
+      seaLevelTempC: p.seaLevelTempC,
+      seasonalSwingC: p.seasonalSwingC,
+      precipitationMm: p.precipitationMm,
+    };
   };
 
   const panel = new Panel({
@@ -260,6 +275,7 @@ async function main() {
     tileSizeKm: num('tile', DEFAULT_PARAMS.tileSizeKm),
     iceAgeCoolingC: num('cool', DEFAULT_PARAMS.iceAgeCoolingC),
     iceAgeDurationKyr: num('kyr', DEFAULT_PARAMS.iceAgeDurationKyr),
+    ...climateFromUrl(q, num),
   });
   const week = q.get('week');
   if (week !== null && Number.isFinite(Number(week))) {
@@ -294,6 +310,16 @@ async function main() {
     },
   });
   document.body.dataset.ready = 'true';
+}
+
+/** Climate from the address: a preset (`climate=boreal`) and/or single values (`temp`, `swing`, `rain`). */
+function climateFromUrl(q: URLSearchParams, num: (key: string, fallback: number) => number) {
+  const preset = CLIMATES[q.get('climate') ?? ''] ?? DEFAULT_PARAMS;
+  return {
+    seaLevelTempC: num('temp', preset.seaLevelTempC),
+    seasonalSwingC: num('swing', preset.seasonalSwingC),
+    precipitationMm: num('rain', preset.precipitationMm),
+  };
 }
 
 /** The typical-summer view corresponds to about this week (mid-July). */

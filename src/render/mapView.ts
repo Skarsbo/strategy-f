@@ -15,7 +15,7 @@ import {
   waterColor,
 } from './palette';
 import { Rivers } from './rivers';
-import { seasonalLake, seasonalLand } from './seasonColors';
+import { seasonalLake, seasonalLand, seasonalSea } from './seasonColors';
 import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
@@ -196,7 +196,10 @@ export class MapView {
     const map = this.map!;
     const sim = this.season;
     if (map.isWater(i)) {
-      if (map.waterBody[i] === OCEAN) return waterColor(map.depth(i));
+      if (map.waterBody[i] === OCEAN) {
+        const sea = waterColor(map.depth(i));
+        return sim ? seasonalSea(sim, i, sea) : sea;
+      }
       const lake = lakeColor(map.depth(i));
       return sim ? seasonalLake(sim, i, lake) : lake;
     }
