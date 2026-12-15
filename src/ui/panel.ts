@@ -3,7 +3,7 @@ import { BIOME_NAMES } from '../core/gen/biome';
 import { SOIL_INFO } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
 import { snowDepthM, type SeasonSim } from '../core/season';
-import { abundanceLabel, SPECIES, type Wildlife } from '../core/wildlife';
+import { abundanceLabel, SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId, type Wildlife } from '../core/wildlife';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -56,6 +56,7 @@ export class Panel {
   private mode = $<HTMLSelectElement>('mode');
   private species = $<HTMLSelectElement>('species');
   private speciesLabel = $<HTMLLabelElement>('species-label');
+  private speciesNote = $<HTMLDivElement>('species-note');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -86,11 +87,20 @@ export class Panel {
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.mode.addEventListener('change', () => {
       this.speciesLabel.hidden = this.mode.value !== 'wildlife';
+      this.showSpeciesNote();
       cb.onModeChange(this.mode.value);
     });
-    for (const s of SPECIES) this.species.add(new Option(cap(s.name), s.id));
-    this.species.value = 'deer';
-    this.species.addEventListener('change', () => cb.onSpeciesChange(this.species.value));
+    for (const [group, label] of Object.entries(SPECIES_GROUPS)) {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const s of SPECIES) if (s.group === group) g.append(new Option(cap(s.name), s.id));
+      this.species.append(g);
+    }
+    this.species.addEventListener('change', () => {
+      this.showSpeciesNote();
+      cb.onSpeciesChange(this.species.value);
+    });
+    this.setSpecies('deer');
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -150,10 +160,21 @@ export class Panel {
   setMode(mode: string): void {
     this.mode.value = mode;
     this.speciesLabel.hidden = mode !== 'wildlife';
+    this.showSpeciesNote();
   }
 
   setSpecies(id: string): void {
     this.species.value = id;
+    this.showSpeciesNote();
+  }
+
+  /** What the shown species is to people, and where it goes in the year. */
+  private showSpeciesNote(): void {
+    const info = SPECIES_BY_ID[this.species.value as SpeciesId];
+    this.speciesNote.hidden = this.mode.value !== 'wildlife' || !info;
+    if (!info) return;
+    const migration = info.migration ? ` ${cap(info.migration.note)}.` : '';
+    this.speciesNote.textContent = `${cap(info.use)}.${migration}`;
   }
 
   setGridChecked(on: boolean): void {
@@ -232,7 +253,8 @@ export class Panel {
       lines.push(`Outflow ${f.toFixed(f < 100 ? 1 : 0)} m³/s${river}`);
     }
     if (wildlife) {
-      const found = SPECIES.map((s) => ({ s, rel: wildlife.relative(s.id, i) }))
+      const week = season?.shownWeek ?? -1;
+      const found = SPECIES.map((s) => ({ s, rel: wildlife.relative(s.id, i, week) }))
         .filter((x) => x.rel >= 0.05)
         .sort((a, b) => b.rel - a.rel)
         .map((x) => `${x.s.name} ${abundanceLabel(x.rel)}${x.s.dangerous ? ' (!)' : ''}`);

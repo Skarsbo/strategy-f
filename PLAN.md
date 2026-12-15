@@ -60,6 +60,7 @@ scripts/       tooling (headless screenshots)
 | 4d | Climate (temperature, seasonal swing, rain shadow, evaporation), soil, biomes; map modes | done (first pass) |
 | 4e | Seasons: weekly weather, snow, lake ice, river flow, vegetation; animated time bar | done (first pass) |
 | 4f | Climate presets, sea ice, streams, slope sunlight, wildlife habitat and populations | done (first pass) |
+| 4g | Wildlife: game birds, predators that follow prey one way, seasonal migration | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -182,26 +183,50 @@ Latitude is a parameter (`latitudeDeg`, 60° N; no UI yet). Shadows from nearby 
 
 ## Wildlife (`src/core/wildlife.ts`)
 
-13 species: hares, red/roe deer, elk, wild boar, wild reindeer, beavers, wolves, brown bears, lake fish, salmon,
-cod and herring, shellfish, seals.
+19 species in four groups (the species menu uses them):
+- **Game:** hares, deer (red and roe together), moose, wild boar, wild reindeer, beavers.
+- **Predators:** wolves, brown bears.
+- **Birds:** grouse (capercaillie, black grouse), ptarmigan, ducks, geese, eider ducks, seabirds (guillemots, puffins).
+- **Fish and sea:** lake fish, salmon, cod and herring, shellfish, seals.
 
 - **Habitat** per tile = carrying capacity per km²: best-habitat density × suitability from biome, summer warmth
   (productivity), a deep-snow index from cold winters and precipitation, water (beavers on forest streams and
-  lake shores), depth (sea fish on the shelf, shellfish in shallow coastal water), coast (seals). Salmon need rivers
-  of ≥ 2 m³/s connected to the sea without waterfalls or cascades steeper than 3 %; bears do better near them.
-  Wolves' capacity follows the prey biomass (deer, elk, boar, reindeer; one wolf per 60 t).
+  lake shores, ducks on shallow lakes, bogs and river banks, geese on bogs and tundra by water), depth (sea fish on
+  the shelf, shellfish and eiders in shallow coastal water), coast (seals; seabirds most next to land ≥ 80 m high,
+  i.e. bird cliffs). Salmon need rivers of ≥ 2 m³/s connected to the sea without waterfalls or cascades steeper
+  than 3 %.
 - **Populations** live on a square grid of cells about one home range across (1 km for hares to 40 km for reindeer,
   sea fish and seals; never smaller than a tile). A tile's density = its habitat × the interpolated fill
   (animals / capacity) of the cells around it, so good ground within a cell still holds more.
-- **Yearly step:** Ricker growth towards capacity, then dispersal from fuller to emptier neighbouring cells (by fill,
-  20 % of the difference a year). `harvest(species, tile, amount)` takes animals from the cells around the tile:
-  hunting one tile depletes a hare population only there, but wolves 15–25 km away too; neighbours refill it.
-  Not yet used: hunting arrives with settlements.
-- **Display:** map mode *Wildlife* with a species menu (density relative to the best habitat, pale → dark red);
-  the tile readout lists the species present as scarce / common / plentiful, (!) for dangerous ones.
+- **Yearly step:** Ricker growth towards capacity (r ≤ 0.9, so no overshoot), then dispersal from fuller to emptier
+  neighbouring cells (by fill, 20 % of the difference a year). `harvest(species, tile, amount, week?)` takes animals
+  from the cells around the tile: hunting one tile depletes a hare population only there, but wolves 15–25 km away
+  too; neighbours refill it. With a week, migrants can only be taken as far as they are there. Not yet used:
+  hunting arrives with settlements.
+- **Predators follow their food, one way only.** Each year after the prey have grown: wolves' capacity = prey
+  biomass (deer, moose, boar, reindeer; one wolf per 60 t), bears' = 70 % from habitat + 30 % from how full the
+  salmon river next to them is, seals' = 50 % habitat + 50 % sea-fish fill. Prey never lose anything to
+  predators, so there is no predator–prey cycle: hunting deer lowers wolves a few years later, and they come back
+  as the deer do without overshooting (tested).
+- **Migration** (seasonal; the yearly numbers are unchanged). Each migrant has spring and autumn weeks; the share on
+  the summer range is smoothstep(spring) − smoothstep(autumn).
+  - *Shift* between a summer and a winter range within a distance: deer 20 km (high pasture above the forest in
+    summer, out of deep snow in winter), moose 40 km (less snow), reindeer 150 km (mountain tundra in summer,
+    lichen forest in winter). Their yearly habitat is the mean of the two ranges. Moving: animals per cell are sent
+    to the seasonal range within reach (a [1 2 3 2 1] kernel over cells of half the distance; symmetric, so the
+    number is kept), then interpolated to tiles. At 2 km, boreal: reindeer ~700 m in January, ~1150 m in July;
+    deer ~170 m and ~740 m.
+  - *Away* outside the season, except a share that stays: bears hibernate (Nov–Apr), seabirds at the cliffs
+    Mar–Aug, salmon in the rivers Jun–Nov, geese summer visitors (some stay where winters are above ~0 °C),
+    ducks leave frozen water, eiders leave coasts that freeze over.
+  - Calendar-driven, not tied to the simulated weather.
+- **Display:** map mode *Wildlife* with a species menu (density relative to the best habitat, pale → dark red),
+  a note under it on what the species is used for and where it goes in the year; with the seasons running the map
+  and the tile readout show the week's distribution. The readout lists the species present as scarce / common /
+  plentiful, (!) for dangerous ones.
 
-Later: seasonal movements (reindeer to the mountains in summer, salmon runs, seals on the sea ice), predation
-reducing prey, people hunting and fishing, livestock losses to wolves and bears.
+Later: fish spawning runs (cod and herring inshore in late winter), seals on the sea ice, migration timed by the
+weather, people hunting and fishing, livestock losses to wolves and bears.
 
 ## Ideas / open items
 

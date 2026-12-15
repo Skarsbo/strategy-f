@@ -47,6 +47,7 @@ export class MapView {
   private season: SeasonSim | null = null;
   private wildlife: Wildlife | null = null;
   private species: SpeciesId = 'deer';
+  private wildDensity: Float32Array | null = null;
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
@@ -192,6 +193,9 @@ export class MapView {
   }
 
   private drawTerrain(): void {
+    // The species as it is this week (migrants move), or over the year without seasons.
+    this.wildDensity =
+      this.mode === 'wildlife' && this.wildlife ? this.wildlife.densityAt(this.species, this.season?.shownWeek ?? -1) : null;
     this.terrainMesh!.setColors((i) => this.tileColor(i));
   }
 
@@ -218,7 +222,7 @@ export class MapView {
   private tileColor(i: number): number {
     const map = this.map!;
     const sim = this.season;
-    if (this.mode === 'wildlife' && this.wildlife) {
+    if (this.wildDensity) {
       const c = this.wildlifeColor(i);
       return this.shading && !map.isWater(i) ? shade(c, this.relief[i]!) : c;
     }
@@ -262,10 +266,9 @@ export class MapView {
   /** Wildlife mode: the species' density (relative to its best habitat) over a muted map. */
   private wildlifeColor(i: number): number {
     const map = this.map!;
-    const w = this.wildlife!;
     const id = this.species;
     const base = map.isWater(i) ? lerpColor(waterColor(map.depth(i)), 0x8a929a, 0.55) : lerpColor(landColor(map.ground[i]!), 0xa0a0a0, 0.6);
-    const rel = Math.min(1, w.density[id][i]! / SPECIES_BY_ID[id].maxDensity);
+    const rel = Math.min(1, this.wildDensity![i]! / SPECIES_BY_ID[id].maxDensity);
     if (rel <= 0.005) return base;
     return lerpColor(base, abundanceColor(rel), 0.5 + 0.5 * Math.min(1, rel / 0.2));
   }

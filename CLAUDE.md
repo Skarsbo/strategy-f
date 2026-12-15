@@ -13,7 +13,7 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
   into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration;
   `--mode` picks the map mode (natural, relief, temperature, rain, soil, sun, wildlife); `--week` shows that week (0–51) of year 1;
   `--climate` picks a preset (warm, maritime, cool, boreal, subarctic, arctic); `--species` the animal shown in
-  the wildlife mode (hare, deer, elk, boar, reindeer, beaver, wolf, bear, lakeFish, salmon, seaFish, shellfish, seal). `--river`/`--fall` add a close-up of the
+  the wildlife mode (hare, deer, moose, boar, reindeer, beaver, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal). `--river`/`--fall` add a close-up of the
   biggest confluence or the highest waterfall.
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.

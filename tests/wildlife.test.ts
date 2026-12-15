@@ -3,7 +3,7 @@ import { generateMap } from '../src/core/gen';
 import { hexDistance } from '../src/core/hex';
 import { DRY, HexMap } from '../src/core/map';
 import { DEFAULT_PARAMS } from '../src/core/params';
-import { SPECIES, type SpeciesId, Wildlife } from '../src/core/wildlife';
+import { SPECIES, type SpeciesId, summerShare, Wildlife } from '../src/core/wildlife';
 
 const params = { ...DEFAULT_PARAMS, seed: 'gamma' };
 const { map } = generateMap(params);
@@ -50,7 +50,7 @@ describe('wildlife', () => {
     const wolf = depletion('wolf');
     expect(hare.near).toBeLessThan(0.5);
     expect(hare.far).toBeGreaterThan(0.95);
-    expect(wolf.far).toBeLessThan(0.8);
+    expect(wolf.far).toBeLessThan(0.9);
 
     const deer = best(w, 'deer');
     const full = w.density.deer[deer]!;
@@ -63,5 +63,79 @@ describe('wildlife', () => {
   it('keeps salmon below waterfalls', () => {
     const w = new Wildlife(map, params);
     for (let i = 0; i < map.count; i++) if (map.waterfall[i]! > 0) expect(w.habitat.salmon[i]).toBe(0);
+  });
+
+  it('lets predators follow their prey without the prey feeling them', () => {
+    const a = new Wildlife(map, params);
+    const b = new Wildlife(map, params);
+    // Wolves hunted out in b: the deer don't notice.
+    for (let i = 0; i < map.count; i++) b.harvest('wolf', i, 1e9);
+    expect(b.total('wolf')).toBeLessThan(0.01 * a.total('wolf'));
+    for (let y = 0; y < 5; y++) {
+      a.step();
+      b.step();
+    }
+    expect(b.total('deer')).toBeCloseTo(a.total('deer'), 6);
+    expect(b.total('moose')).toBeCloseTo(a.total('moose'), 6);
+
+    // Deer and moose hunted hard in a: the wolves fall behind them and come back without overshooting.
+    const wolves = a.total('wolf');
+    for (const id of ['deer', 'moose'] as const) {
+      for (let i = 0; i < map.count; i++) a.harvest(id, i, 0.7 * a.density[id][i]! * km2);
+    }
+    let low = Infinity;
+    let high = 0;
+    for (let y = 0; y < 40; y++) {
+      a.step();
+      low = Math.min(low, a.total('wolf'));
+      high = Math.max(high, a.total('wolf'));
+    }
+    expect(low).toBeLessThan(0.85 * wolves);
+    expect(high).toBeLessThan(1.02 * wolves);
+    expect(a.total('wolf')).toBeGreaterThan(0.95 * wolves);
+  });
+
+  it('moves migrants with the seasons and keeps their numbers', () => {
+    const w = new Wildlife(map, params);
+    const JAN = 2;
+    const JUL = 28;
+    const sum = (id: SpeciesId, week: number) => w.densityAt(id, week).reduce((a, d) => a + d * km2, 0);
+    const altitude = (id: SpeciesId, week: number) => {
+      const d = w.densityAt(id, week);
+      let n = 0;
+      let h = 0;
+      for (let i = 0; i < map.count; i++) {
+        if (map.waterBody[i] !== DRY) continue;
+        n += d[i]!;
+        h += d[i]! * map.ground[i]!;
+      }
+      return h / n;
+    };
+    // Reindeer summer in the mountains, deer graze higher in summer.
+    for (const id of ['reindeer', 'deer'] as const) {
+      expect(sum(id, JAN) / w.total(id), id).toBeCloseTo(1, 3);
+      expect(sum(id, JUL) / w.total(id), id).toBeCloseTo(1, 3);
+    }
+    expect(altitude('reindeer', JUL) - altitude('reindeer', JAN)).toBeGreaterThan(300);
+    expect(altitude('deer', JUL) - altitude('deer', JAN)).toBeGreaterThan(100);
+    // Bears sleep, seabirds and salmon are at sea, most geese have gone.
+    expect(sum('bear', JAN)).toBe(0);
+    expect(sum('bear', JUL) / w.total('bear')).toBeCloseTo(1, 3);
+    expect(sum('seabird', JAN)).toBe(0);
+    expect(sum('salmon', 6)).toBe(0);
+    expect(sum('goose', JAN)).toBeLessThan(0.1 * sum('goose', JUL));
+    expect(summerShare('salmon', 36)).toBe(1);
+    // Nothing to catch where they aren't.
+    let cliff = 0;
+    for (let i = 0; i < map.count; i++) if (w.density.seabird[i]! > w.density.seabird[cliff]!) cliff = i;
+    expect(w.harvest('seabird', cliff, 1000, JAN)).toBe(0);
+    expect(w.harvest('seabird', cliff, 1000, JUL)).toBeGreaterThan(0);
+  });
+
+  it('has game birds', () => {
+    const w = new Wildlife(map, params);
+    for (const id of ['grouse', 'ptarmigan', 'duck', 'goose', 'eider', 'seabird'] as const) {
+      expect(w.total(id), id).toBeGreaterThan(1000);
+    }
   });
 });
