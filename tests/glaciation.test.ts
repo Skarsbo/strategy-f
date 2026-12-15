@@ -137,7 +137,7 @@ describe('ice age at coarse tiles', () => {
       let iced = 0;
       let carved = 0;
       let fertility = 0;
-      const soils = new Array<number>(9).fill(0);
+      const soils = new Array<number>(11).fill(0);
       for (let i = 0; i < map.count; i++) {
         if (map.waterBody[i] !== DRY) continue;
         land++;

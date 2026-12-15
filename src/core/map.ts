@@ -59,6 +59,10 @@ export class HexMap {
   readonly insolation: Float32Array;
   /** Precipitation left after evaporation and transpiration (mm/yr); feeds the rivers. */
   readonly runoff: Float32Array;
+  /** Today's altitude (m) of the highest shoreline after the ice age; ≤ 0 where the land was not pushed down. */
+  readonly marineLimit: Float32Array;
+  /** 1 where the sea flooded the land after the ice age (below the old shoreline). */
+  readonly postglacialSea: Uint8Array;
   /** Soil class (see soil.ts); 0 for water. */
   readonly soil: Uint8Array;
   /** Soil depth to bedrock (m). */
@@ -116,6 +120,8 @@ export class HexMap {
     this.precipitation = new Float32Array(this.count);
     this.insolation = new Float32Array(this.count).fill(1);
     this.runoff = new Float32Array(this.count);
+    this.marineLimit = new Float32Array(this.count);
+    this.postglacialSea = new Uint8Array(this.count);
     this.soil = new Uint8Array(this.count);
     this.soilDepth = new Float32Array(this.count);
     this.biome = new Uint8Array(this.count);

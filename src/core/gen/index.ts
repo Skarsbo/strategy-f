@@ -7,6 +7,7 @@ import { applyInsolation } from './insolation';
 import { applyClimate } from './climate';
 import { markWaterfalls } from './glaciation';
 import { generateIceAgeLandscape } from './iceAge';
+import { applyShorelines } from './shoreline';
 import { applySoil } from './soil';
 import { applyHydrology } from './hydrology';
 import { applyGeology } from './geology';
@@ -55,6 +56,7 @@ export function generateMap(params: MapParams): GeneratedMap {
   applyInsolation(map, params);
   const hydro = applyHydrology(map, params, { useMapRunoff: true });
   const waterfalls = markWaterfalls(map, params.riverMinFlow);
+  applyShorelines(map, params);
   applySoil(map, params, slope);
   applyGeology(map, params, rng.fork('geology'), fields, islands);
   applyBiomes(map);

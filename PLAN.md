@@ -68,6 +68,7 @@ Map help bottom right.
 | 4f | Climate presets, sea ice, streams, slope sunlight, wildlife habitat and populations | done (first pass) |
 | 4g | Wildlife: game birds, predators that follow prey one way, seasonal migration | done (first pass) |
 | 4h | Bedrock geology; till and river sediments made of the rock they came from; soil fertility | done (first pass) |
+| 4i | Old shorelines after the ice age: marine clay and old beaches (small on default worlds) | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -127,7 +128,7 @@ settles water into the carved landscape.
 ## Climate, soil and biomes (`climate.ts`, `soil.ts`, `biome.ts`)
 
 Pipeline: terrain → hydrology → glaciation → hydrology → climate → hydrology with the climate's runoff → waterfalls →
-soil → geology → biomes.
+old shorelines → soil → geology → biomes.
 
 - **Temperature:** mean = `seaLevelTempC` (8 °C) − 6.5 °C/km × altitude, 0.7 °C colder per 100 km north. Seasonal
   swing ±7 °C on the coast, up to ±12 °C far inland (continentality over 120 km). Warmest month = mean + swing.
@@ -142,13 +143,30 @@ soil → geology → biomes.
 - **Soil:** steep (> 0.35) → thin soil on rock; end moraine → gravel; flat, wet, cool, water table < 1.5 m → peat
   (also blanket bog on gentle slopes where runoff > 1500 mm and mean < 6 °C); sediment-filled basin → lake clay;
   river with gradient < 0.4% → alluvium; 30 km down rivers from ice fronts → outwash sand; under the old ice:
-  scoured rock > 25 km inside the margin where carved > 100 m, else till; never glaciated → weathered soil.
+  below the old shoreline (see below) → old beach sand where the sea was < 10 m deep, else marine clay unless
+  steeper than 0.08; scoured rock > 25 km inside the margin where carved > 100 m, else till; never glaciated →
+  weathered soil.
   `SOIL_INFO` has typical depth and a rough fertility for later gameplay.
 - **Biomes:** by warmest month: < 0 °C snow and ice (present-day glaciers), < 4 alpine rock, < 10 tundra (tree line);
   then peat → bog; moisture (precipitation / potential evaporation) < 0.5 steppe, < 0.8 grassland; cool coastal
   rock → heath; < 14 °C boreal; poor soils (rock, gravel, sand, or soilBase < 0.2) → pine; ≥ 17 °C deciduous; else mixed forest.
 - **Map modes** (M or the Map menu; `?mode=`): natural (biome colours with a quarter of the altitude tint),
   relief (altitude only), temperature, precipitation, soil, geology (bedrock), sunlight, wildlife.
+
+## Old shorelines (`src/core/gen/shoreline.ts`)
+
+Ice pushed the crust down; when it melted the sea flooded the land before it rose again.
+- Depression = 917/3300 × ice thickness at the maximum, smoothed over 35 km (Gaussian σ; the crust bends under
+  the load, `smoothWide` in `neighbourhood.ts` bins into cells for wide kernels).
+- Highest shoreline (`marineLimit`, today's altitude) = 0.6 × depression (the share left when the sea came in) − 20 m
+  (sea level then). Tuned so ~1 km of ice gives a 20–40 m shoreline, as in Scotland.
+- The sea reached (`postglacialSea`) everything below that line connected to today's sea (flood fill through the
+  visible surface, so lakes below it were arms of the sea).
+- **Small on default worlds:** a 550 km island grows ice caps up to ~1.5 km thick, mostly inland; at the coasts
+  the ice was thin, so the old shoreline is at most a few tens of metres and seldom above the coast. With a cold ice
+  age (cooling 14 °C) it rises to ~90 m and leaves beach rims along the coasts and some marine clay. Scandinavia's
+  200–300 m shorelines need a continental ice sheet 2–3 km thick, larger than the map.
+- Shown in the Terrain box (Ice age): "Old shoreline" and, for land the sea reached, how deep it was then.
 
 ## Geology (`src/core/gen/geology.ts`)
 

@@ -211,7 +211,7 @@ function assignParentMaterial(map: HexMap, tileSizeKm: number): void {
     if (map.waterBody[i] !== DRY || s === Soil.ROCK || s === Soil.RESIDUAL) {
       mix.fill(0);
       mix[map.bedrock[i]!] = 1;
-    } else if (s === Soil.OUTWASH || s === Soil.ALLUVIUM || s === Soil.LAKE_CLAY) {
+    } else if (s === Soil.OUTWASH || s === Soil.ALLUVIUM || s === Soil.LAKE_CLAY || s === Soil.MARINE_CLAY) {
       for (let k = 0; k < K; k++) mix[k] = area[i]! > 0 ? river[i * K + k]! / area[i]! : ground(i, k);
     } else {
       for (let k = 0; k < K; k++) mix[k] = ground(i, k);

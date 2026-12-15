@@ -93,9 +93,9 @@ function classify(map: HexMap, i: number): BiomeClass {
   if (moisture < GRASSLAND_MOISTURE) return Biome.GRASSLAND;
   if (soil === Soil.ROCK && summer < HEATH_MAX_SUMMER_C && map.seasonality[i]! < HEATH_MAX_SWING_C) return Biome.HEATH;
   if (summer < BOREAL_SUMMER_C) return Biome.BOREAL;
-  if (soil === Soil.ROCK || soil === Soil.OUTWASH || soil === Soil.MORAINE) return Biome.PINE;
+  if (soil === Soil.ROCK || soil === Soil.OUTWASH || soil === Soil.MORAINE || soil === Soil.BEACH) return Biome.PINE;
   // Pine also takes the sandy, acid soils of granite and sandstone.
-  if (map.soilBase[i]! < POOR_BASE && soil !== Soil.ALLUVIUM && soil !== Soil.LAKE_CLAY) return Biome.PINE;
+  if (map.soilBase[i]! < POOR_BASE && soil !== Soil.ALLUVIUM && soil !== Soil.LAKE_CLAY && soil !== Soil.MARINE_CLAY) return Biome.PINE;
   if (summer >= DECIDUOUS_SUMMER_C) return Biome.DECIDUOUS;
   return Biome.MIXED;
 }

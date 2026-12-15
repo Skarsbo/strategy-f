@@ -108,3 +108,85 @@ export function gradient(map: HexMap, i: number, tileSizeKm: number, height: (j:
   if (det <= 0) return { x: 0, y: 0 };
   return { x: (syy * sxh - sxy * syh) / det, y: (sxx * syh - sxy * sxh) / det };
 }
+
+/**
+ * Gaussian smoothing (standard deviation `sigmaKm`) for wide kernels, where
+ * blurField would be slow: the tiles are averaged into square cells about a
+ * third of sigma across, the cell grid is blurred along each axis, and each
+ * tile reads the result back by bilinear interpolation. Every tile counts.
+ */
+export function smoothWide(map: HexMap, values: ArrayLike<number>, sigmaKm: number, tileSizeKm: number): Float32Array {
+  const size = tileSizeKm / Math.sqrt(3);
+  const cellKm = Math.max(tileSizeKm, sigmaKm / 3);
+  const xs = new Float32Array(map.count);
+  const ys = new Float32Array(map.count);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < map.count; i++) {
+    const p = hexToPixel(map.q[i]!, map.r[i]!, size);
+    xs[i] = p.x;
+    ys[i] = p.y;
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  }
+  const cols = Math.ceil((maxX - minX) / cellKm) + 2;
+  const rows = Math.ceil((maxY - minY) / cellKm) + 2;
+  const sum = new Float64Array(cols * rows);
+  const n = new Float64Array(cols * rows);
+  const gx = (i: number) => (xs[i]! - minX) / cellKm + 0.5;
+  const gy = (i: number) => (ys[i]! - minY) / cellKm + 0.5;
+  for (let i = 0; i < map.count; i++) {
+    const c = Math.floor(gy(i)) * cols + Math.floor(gx(i));
+    sum[c] += values[i]!;
+    n[c] += 1;
+  }
+  // Blur sums and counts alike, so cells outside the map don't dilute the mean.
+  const s = sigmaKm / cellKm;
+  const reach = Math.ceil(3 * s);
+  const kernel: number[] = [];
+  for (let d = -reach; d <= reach; d++) kernel.push(Math.exp(-(d * d) / (2 * s * s)));
+  const blur = (a: Float64Array) => {
+    const tmp = new Float64Array(a.length);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let acc = 0;
+        for (let d = -reach; d <= reach; d++) {
+          const cc = c + d;
+          if (cc >= 0 && cc < cols) acc += kernel[d + reach]! * a[r * cols + cc]!;
+        }
+        tmp[r * cols + c] = acc;
+      }
+    }
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        let acc = 0;
+        for (let d = -reach; d <= reach; d++) {
+          const rr = r + d;
+          if (rr >= 0 && rr < rows) acc += kernel[d + reach]! * tmp[rr * cols + c]!;
+        }
+        a[r * cols + c] = acc;
+      }
+    }
+  };
+  blur(sum);
+  blur(n);
+  const mean = (c: number) => (n[c]! > 1e-9 ? sum[c]! / n[c]! : 0);
+  const out = new Float32Array(map.count);
+  for (let i = 0; i < map.count; i++) {
+    // Cell centres are at integer + 0.5.
+    const fx = gx(i) - 0.5;
+    const fy = gy(i) - 0.5;
+    const cx = Math.max(0, Math.min(cols - 2, Math.floor(fx)));
+    const cy = Math.max(0, Math.min(rows - 2, Math.floor(fy)));
+    const tx = Math.min(1, Math.max(0, fx - cx));
+    const ty = Math.min(1, Math.max(0, fy - cy));
+    const k = cy * cols + cx;
+    out[i] =
+      (1 - ty) * ((1 - tx) * mean(k) + tx * mean(k + 1)) + ty * ((1 - tx) * mean(k + cols) + tx * mean(k + cols + 1));
+  }
+  return out;
+}

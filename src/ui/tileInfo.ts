@@ -156,7 +156,7 @@ function terrainRows(map: HexMap, i: number): Row[] {
     const soil = map.soil[i]!;
     rows.push(['Soil', `${cap(SOIL_INFO[soil as 0].name)}, ${fmtDepth(map.soilDepth[i]!)}`]);
     if (map.parentRock[i] !== map.bedrock[i]) {
-      const washed = soil === Soil.ALLUVIUM || soil === Soil.OUTWASH || soil === Soil.LAKE_CLAY;
+      const washed = soil === Soil.ALLUVIUM || soil === Soil.OUTWASH || soil === Soil.LAKE_CLAY || soil === Soil.MARINE_CLAY;
       rows.push(['Soil from', `${cap(rockName(map.parentRock[i]!))}, ${washed ? 'washed down' : 'carried by ice'}`]);
     }
     if (soil !== Soil.PEAT) rows.push(['Fertility', fertilityLabel(soilFertility(map, i))]);
@@ -169,7 +169,8 @@ function terrainRows(map: HexMap, i: number): Row[] {
   if (wb === DRY) rows.push({ text: rock.note, muted: true });
   const ice = map.iceFlux[i]!;
   const carved = map.glacialErosion[i]!;
-  if (ice > 0 || Math.abs(carved) >= 1) {
+  const shore = map.marineLimit[i]!;
+  if (ice > 0 || Math.abs(carved) >= 1 || shore >= 1) {
     rows.push({ heading: 'Ice age' });
     if (ice > 0) {
       rows.push(['Glacier', `${fmtM(map.iceThickness[i]!)} thick`]);
@@ -178,6 +179,8 @@ function terrainRows(map: HexMap, i: number): Row[] {
     }
     if (carved >= 1) rows.push(['Carved', `${fmtM(carved)} deeper`]);
     else if (carved <= -1) rows.push(['End moraine', fmtM(-carved)]);
+    if (shore >= 1) rows.push(['Old shoreline', fmtM(shore)]);
+    if (wb === DRY && map.postglacialSea[i]) rows.push(['Then', `sea floor, ${fmtM(shore - map.ground[i]!)} deep`]);
   }
   return rows;
 }

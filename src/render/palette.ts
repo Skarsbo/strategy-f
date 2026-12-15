@@ -71,6 +71,8 @@ export const SOIL_COLORS: readonly number[] = [
   0x5f4a35, // alluvium
   0x3d3a2c, // peat
   0x9c7a55, // weathered soil
+  0x6f6a5a, // marine clay
+  0xe8dcae, // old beach sand
 ];
 
 /** Bedrock types, in the spirit of geological maps. Indexed by Rock. */

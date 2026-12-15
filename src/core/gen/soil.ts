@@ -20,6 +20,10 @@ export const Soil = {
   PEAT: 7,
   /** Soil weathered in place from the bedrock, where there was no ice. */
   RESIDUAL: 8,
+  /** Silt and clay laid down on the sea floor after the ice age, now raised above the sea. */
+  MARINE_CLAY: 9,
+  /** Sand and gravel of the old shores, washed by the waves as the land rose. */
+  BEACH: 10,
 } as const;
 export type SoilClass = (typeof Soil)[keyof typeof Soil];
 
@@ -41,6 +45,8 @@ export const SOIL_INFO: Record<SoilClass, SoilInfo> = {
   [Soil.ALLUVIUM]: { name: 'river alluvium', depthM: 10, fertility: 0.85 },
   [Soil.PEAT]: { name: 'peat', depthM: 3, fertility: 0.15 },
   [Soil.RESIDUAL]: { name: 'weathered soil', depthM: 2, fertility: 0.5 },
+  [Soil.MARINE_CLAY]: { name: 'marine clay', depthM: 20, fertility: 0.85 },
+  [Soil.BEACH]: { name: 'old beach sand', depthM: 4, fertility: 0.25 },
 };
 
 export interface SoilParams {
@@ -54,6 +60,10 @@ const STEEP = 0.35;
 const SCOUR_KM = 25;
 /** …if it also carved at least this deep (m). */
 const SCOUR_MIN_CARVE_M = 100;
+/** Below the old shoreline: ground that was under less than this much sea (m) is beach sand… */
+const BEACH_DEPTH_M = 10;
+/** …deeper ground marine clay, unless steeper than this (m/m): waves and slides kept slopes bare. */
+const MARINE_CLAY_MAX_SLOPE = 0.08;
 /** Meltwater laid outwash this far (km) down the rivers from the ice fronts. */
 const OUTWASH_KM = 30;
 /** Rivers flatter than this (m/m) build floodplains. */
@@ -72,7 +82,7 @@ const BLANKET_BOG_MAX_TEMP_C = 6;
 
 /**
  * Soil class and depth for each land tile, from the glacial history, the
- * drainage and the climate. Run after climate.
+ * drainage, the old shorelines and the climate. Run after climate and shorelines.
  */
 export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | null = null): void {
   const { count, soil, soilDepth } = map;
@@ -106,8 +116,10 @@ export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | 
     else if (slope < FLAT && waterTable < BOG_WATER_TABLE_M && !river && wet > BOG_MIN_RUNOFF_MM && t < BOG_MAX_TEMP_C)
       c = Soil.PEAT;
     else if (slope < BLANKET_BOG_SLOPE && wet > BLANKET_BOG_RUNOFF_MM && t < BLANKET_BOG_MAX_TEMP_C) c = Soil.PEAT;
-    else if (map.sediment[i]! > 0) c = Soil.LAKE_CLAY;
     else if (river && riverSlope < FLOODPLAIN_GRADIENT) c = Soil.ALLUVIUM;
+    else if (map.postglacialSea[i] && map.marineLimit[i]! - map.ground[i]! < BEACH_DEPTH_M) c = Soil.BEACH;
+    else if (map.postglacialSea[i] && slope < MARINE_CLAY_MAX_SLOPE) c = Soil.MARINE_CLAY;
+    else if (map.sediment[i]! > 0) c = Soil.LAKE_CLAY;
     else if (outwash[i]) c = Soil.OUTWASH;
     else if (iced(i)) c = marginKm[i]! > SCOUR_KM && map.glacialErosion[i]! > SCOUR_MIN_CARVE_M ? Soil.ROCK : Soil.TILL;
     else c = Soil.RESIDUAL;
