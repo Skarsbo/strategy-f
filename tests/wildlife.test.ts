@@ -54,7 +54,8 @@ describe('wildlife', () => {
 
     const deer = best(w, 'deer');
     const full = w.density.deer[deer]!;
-    w.harvest('deer', deer, 1e9);
+    // Hunted out three years running (one hunt only reaches the tile's share of the herds around it).
+    for (let k = 0; k < 3; k++) w.harvest('deer', deer, 1e9);
     expect(w.density.deer[deer]!).toBeLessThan(0.5 * full);
     for (let y = 0; y < 15; y++) w.step();
     expect(w.density.deer[deer]!).toBeGreaterThan(0.8 * full);

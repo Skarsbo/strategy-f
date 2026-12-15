@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { generateMap } from '../src/core/gen';
 import { applyGlaciation } from '../src/core/gen/glaciation';
 import { applyHydrology } from '../src/core/gen/hydrology';
+import { iceAgeSubdivision } from '../src/core/gen/iceAge';
+import { Soil, soilFertility } from '../src/core/gen/soil';
 import { hexToPixel } from '../src/core/hex';
-import { HexMap, OCEAN } from '../src/core/map';
+import { DRY, HexMap, OCEAN } from '../src/core/map';
 import { DEFAULT_PARAMS } from '../src/core/params';
 
 /**
@@ -115,4 +118,56 @@ describe('glaciation', () => {
     const edge = cap.iceThickness[cap.indexOf(12, 0)]!;
     expect(edge).toBeLessThan(cap.iceThickness[centre]! / 3);
   });
+});
+
+describe('ice age at coarse tiles', () => {
+  it('is modelled on tiles of at most 2 km', () => {
+    expect(iceAgeSubdivision(137, 2)).toBe(1);
+    expect(iceAgeSubdivision(27, 10)).toBe(5);
+    expect(iceAgeSubdivision(55, 5)).toBe(3);
+    // Huge worlds are capped.
+    expect(iceAgeSubdivision(150, 20)).toBe(2);
+  });
+
+  it('carves, glaciates and makes soils alike at 10 km and 2 km', () => {
+    const summary = (tilesAcross: number, tileSizeKm: number) => {
+      const { map, stats } = generateMap({ ...DEFAULT_PARAMS, tilesAcross, tileSizeKm });
+      const area = (Math.sqrt(3) / 2) * tileSizeKm * tileSizeKm;
+      let land = 0;
+      let iced = 0;
+      let carved = 0;
+      let fertility = 0;
+      const soils = new Array<number>(9).fill(0);
+      for (let i = 0; i < map.count; i++) {
+        if (map.waterBody[i] !== DRY) continue;
+        land++;
+        soils[map.soil[i]!]++;
+        fertility += soilFertility(map, i);
+        if (map.iceFlux[i]! > 0) {
+          iced++;
+          carved += Math.max(0, map.glacialErosion[i]!);
+        }
+      }
+      return {
+        landKm2: land * area,
+        iced: iced / land,
+        carvedM: carved / iced,
+        fjordKm2: stats.fjordTiles * area,
+        fertility: fertility / land,
+        soils: soils.map((s) => s / land),
+      };
+    };
+    const coarse = summary(55, 10);
+    const fine = summary(275, 2);
+    expect(coarse.landKm2 / fine.landKm2).toBeCloseTo(1, 1);
+    expect(Math.abs(coarse.iced - fine.iced)).toBeLessThan(0.05);
+    expect(coarse.carvedM / fine.carvedM).toBeGreaterThan(0.8);
+    expect(coarse.carvedM / fine.carvedM).toBeLessThan(1.25);
+    expect(coarse.fjordKm2 / fine.fjordKm2).toBeGreaterThan(0.3);
+    expect(coarse.fjordKm2 / fine.fjordKm2).toBeLessThan(2);
+    expect(Math.abs(coarse.fertility - fine.fertility)).toBeLessThan(0.05);
+    for (const s of [Soil.ROCK, Soil.TILL, Soil.PEAT, Soil.LAKE_CLAY, Soil.RESIDUAL]) {
+      expect(Math.abs(coarse.soils[s]! - fine.soils[s]!)).toBeLessThan(0.08);
+    }
+  }, 30000);
 });

@@ -5,11 +5,11 @@ import { createRng } from '../rng';
 import { applyBiomes } from './biome';
 import { applyInsolation } from './insolation';
 import { applyClimate } from './climate';
-import { applyGlaciation, markWaterfalls } from './glaciation';
+import { markWaterfalls } from './glaciation';
+import { generateIceAgeLandscape } from './iceAge';
 import { applySoil } from './soil';
 import { applyHydrology } from './hydrology';
 import { applyGeology } from './geology';
-import { generateTerrain, type TerrainFields } from './terrain';
 
 export interface MapStats {
   tiles: number;
@@ -45,19 +45,17 @@ export function generateMap(params: MapParams): GeneratedMap {
   const map = new HexMap(radiusForTilesAcross(across));
   const rng = createRng(params.seed);
 
-  const fields: TerrainFields = { ridge: new Float32Array(map.count), landmass: new Int16Array(map.count) };
-  const islands = generateTerrain(map, params, rng.fork('terrain'), fields);
-  // The pre-glacial landscape's drainage guides the ice; afterwards the water
-  // settles into the carved landscape.
-  applyHydrology(map, params);
-  const ice = applyGlaciation(map, params);
+  // Terrain, then the ice age, guided by the pre-glacial landscape's drainage
+  // (on finer tiles if these are coarse); afterwards the water settles into the
+  // carved landscape.
+  const { fields, islands, ice, slope } = generateIceAgeLandscape(map, params, rng.fork('terrain'));
   applyHydrology(map, params);
   // Climate on the final landscape, then route its runoff.
   applyClimate(map, params);
   applyInsolation(map, params);
   const hydro = applyHydrology(map, params, { useMapRunoff: true });
   const waterfalls = markWaterfalls(map, params.riverMinFlow);
-  applySoil(map, params);
+  applySoil(map, params, slope);
   applyGeology(map, params, rng.fork('geology'), fields, islands);
   applyBiomes(map);
 

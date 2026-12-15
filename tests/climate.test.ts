@@ -4,6 +4,7 @@ import { Biome } from '../src/core/gen/biome';
 import { actualEvaporation, applyClimate, LAPSE_RATE_C_PER_M, presentSnowline } from '../src/core/gen/climate';
 import { applyHydrology } from '../src/core/gen/hydrology';
 import { Soil } from '../src/core/gen/soil';
+import { SUN_WARMING_C } from '../src/core/gen/insolation';
 import { hexToPixel } from '../src/core/hex';
 import { DRY, HexMap } from '../src/core/map';
 import { DEFAULT_PARAMS } from '../src/core/params';
@@ -90,7 +91,9 @@ describe('soil and biomes', () => {
   it('keeps forest below the tree line', () => {
     const forest: number[] = [Biome.BOREAL, Biome.PINE, Biome.MIXED, Biome.DECIDUOUS];
     for (let i = 0; i < map.count; i++) {
-      if (forest.includes(map.biome[i]!)) expect(map.temperature[i]! + map.seasonality[i]!).toBeGreaterThanOrEqual(10);
+      // Sunny slopes count as warmer, as in the biome classification.
+      const summer = map.temperature[i]! + map.seasonality[i]! + SUN_WARMING_C * (map.insolation[i]! - 1);
+      if (forest.includes(map.biome[i]!)) expect(summer).toBeGreaterThanOrEqual(10);
     }
   });
 

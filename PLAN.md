@@ -80,6 +80,19 @@ Map help bottom right.
 The pipeline is terrain → hydrology → glaciation → hydrology again. The first hydrology pass finds the ocean; the second
 settles water into the carved landscape.
 
+- **Always at ≤ 2 km (`iceAge.ts`):** glacial troughs are a few km wide, and a sheet's discharge through a tile grows
+  with the tile's width, so on 10 km tiles the model carved more than twice as deep (219 m vs 92 m mean) with six
+  times the fjords, and soils followed (31% bare rock vs 2%). So terrain, the first hydrology pass and the ice age
+  run on a finer grid of the same world (tile ÷ ⌈tile / 2 km⌉, at most 701 tiles across), and each map tile gets:
+  mean ground and carving; the sediment of a filled basin if at least half of it was one; end moraine if at least a
+  quarter of it was; ice if at least half of it was glaciated, with the mean ice surface of that part and the
+  discharge through it (Σ fine discharge × fine width / tile width); the mean ridge noise and the landmass at its
+  centre; and the mean land slope of its fine tiles, which soils use instead of the tile's own (smoothed) slope.
+  At 2 km nothing changes. A 10 km map now has the same land area, ice cover, carving depth and soil mix as the
+  2 km one within a few percent (tested); generation takes ~0.5 s instead of ~0.1 s, and peaks are area means
+  (highest ~2100 m instead of ~2900 m). Outwash and floodplains still cover more at 10 km: they follow the rivers,
+  and a river tile is the whole valley.
+
 - **Settings:** `iceAgeCoolingC` (default 8 °C) lowers the present-day snowline (`snowlineM`, 2300 m) by
   cooling / 6.5 °C per km, to ~1070 m; it sets how much land the ice covers. `iceAgeDurationKyr` (default 100,
   total time under ice over all cycles) scales erosion linearly; 0 gives a world without an ice-age history.

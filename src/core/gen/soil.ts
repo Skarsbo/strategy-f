@@ -74,7 +74,7 @@ const BLANKET_BOG_MAX_TEMP_C = 6;
  * Soil class and depth for each land tile, from the glacial history, the
  * drainage and the climate. Run after climate.
  */
-export function applySoil(map: HexMap, p: SoilParams): void {
+export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | null = null): void {
   const { count, soil, soilDepth } = map;
   const iced = (i: number) => map.iceFlux[i]! > 0;
   const marginKm = distanceInsideIce(map, p.tileSizeKm);
@@ -86,8 +86,12 @@ export function applySoil(map: HexMap, p: SoilParams): void {
       soilDepth[i] = 0;
       continue;
     }
-    const g = gradient(map, i, p.tileSizeKm, (j) => map.surface(j));
-    const slope = Math.hypot(g.x, g.y);
+    let slope: number;
+    if (fineSlope) slope = fineSlope[i]!;
+    else {
+      const g = gradient(map, i, p.tileSizeKm, (j) => map.surface(j));
+      slope = Math.hypot(g.x, g.y);
+    }
     const river = map.flow[i]! >= p.riverMinFlow;
     // Gradient along the river, for floodplains.
     const down = map.downstream[i]!;
