@@ -59,6 +59,7 @@ body {
 }
 
 #panel {
+  z-index: 2;
   top: var(--inset-top);
   left: var(--inset-left);
   width: 234px;
@@ -198,12 +199,109 @@ body {
   font-size: 12px;
 }
 
-#tile {
-  left: var(--inset-left);
-  bottom: var(--inset-bottom);
-  min-width: 190px;
+/* Tile information: toggle buttons and the boxes they open, below the time bar. */
+#info {
+  position: fixed;
+  top: calc(var(--inset-top) + 48px);
+  right: var(--inset-right);
+  max-height: calc(100% - var(--inset-top) - 48px - var(--inset-bottom) - 44px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+#info > * {
+  pointer-events: auto;
+}
+
+#info .hud {
+  position: static;
+}
+
+#info-toggles {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+}
+
+#info-toggles button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--hud-fg);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 5px;
+  padding: 3px 9px;
+  cursor: pointer;
+}
+
+#info-toggles button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+#info-boxes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  pointer-events: none;
+}
+
+.info-box {
+  width: 230px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
-  white-space: pre-line;
+  pointer-events: auto;
+}
+
+.info-box h2 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.info-box dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 10px;
+  margin: 0;
+}
+
+.info-box dt {
+  color: var(--muted);
+}
+
+.info-box dd {
+  margin: 0;
+  text-align: right;
+}
+
+.info-box .sub,
+.info-box .text {
+  grid-column: 1 / -1;
+}
+
+.info-box .sub {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 3px;
+}
+
+.info-box dl > .sub:first-child {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
 }
 
 #help {
@@ -246,7 +344,7 @@ body {
 
 /* Narrow screens: no room for a separate help box; the help goes in the panel. */
 @media (max-width: 700px) {
-  /* The time bar goes along the bottom, the tile readout above it. */
+  /* The time bar goes along the bottom. */
   #time {
     top: auto;
     bottom: var(--inset-bottom);
@@ -263,8 +361,20 @@ body {
     flex: none;
     width: 96px;
   }
-  #tile {
-    bottom: calc(var(--inset-bottom) + 52px);
+  /* The info toggles go top right in two rows; the boxes below them, clear of the time bar. */
+  #info {
+    top: var(--inset-top);
+    max-height: calc(100% - var(--inset-top) - var(--inset-bottom) - 56px);
+  }
+  #info-toggles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  #info-toggles button {
+    padding: 6px 10px;
+  }
+  .info-box {
+    width: min(250px, calc(100vw - var(--inset-left) - var(--inset-right)));
   }
   #help {
     display: none;

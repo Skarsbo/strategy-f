@@ -1,9 +1,6 @@
 import type { MapStats } from '../core/gen';
-import { BIOME_NAMES } from '../core/gen/biome';
-import { SOIL_INFO } from '../core/gen/soil';
-import { DRY, OCEAN, type HexMap } from '../core/map';
-import { snowDepthM, type SeasonSim } from '../core/season';
-import { abundanceLabel, SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId, type Wildlife } from '../core/wildlife';
+import { SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId } from '../core/wildlife';
+import { cap, fmtM, plural } from './format';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -42,7 +39,7 @@ export interface PanelCallbacks {
   onFit(): void;
 }
 
-/** The HTML overlay: generator controls, map statistics and the hovered-tile readout. */
+/** The settings panel: generator controls, map modes and map statistics. */
 export class Panel {
   private seed = $<HTMLInputElement>('seed');
   private size = $<HTMLInputElement>('size');
@@ -61,7 +58,6 @@ export class Panel {
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
   private stats = $<HTMLDivElement>('stats');
-  private tile = $<HTMLDivElement>('tile');
 
   constructor(cb: PanelCallbacks) {
     $<HTMLFormElement>('panel').addEventListener('submit', (e) => {
@@ -193,116 +189,17 @@ export class Panel {
       `Generated in ${s.generationMs.toFixed(0)} ms`,
     ].join('\n');
   }
-
-  showTile(
-    map: HexMap | null,
-    i: number,
-    riverMinFlow: number,
-    season: SeasonSim | null = null,
-    wildlife: Wildlife | null = null,
-  ): void {
-    if (!map || i < 0) {
-      this.tile.hidden = true;
-      return;
-    }
-    const wb = map.waterBody[i]!;
-    const kind = wb === DRY ? 'Land' : wb === OCEAN ? 'Ocean' : `Lake #${wb - 1}`;
-    const lines = [`${kind}  (q ${map.q[i]}, r ${map.r[i]})`];
-    if (wb === DRY) {
-      const g = map.ground[i]!;
-      lines.push(`Altitude ${fmtM(g)}`);
-      lines.push(`Water table ${fmtM(map.water[i]!)} (${fmtM(g - map.water[i]!)} down)`);
-    } else {
-      lines.push(`Water surface ${fmtM(map.water[i]!)}`);
-      lines.push(`${wb === OCEAN ? 'Seabed' : 'Lakebed'} ${fmtM(map.ground[i]!)}`);
-      lines.push(`Depth ${fmtM(map.depth(i))}`);
-    }
-    const t = map.temperature[i]!;
-    const swing = map.seasonality[i]!;
-    lines.push(`Climate ${fmtC(t)} mean (${fmtC(t - swing)} to ${fmtC(t + swing)}), ${fmtMm(map.precipitation[i]!)}`);
-    if (season) {
-      const parts = [fmtC(season.temperature[i]!)];
-      if (wb !== OCEAN) parts.push(`${Math.round(season.precipitation[i]!)} mm`);
-      const snow = season.snow[i]!;
-      if (snow >= 1) parts.push(`snow ${fmtSnow(snowDepthM(snow))}`);
-      if (wb !== DRY && wb !== OCEAN && season.lakeIce[i]! > 0.5) parts.push('ice');
-      if (wb === OCEAN && season.seaIce[i]! > 0.5) parts.push('sea ice');
-      if (wb !== OCEAN && season.flow[i]! >= riverMinFlow) parts.push(`river ${season.flow[i]!.toFixed(0)} m³/s`);
-      if (wb === DRY && Math.abs(season.sunlight[i]! - 1) >= 0.05) parts.push(`sun ${fmtPct(season.sunlight[i]!)}`);
-      lines.push(`This week: ${parts.join(', ')}`);
-    }
-    if (wb === DRY && Math.abs(map.insolation[i]! - 1) >= 0.01) {
-      lines.push(`Summer sunlight ${fmtPct(map.insolation[i]!)} of level ground`);
-    }
-    if (wb === DRY) {
-      lines.push(`${cap(BIOME_NAMES[map.biome[i] as 0])} · ${SOIL_INFO[map.soil[i] as 0].name}, ${fmtSoil(map.soilDepth[i]!)}`);
-    }
-    const ice = map.iceFlux[i]!;
-    const carved = map.glacialErosion[i]!;
-    if (ice > 0) {
-      const h = map.iceThickness[i]!;
-      lines.push(`Ice age: glacier ${fmtM(h)} thick, surface ${fmtM(map.iceSurface[i]!)}`);
-      lines.push(`Ice flow ${fmtIce(ice)}`);
-    }
-    if (map.waterfall[i]! > 0) lines.push(`Waterfall ${fmtM(map.waterfall[i]!)} (hanging valley)`);
-    if (carved >= 1) lines.push(`Carved ${fmtM(carved)} deeper by ice`);
-    else if (carved <= -1) lines.push(`End moraine ${fmtM(-carved)}`);
-    if (wb !== OCEAN) {
-      const f = map.flow[i]!;
-      const river = wb !== DRY ? '' : f >= riverMinFlow ? ' · river' : f >= 0.2 ? ' · stream' : '';
-      lines.push(`Outflow ${f.toFixed(f < 100 ? 1 : 0)} m³/s${river}`);
-    }
-    if (wildlife) {
-      const week = season?.shownWeek ?? -1;
-      const found = SPECIES.map((s) => ({ s, rel: wildlife.relative(s.id, i, week) }))
-        .filter((x) => x.rel >= 0.05)
-        .sort((a, b) => b.rel - a.rel)
-        .map((x) => `${x.s.name} ${abundanceLabel(x.rel)}${x.s.dangerous ? ' (!)' : ''}`);
-      if (found.length) lines.push(`Wildlife: ${found.join(', ')}`);
-    }
-    this.tile.textContent = lines.join('\n');
-    this.tile.hidden = false;
-  }
 }
 
-function plural(n: number, word: string): string {
-  return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
-}
 
-function fmtIce(m3PerYear: number): string {
-  const km3 = m3PerYear / 1e9;
-  return `${km3 >= 1 ? km3.toFixed(1) : km3.toFixed(2)} km³ ice/yr`;
-}
 
-function fmtPct(x: number): string {
-  return `${Math.round(x * 100)}%`;
-}
 
-function fmtM(m: number): string {
-  return `${Math.round(m).toLocaleString()} m`;
-}
 
-function fmtC(c: number): string {
-  return `${c < 0 ? '−' : ''}${Math.abs(c).toFixed(0)} °C`;
-}
 
-function fmtMm(mm: number): string {
-  return `${(Math.round(mm / 10) * 10).toLocaleString()} mm/yr`;
-}
 
-function fmtSnow(m: number): string {
-  return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(1)} m`;
-}
 
-function fmtSoil(m: number): string {
-  return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(0)} m`;
-}
 
-function cap(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}
 
-/** The number in an input, or `fallback` if it is empty or not a number (0 is kept). */
 /** The preset with exactly these values, or 'custom'. */
 function presetName(c: Climate): string {
   for (const [name, p] of Object.entries(CLIMATES)) {
@@ -313,6 +210,7 @@ function presetName(c: Climate): string {
   return 'custom';
 }
 
+/** The number in an input, or `fallback` if it is empty or not a number (0 is kept). */
 function numberOr(value: string, fallback: number): number {
   const n = value.trim() === '' ? NaN : Number(value);
   return Number.isFinite(n) ? n : fallback;

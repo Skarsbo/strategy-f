@@ -77,6 +77,8 @@ export interface Migration {
   autumn: [number, number];
   /** What they do, for the player. */
   note: string;
+  /** Where they are when not here, in a word or two. */
+  absent: string;
 }
 
 export interface SpeciesInfo {
@@ -101,45 +103,45 @@ export const SPECIES: readonly SpeciesInfo[] = [
   { id: 'hare', group: 'game', name: 'hares', use: 'small game, furs', maxDensity: 20, unit: 'animals', rangeKm: 1, growth: 0.9 },
   {
     id: 'deer', group: 'game', name: 'deer', use: 'game, hides, antler', maxDensity: 8, unit: 'animals', rangeKm: 4, growth: 0.35,
-    migration: { kind: 'shift', distanceKm: 20, spring: [16, 22], autumn: [44, 50], note: 'graze high ground in summer; down to the valleys when the snow comes' },
+    migration: { kind: 'shift', distanceKm: 20, spring: [16, 22], autumn: [44, 50], note: 'graze high ground in summer; down to the valleys when the snow comes', absent: 'elsewhere this season' },
   },
   {
     id: 'moose', group: 'game', name: 'moose', use: 'big game, hides', maxDensity: 1.2, unit: 'animals', rangeKm: 10, growth: 0.25,
-    migration: { kind: 'shift', distanceKm: 40, spring: [14, 20], autumn: [44, 50], note: 'winter in lower forest with less snow' },
+    migration: { kind: 'shift', distanceKm: 40, spring: [14, 20], autumn: [44, 50], note: 'winter in lower forest with less snow', absent: 'elsewhere this season' },
   },
   { id: 'boar', group: 'game', name: 'wild boar', use: 'game', maxDensity: 5, unit: 'animals', rangeKm: 5, growth: 0.8 },
   {
     id: 'reindeer', group: 'game', name: 'wild reindeer', use: 'big game, hides, antler', maxDensity: 3, unit: 'animals', rangeKm: 40, growth: 0.25,
-    migration: { kind: 'shift', distanceKm: 150, spring: [15, 21], autumn: [40, 46], note: 'calve and summer in the mountains; winter in the lichen forests' },
+    migration: { kind: 'shift', distanceKm: 150, spring: [15, 21], autumn: [40, 46], note: 'calve and summer in the mountains; winter in the lichen forests', absent: 'elsewhere this season' },
   },
   { id: 'beaver', group: 'game', name: 'beavers', use: 'furs, castoreum', maxDensity: 0.8, unit: 'animals', rangeKm: 5, growth: 0.3 },
   { id: 'wolf', group: 'predator', name: 'wolves', use: 'furs; take livestock', maxDensity: 0.03, unit: 'animals', rangeKm: 30, growth: 0.3, dangerous: true },
   {
     id: 'bear', group: 'predator', name: 'brown bears', use: 'furs, meat; dangerous', maxDensity: 0.03, unit: 'animals', rangeKm: 25, growth: 0.1, dangerous: true,
-    migration: { kind: 'away', spring: [14, 18], autumn: [44, 48], note: 'hibernate in dens from November to April' },
+    migration: { kind: 'away', spring: [14, 18], autumn: [44, 48], note: 'hibernate in dens from November to April', absent: 'hibernating' },
   },
   { id: 'grouse', group: 'bird', name: 'grouse', use: 'game birds (capercaillie, black grouse)', maxDensity: 8, unit: 'birds', rangeKm: 3, growth: 0.5 },
   { id: 'ptarmigan', group: 'bird', name: 'ptarmigan', use: 'game birds, winter food', maxDensity: 10, unit: 'birds', rangeKm: 2, growth: 0.7 },
   {
     id: 'duck', group: 'bird', name: 'ducks', use: 'game birds, eggs', maxDensity: 15, unit: 'birds', rangeKm: 5, growth: 0.6,
-    migration: { kind: 'away', spring: [11, 16], autumn: [41, 47], note: 'most leave when the water freezes' },
+    migration: { kind: 'away', spring: [11, 16], autumn: [41, 47], note: 'most leave when the water freezes', absent: 'gone south' },
   },
   {
     id: 'goose', group: 'bird', name: 'geese', use: 'game birds, feathers', maxDensity: 4, unit: 'birds', rangeKm: 10, growth: 0.35,
-    migration: { kind: 'away', spring: [13, 18], autumn: [37, 43], note: 'summer visitors; only mild coasts and meadows keep some in winter' },
+    migration: { kind: 'away', spring: [13, 18], autumn: [37, 43], note: 'summer visitors; only mild coasts and meadows keep some in winter', absent: 'gone south' },
   },
   {
     id: 'eider', group: 'bird', name: 'eider ducks', use: 'down, eggs', maxDensity: 15, unit: 'birds', rangeKm: 10, growth: 0.25,
-    migration: { kind: 'away', spring: [9, 13], autumn: [46, 51], note: 'leave coasts that freeze over' },
+    migration: { kind: 'away', spring: [9, 13], autumn: [46, 51], note: 'leave coasts that freeze over', absent: 'gone to open water' },
   },
   {
     id: 'seabird', group: 'bird', name: 'seabirds', use: 'eggs, birds, feathers (guillemots, puffins)', maxDensity: 60, unit: 'birds', rangeKm: 20, growth: 0.1,
-    migration: { kind: 'away', spring: [10, 15], autumn: [30, 35], note: 'at the bird cliffs from March to August; out at sea in winter' },
+    migration: { kind: 'away', spring: [10, 15], autumn: [30, 35], note: 'at the bird cliffs from March to August; out at sea in winter', absent: 'out at sea' },
   },
   { id: 'lakeFish', group: 'water', name: 'lake fish', use: 'food', maxDensity: 8, unit: 't', rangeKm: 8, growth: 0.5 },
   {
     id: 'salmon', group: 'water', name: 'salmon', use: 'food, trade', maxDensity: 3, unit: 't', rangeKm: 20, growth: 0.4,
-    migration: { kind: 'away', spring: [22, 30], autumn: [44, 50], note: 'run up the rivers from June; spawn and go in November' },
+    migration: { kind: 'away', spring: [22, 30], autumn: [44, 50], note: 'run up the rivers from June; spawn and go in November', absent: 'at sea' },
   },
   { id: 'seaFish', group: 'water', name: 'cod and herring', use: 'food, trade', maxDensity: 15, unit: 't', rangeKm: 40, growth: 0.5 },
   { id: 'shellfish', group: 'water', name: 'mussels, oysters and lobster', use: 'food', maxDensity: 10, unit: 't', rangeKm: 2, growth: 0.3 },

@@ -46,6 +46,11 @@ scripts/       tooling (headless screenshots)
 
 `core` must never import from `render` or `ui`.
 
+**HUD layout:** settings panel top left (collapsible); time bar top right (along the bottom on phones); below it
+(top right on phones) toggle buttons Terrain / Water / Climate / Wildlife, keys 1–4, each opening a small box about
+the hovered or tapped tile (`ui/tileInfo.ts`). Which boxes are open is kept in localStorage; Terrain by default.
+Map help bottom right.
+
 ## Phases
 
 | # | Phase | Status |
@@ -222,8 +227,8 @@ Latitude is a parameter (`latitudeDeg`, 60° N; no UI yet). Shadows from nearby 
   - Calendar-driven, not tied to the simulated weather.
 - **Display:** map mode *Wildlife* with a species menu (density relative to the best habitat, pale → dark red),
   a note under it on what the species is used for and where it goes in the year; with the seasons running the map
-  and the tile readout show the week's distribution. The readout lists the species present as scarce / common /
-  plentiful, (!) for dangerous ones.
+  and the Wildlife info box show the week's distribution. The box lists the species present by group as scarce /
+  common / plentiful, (!) for dangerous ones, and migrants that are normally there as away / hibernating / at sea.
 
 Later: fish spawning runs (cod and herring inshore in late winter), seals on the sea ice, migration timed by the
 weather, people hunting and fishing, livestock losses to wolves and bears.

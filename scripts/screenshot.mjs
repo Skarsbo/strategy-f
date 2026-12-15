@@ -72,7 +72,7 @@ try {
     const state = () => page.evaluate(() => ({
       scale: +window.strategy.camera.scale.toFixed(3),
       center: window.strategy.camera.screenToWorld(195, 422),
-      tile: document.getElementById('tile').hidden ? null : document.getElementById('tile').textContent,
+      tile: document.getElementById('info-boxes').innerText.replace(/\s*\n\s*/g, ' | ') || null,
     }));
     const log = async (label) => console.log(label.padEnd(12), JSON.stringify(await state()));
     await log('start');
@@ -116,6 +116,15 @@ try {
     await page.screenshot({ path: `${base}-gestures.png` });
     console.log(`saved ${base}-gestures.png`);
 
+    // Tap the info toggles: open wildlife and climate, close terrain.
+    const pressed = () => page.evaluate(() =>
+      [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', '));
+    for (const id of ['wildlife', 'climate', 'terrain']) await page.tap(`#info-${id}`);
+    await page.waitForTimeout(100);
+    console.log('info boxes  ', await pressed());
+    await page.screenshot({ path: `${base}-info.png` });
+    console.log(`saved ${base}-info.png`);
+
     await page.click('#panel-toggle');
     await page.waitForTimeout(100);
     await page.screenshot({ path: `${base}-panel.png` });
@@ -135,7 +144,7 @@ try {
     const info = await page.evaluate(() => ({
       scale: window.strategy.camera.scale,
       hovered: window.strategy.hovered,
-      tile: document.getElementById('tile').textContent,
+      tile: document.getElementById('info-boxes').innerText.replace(/\s*\n\s*/g, ' | '),
     }));
     console.log('after zoom/pan:', JSON.stringify(info));
     await page.screenshot({ path: `${base}-zoom.png` });

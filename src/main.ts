@@ -15,6 +15,7 @@ import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MAP_MODES, MapView, type MapMode } from './render/mapView';
 import { CLIMATES, Panel, type GeneratorSettings } from './ui/panel';
+import { INFO_BOXES, TileInfo } from './ui/tileInfo';
 import { TimeBar } from './ui/timeBar';
 
 async function main() {
@@ -50,12 +51,13 @@ async function main() {
     return current.map.indexOf(h.q, h.r);
   };
 
+  const info = new TileInfo();
   const updateHover = () => {
     const idx = hoverScreen ? tileAt(hoverScreen) : pinned;
     hovered = idx;
     view.setScale(camera.scale);
     view.setHighlight(idx, 1 / camera.scale);
-    panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity, season, wildlife);
+    info.show({ map: current?.map ?? null, tile: idx, riverMinFlow: current?.params.riverMinFlow ?? Infinity, season, wildlife });
   };
 
   let wildlife: Wildlife | null = null;
@@ -265,6 +267,12 @@ async function main() {
       case 'F':
         if (document.fullscreenElement) void document.exitFullscreen();
         else void document.documentElement.requestFullscreen();
+        break;
+      case '1':
+      case '2':
+      case '3':
+      case '4':
+        info.toggle(INFO_BOXES[Number(e.key) - 1]!.id);
         break;
       case 'Home':
         camera.fit();
