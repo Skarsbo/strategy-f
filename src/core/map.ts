@@ -65,6 +65,12 @@ export class HexMap {
   readonly soilDepth: Float32Array;
   /** Biome (see biome.ts); 0 for water. */
   readonly biome: Uint8Array;
+  /** Bedrock type (see geology.ts), under water too. */
+  readonly bedrock: Uint8Array;
+  /** The rock most of the soil was made from: the bedrock, or rock carried in by ice or rivers. */
+  readonly parentRock: Uint8Array;
+  /** Lime and plant nutrients in the soil's mineral material, 0–1 (from the rocks it came from). */
+  readonly soilBase: Float32Array;
 
   private readonly rowStart: Int32Array;
 
@@ -113,6 +119,9 @@ export class HexMap {
     this.soil = new Uint8Array(this.count);
     this.soilDepth = new Float32Array(this.count);
     this.biome = new Uint8Array(this.count);
+    this.bedrock = new Uint8Array(this.count);
+    this.parentRock = new Uint8Array(this.count);
+    this.soilBase = new Float32Array(this.count);
   }
 
   /** Area of one tile (m²). */

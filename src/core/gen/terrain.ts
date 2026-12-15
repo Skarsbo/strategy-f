@@ -17,14 +17,22 @@ export interface IslandSeed {
   angle: number;
 }
 
+/** Fields the terrain is built from that later stages (geology) reuse. */
+export interface TerrainFields {
+  /** Mountain-range noise (0–1) before it is faded in from the coast: high along the ranges' crests. */
+  ridge: Float32Array;
+  /** Which landmass shaped the tile: an index into the islands returned, or -1 for the main island. */
+  landmass: Int16Array;
+}
+
 /**
- * Fills `map.ground` with altitudes in metres.
+ * Fills `map.ground` with altitudes in metres, and `fields` if given.
  *
  * Works in two steps: first an abstract "shape" value per tile (> 0 land,
  * < 0 sea, ~1 at the main island's heart), then a mapping from shape to metres
  * that gives broad lowlands, a shallow continental shelf and a deep ocean floor.
  */
-export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed[] {
+export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: TerrainFields): IslandSeed[] {
   const R = map.radius;
   const size = sizeForWidth(p.tileSizeKm);
   const mapRadiusKm = R * p.tileSizeKm;
@@ -70,12 +78,14 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
     const wx = x + warpX(x * warpFreq, y * warpFreq) * warpAmp;
     const wy = y + warpY(x * warpFreq + 31.7, y * warpFreq - 12.3) * warpAmp;
     let s = 1 - Math.hypot(wx, wy) / mainRadiusKm;
+    let landmass = -1;
 
     // Outlying islands: smaller warped, elongated cones; the union of all landmasses.
     if (islands.length > 0) {
       const iwx = islandWarpX(x * islandWarpFreq, y * islandWarpFreq);
       const iwy = islandWarpY(x * islandWarpFreq + 5.3, y * islandWarpFreq - 8.9);
-      for (const isl of islands) {
+      for (let k = 0; k < islands.length; k++) {
+        const isl = islands[k]!;
         const ix = x + iwx * ISLAND_WARP * isl.radiusKm - isl.x;
         const iy = y + iwy * ISLAND_WARP * isl.radiusKm - isl.y;
         const c = Math.cos(isl.angle);
@@ -83,8 +93,17 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
         const along = (ix * c + iy * sn) / Math.sqrt(isl.aspect);
         const across = (-ix * sn + iy * c) * Math.sqrt(isl.aspect);
         const d = Math.hypot(along, across) / isl.radiusKm;
-        s = Math.max(s, (1 - d) * isl.strength);
+        const v = (1 - d) * isl.strength;
+        if (v > s) {
+          s = v;
+          landmass = k;
+        }
       }
+    }
+    const ridge = ridges(wx * ridgeFreq, wy * ridgeFreq);
+    if (fields) {
+      fields.ridge[i] = ridge;
+      fields.landmass[i] = landmass;
     }
 
     // Local relief, and finer detail that roughens coastlines at every scale.
@@ -104,7 +123,7 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng): IslandSeed
       // Plus a slight continuing rise so interior plains still drain towards the coast.
       s = LOWLAND * (1 - Math.exp(-s / 0.15)) + 0.15 * s;
       // Mountain ranges, fading in from the coast so they don't make sea cliffs everywhere.
-      s += Math.max(0, ridges(wx * ridgeFreq, wy * ridgeFreq) - 0.25) * inland * p.mountainStrength;
+      s += Math.max(0, ridge - 0.25) * inland * p.mountainStrength;
     }
 
     // Fade to open ocean towards the map edge. The fade follows a noisy circle

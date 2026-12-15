@@ -113,6 +113,14 @@ export function applySoil(map: HexMap, p: SoilParams): void {
   }
 }
 
+/**
+ * Agricultural fertility, 0–1: the soil class's, richer or poorer by the lime
+ * and nutrients of the rock it was made from. Run after geology.
+ */
+export function soilFertility(map: HexMap, i: number): number {
+  return Math.min(1, SOIL_INFO[map.soil[i] as SoilClass].fertility * (0.5 + map.soilBase[i]!));
+}
+
 /** For glaciated tiles: distance (km) in from the edge of the ice. 0 elsewhere. */
 function distanceInsideIce(map: HexMap, tileSizeKm: number): Float32Array {
   const dist = new Float32Array(map.count).fill(Infinity);

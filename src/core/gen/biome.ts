@@ -64,7 +64,10 @@ const GRASSLAND_MOISTURE = 0.8;
 const HEATH_MAX_SUMMER_C = 15;
 const HEATH_MAX_SWING_C = 8;
 
-/** Classifies each land tile into a biome from climate and soil. Run after soil. */
+/** Soils poorer than this in lime and nutrients (soilBase) carry pine forest. */
+const POOR_BASE = 0.2;
+
+/** Classifies each land tile into a biome from climate and soil. Run after soil and geology. */
 export function applyBiomes(map: HexMap): void {
   for (let i = 0; i < map.count; i++) {
     if (map.waterBody[i] !== DRY) {
@@ -91,6 +94,8 @@ function classify(map: HexMap, i: number): BiomeClass {
   if (soil === Soil.ROCK && summer < HEATH_MAX_SUMMER_C && map.seasonality[i]! < HEATH_MAX_SWING_C) return Biome.HEATH;
   if (summer < BOREAL_SUMMER_C) return Biome.BOREAL;
   if (soil === Soil.ROCK || soil === Soil.OUTWASH || soil === Soil.MORAINE) return Biome.PINE;
+  // Pine also takes the sandy, acid soils of granite and sandstone.
+  if (map.soilBase[i]! < POOR_BASE && soil !== Soil.ALLUVIUM && soil !== Soil.LAKE_CLAY) return Biome.PINE;
   if (summer >= DECIDUOUS_SUMMER_C) return Biome.DECIDUOUS;
   return Biome.MIXED;
 }

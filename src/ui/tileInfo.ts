@@ -1,5 +1,6 @@
 import { BIOME_NAMES } from '../core/gen/biome';
-import { SOIL_INFO } from '../core/gen/soil';
+import { ROCK_INFO, type RockType } from '../core/gen/geology';
+import { Soil, SOIL_INFO, soilFertility } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
 import { snowDepthM, weekLabel, type SeasonSim } from '../core/season';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
@@ -152,11 +153,20 @@ function terrainRows(map: HexMap, i: number): Row[] {
   if (wb === DRY) {
     rows.push(['Altitude', fmtM(map.ground[i]!)]);
     rows.push(['Cover', cap(BIOME_NAMES[map.biome[i] as 0])]);
-    rows.push(['Soil', `${cap(SOIL_INFO[map.soil[i] as 0].name)}, ${fmtDepth(map.soilDepth[i]!)}`]);
+    const soil = map.soil[i]!;
+    rows.push(['Soil', `${cap(SOIL_INFO[soil as 0].name)}, ${fmtDepth(map.soilDepth[i]!)}`]);
+    if (map.parentRock[i] !== map.bedrock[i]) {
+      const washed = soil === Soil.ALLUVIUM || soil === Soil.OUTWASH || soil === Soil.LAKE_CLAY;
+      rows.push(['Soil from', `${cap(rockName(map.parentRock[i]!))}, ${washed ? 'washed down' : 'carried by ice'}`]);
+    }
+    if (soil !== Soil.PEAT) rows.push(['Fertility', fertilityLabel(soilFertility(map, i))]);
   } else {
     rows.push([wb === OCEAN ? 'Seabed' : 'Lakebed', fmtM(map.ground[i]!)]);
     rows.push(['Depth', fmtM(map.depth(i))]);
   }
+  const rock = ROCK_INFO[map.bedrock[i] as RockType];
+  rows.push(['Bedrock', cap(rock.name)]);
+  if (wb === DRY) rows.push({ text: rock.note, muted: true });
   const ice = map.iceFlux[i]!;
   const carved = map.glacialErosion[i]!;
   if (ice > 0 || Math.abs(carved) >= 1) {
@@ -170,6 +180,14 @@ function terrainRows(map: HexMap, i: number): Row[] {
     else if (carved <= -1) rows.push(['End moraine', fmtM(-carved)]);
   }
   return rows;
+}
+
+function rockName(r: number): string {
+  return ROCK_INFO[r as RockType].name;
+}
+
+function fertilityLabel(f: number): string {
+  return f < 0.12 ? 'barren' : f < 0.3 ? 'poor' : f < 0.5 ? 'fair' : f < 0.7 ? 'good' : 'rich';
 }
 
 function waterRows(map: HexMap, i: number, riverMinFlow: number, season: SeasonSim | null): Row[] {

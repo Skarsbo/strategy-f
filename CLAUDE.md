@@ -11,7 +11,7 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm run build`: typecheck + production build
 - `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--mode M] [--week W] [--climate C] [--species S] [--ice] [--zoom] [--river|--fall] [--touch]`: headless screenshot(s)
   into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration;
-  `--mode` picks the map mode (natural, relief, temperature, rain, soil, sun, wildlife); `--week` shows that week (0–51) of year 1;
+  `--mode` picks the map mode (natural, relief, temperature, rain, soil, geology, sun, wildlife); `--week` shows that week (0–51) of year 1;
   `--climate` picks a preset (warm, maritime, cool, boreal, subarctic, arctic); `--species` the animal shown in
   the wildlife mode (hare, deer, moose, boar, reindeer, beaver, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal). `--river`/`--fall` add a close-up of the
   biggest confluence or the highest waterfall.

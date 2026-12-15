@@ -5,6 +5,7 @@ import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../core/wildlife';
 import {
   BIOME_COLORS,
+  ROCK_COLORS,
   SOIL_COLORS,
   iceColor,
   lakeColor,
@@ -23,8 +24,8 @@ import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil' | 'sun' | 'wildlife';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil', 'sun', 'wildlife'];
+export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife'];
 
 export interface Bounds {
   minX: number;
@@ -254,6 +255,8 @@ export class MapView {
         return rainColor(sim ? sim.precipitation[i]! * WEEKS_PER_YEAR : map.precipitation[i]!);
       case 'soil':
         return SOIL_COLORS[map.soil[i]!]!;
+      case 'geology':
+        return ROCK_COLORS[map.bedrock[i]!]!;
       case 'sun':
         return sunColor(sim ? sim.sunlight[i]! : map.insolation[i]!);
       case 'wildlife':

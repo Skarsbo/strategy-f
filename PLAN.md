@@ -67,6 +67,7 @@ Map help bottom right.
 | 4e | Seasons: weekly weather, snow, lake ice, river flow, vegetation; animated time bar | done (first pass) |
 | 4f | Climate presets, sea ice, streams, slope sunlight, wildlife habitat and populations | done (first pass) |
 | 4g | Wildlife: game birds, predators that follow prey one way, seasonal migration | done (first pass) |
+| 4h | Bedrock geology; till and river sediments made of the rock they came from; soil fertility | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -113,7 +114,7 @@ settles water into the carved landscape.
 ## Climate, soil and biomes (`climate.ts`, `soil.ts`, `biome.ts`)
 
 Pipeline: terrain → hydrology → glaciation → hydrology → climate → hydrology with the climate's runoff → waterfalls →
-soil → biomes.
+soil → geology → biomes.
 
 - **Temperature:** mean = `seaLevelTempC` (8 °C) − 6.5 °C/km × altitude, 0.7 °C colder per 100 km north. Seasonal
   swing ±7 °C on the coast, up to ±12 °C far inland (continentality over 120 km). Warmest month = mean + swing.
@@ -132,9 +133,40 @@ soil → biomes.
   `SOIL_INFO` has typical depth and a rough fertility for later gameplay.
 - **Biomes:** by warmest month: < 0 °C snow and ice (present-day glaciers), < 4 alpine rock, < 10 tundra (tree line);
   then peat → bog; moisture (precipitation / potential evaporation) < 0.5 steppe, < 0.8 grassland; cool coastal
-  rock → heath; < 14 °C boreal; poor soils → pine; ≥ 17 °C deciduous; else mixed forest.
+  rock → heath; < 14 °C boreal; poor soils (rock, gravel, sand, or soilBase < 0.2) → pine; ≥ 17 °C deciduous; else mixed forest.
 - **Map modes** (M or the Map menu; `?mode=`): natural (biome colours with a quarter of the altitude tint),
-  relief (altitude only), temperature, precipitation, soil.
+  relief (altitude only), temperature, precipitation, soil, geology (bedrock), sunlight, wildlife.
+
+## Geology (`src/core/gen/geology.ts`)
+
+Bedrock is the groundwork for later resources (stone, ores, flint) and makes soils richer or poorer.
+Ten rocks: gneiss, granite, mica schist, greenstone, soapstone, sandstone, shale, limestone, chalk, basalt.
+`ROCK_INFO` has each one's name, a 0–1 `base` (lime and nutrients) and a note on its uses.
+
+- **Mountain belts** follow the terrain's mountain-range noise (`TerrainFields.ridge`, blurred over 6 km):
+  mica schist, with gneiss along the very core.
+- **Sedimentary cover:** a thickness in metres from basin noise at 260 km, minus 1.5 m per m of pre-glacial altitude
+  above 150 m, minus 2500 m across a full mountain belt, minus the glacial carving. The rock at the surface is the
+  layer the cover's top is in: sandstone to 150 m, shale to 400, limestone to 1000, chalk above. That gives
+  concentric outcrop belts around the basins, with the youngest rock (chalk) in the low middle.
+- **Shield** (no cover, outside the belts): gneiss, with granite plutons (noise blobs at 45 km).
+- **Lenses:** greenstone along ridged-noise crests at 70 km (more of it in the belts); soapstone in thin slivers
+  (40 km) in the belts only.
+- **Basalt:** 40% of the outlying islands are volcanic (`TerrainFields.landmass` says which island shaped a tile),
+  and the ocean floor beyond the shelf.
+- **Parent material** (`parentRock`, the dominant rock, and `soilBase`, the mix's richness):
+  - till: the ice carries debris down its surface (steepest descent, from the top), each step taking up local
+    rock so that 1 − 1/e of it is local after 15 km; tiles beyond the ice front (end moraines) get pure
+    ice-carried debris;
+  - alluvium, outwash, lake clay: the mean ground material of the catchment;
+  - rock, weathered soil, water: the bedrock.
+- **Fertility** (`soilFertility`): the soil class's fertility × (0.5 + soilBase), at most 1. Shown in the Terrain
+  box as barren / poor / fair / good / rich, with the bedrock and its note, and "Soil from" when the soil's rock
+  differs from the bedrock.
+- Shares on land, default map: ~25% gneiss, 7% granite, 25–28% schist, 2–3% greenstone, < 1% soapstone, 30% cover,
+  4–8% basalt; the same within a few points at 2 km.
+- **Not yet:** ore bodies and flint as resources; karst (limestone swallowing streams); the old shorelines and
+  marine clay of the land rising after the ice.
 
 ## Seasons and weather (`src/core/season.ts`, `render/seasonColors.ts`)
 

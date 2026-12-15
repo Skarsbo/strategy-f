@@ -8,7 +8,8 @@ import { applyClimate } from './climate';
 import { applyGlaciation, markWaterfalls } from './glaciation';
 import { applySoil } from './soil';
 import { applyHydrology } from './hydrology';
-import { generateTerrain } from './terrain';
+import { applyGeology } from './geology';
+import { generateTerrain, type TerrainFields } from './terrain';
 
 export interface MapStats {
   tiles: number;
@@ -44,7 +45,8 @@ export function generateMap(params: MapParams): GeneratedMap {
   const map = new HexMap(radiusForTilesAcross(across));
   const rng = createRng(params.seed);
 
-  generateTerrain(map, params, rng.fork('terrain'));
+  const fields: TerrainFields = { ridge: new Float32Array(map.count), landmass: new Int16Array(map.count) };
+  const islands = generateTerrain(map, params, rng.fork('terrain'), fields);
   // The pre-glacial landscape's drainage guides the ice; afterwards the water
   // settles into the carved landscape.
   applyHydrology(map, params);
@@ -56,6 +58,7 @@ export function generateMap(params: MapParams): GeneratedMap {
   const hydro = applyHydrology(map, params, { useMapRunoff: true });
   const waterfalls = markWaterfalls(map, params.riverMinFlow);
   applySoil(map, params);
+  applyGeology(map, params, rng.fork('geology'), fields, islands);
   applyBiomes(map);
 
   const stats = computeStats(map, hydro.lakeCount, hydro.riverTiles);

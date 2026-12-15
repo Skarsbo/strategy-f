@@ -73,6 +73,20 @@ export const SOIL_COLORS: readonly number[] = [
   0x9c7a55, // weathered soil
 ];
 
+/** Bedrock types, in the spirit of geological maps. Indexed by Rock. */
+export const ROCK_COLORS: readonly number[] = [
+  0xd6a49a, // gneiss
+  0xd8607a, // granite
+  0xa68fc8, // mica schist
+  0x5f9e6e, // greenstone
+  0x2f6b6e, // soapstone
+  0xe2c47c, // sandstone
+  0x8f949c, // shale
+  0x8fc0dc, // limestone
+  0xeeeedd, // chalk
+  0x55505e, // basalt
+];
+
 const TEMPERATURE: readonly Stop[] = [
   [-10, 0x4b4fa8],
   [-4, 0x7c9bd6],
