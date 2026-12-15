@@ -276,12 +276,17 @@ Latitude is a parameter (`latitudeDeg`, 60° N; no UI yet). Shadows from nearby 
 - **Birds:** grouse (capercaillie, black grouse), ptarmigan, ducks, geese, eider ducks, seabirds (guillemots, puffins).
 - **Fish and sea:** lake fish, salmon, cod and herring, shellfish, seals.
 
-- **Habitat** per tile = carrying capacity per km²: best-habitat density × suitability from biome, summer warmth
-  (productivity), a deep-snow index from cold winters and precipitation, water (beavers on forest streams and
-  lake shores, ducks on shallow lakes, bogs and river banks, geese on bogs and tundra by water), depth (sea fish on
+- **Habitat** per tile = carrying capacity per km²: best-habitat density × suitability from ground cover, summer
+  warmth (productivity), a deep-snow index from cold winters and precipitation, water (beavers on streams and
+  lake shores with trees, birch and broadleaf best, ducks on shallow lakes, bogs and river banks, geese on bogs and tundra by water), depth (sea fish on
   the shelf, shellfish and eiders in shallow coastal water), coast (seals; seabirds most next to land ≥ 80 m high,
   i.e. bird cliffs). Salmon need rivers of ≥ 2 m³/s connected to the sea without waterfalls or cascades steeper
   than 3 %.
+- **Ground cover suitability** (`COVER`) is continuous, like the vegetation: each species rates open ground (barren,
+  tundra, steppe, grassland, heath, bog) and the three tree groups; a tile's value = (1 − tree cover) × its open
+  ground + tree cover × its tree mix (+ an edge bonus 4c(1 − c) for hares, deer, moose and boar, which like woods
+  with clearings). The open ground blends barren → tundra (summer 3–5 °C) → grass (9.5–12.5 °C) and steppe → grass
+  (moisture 0.4–0.6); only bogs, heath and permanent snow are fixed, so ranges end sharply only where the ground does.
 - **Populations** live on a square grid of cells about one home range across (1 km for hares to 40 km for reindeer,
   sea fish and seals; never smaller than a tile). A tile's density = its habitat × the interpolated fill
   (animals / capacity) of the cells around it, so good ground within a cell still holds more.

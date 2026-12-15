@@ -1,4 +1,6 @@
 import { Biome } from './gen/biome';
+import { potentialEvaporation } from './gen/climate';
+import { SUN_WARMING_C } from './gen/insolation';
 import { hexToPixel, sizeForWidth } from './hex';
 import { DRY, HexMap, OCEAN } from './map';
 
@@ -6,7 +8,7 @@ import { DRY, HexMap, OCEAN } from './map';
  * Wildlife: where animals can live (habitat) and how many there are (population).
  *
  * Habitat is a carrying capacity per tile (animals per km² the land can feed),
- * from biome, climate, snow and water. Populations live on a square grid whose
+ * from ground cover, climate, snow and water. Populations live on a square grid whose
  * cells are about one home range across — a few km for hares and deer, tens of
  * km for wolves, bears and reindeer — because an animal belongs to an area, not
  * to a tile. Each cell holds a number of animals; a tile's density is its
@@ -665,51 +667,111 @@ class PopulationGrid {
 
 type Suitability = Partial<Record<number, number>>;
 
-/** Suitability of each biome (0–1) for the land species (the summer range for migrants). */
-const BIOME_SUIT: Partial<Record<SpeciesId, Suitability>> = {
+/**
+ * How well a species does on each kind of ground cover (0–1): open ground by
+ * type, and the three tree groups. A tile's suitability is the mix of its open
+ * ground and its trees by tree cover, plus `edge` × 4c(1 − c) for species that
+ * like woods broken by clearings.
+ */
+interface Cover {
+  open: Suitability;
+  broadleaf?: number;
+  conifer?: number;
+  birch?: number;
+  edge?: number;
+}
+
+/** Habitat by ground cover for the land species (the summer range for migrants). */
+const COVER: Partial<Record<SpeciesId, Cover>> = {
   hare: {
-    [Biome.GRASSLAND]: 1, [Biome.HEATH]: 0.8, [Biome.STEPPE]: 0.7, [Biome.MIXED]: 0.7, [Biome.DECIDUOUS]: 0.6,
-    [Biome.BOREAL]: 0.4, [Biome.PINE]: 0.4, [Biome.BIRCH]: 0.6, [Biome.TUNDRA]: 0.35, [Biome.BOG]: 0.3, [Biome.BARREN]: 0.05,
+    open: { [Biome.GRASSLAND]: 1, [Biome.HEATH]: 0.8, [Biome.STEPPE]: 0.7, [Biome.TUNDRA]: 0.35, [Biome.BOG]: 0.3, [Biome.BARREN]: 0.05 },
+    broadleaf: 0.6, conifer: 0.4, birch: 0.6, edge: 0.3,
   },
   deer: {
-    [Biome.DECIDUOUS]: 1, [Biome.MIXED]: 1, [Biome.GRASSLAND]: 0.6, [Biome.PINE]: 0.5, [Biome.BIRCH]: 0.45, [Biome.BOREAL]: 0.35,
-    [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2, [Biome.BOG]: 0.15, [Biome.TUNDRA]: 0.1,
+    open: { [Biome.GRASSLAND]: 0.6, [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2, [Biome.BOG]: 0.15, [Biome.TUNDRA]: 0.1 },
+    broadleaf: 1, conifer: 0.4, birch: 0.45, edge: 0.3,
   },
   moose: {
-    [Biome.BOREAL]: 1, [Biome.BIRCH]: 1, [Biome.BOG]: 0.8, [Biome.PINE]: 0.8, [Biome.MIXED]: 0.6, [Biome.DECIDUOUS]: 0.3,
-    [Biome.TUNDRA]: 0.25, [Biome.HEATH]: 0.15,
+    open: { [Biome.BOG]: 0.8, [Biome.TUNDRA]: 0.25, [Biome.HEATH]: 0.15, [Biome.GRASSLAND]: 0.1 },
+    broadleaf: 0.4, conifer: 0.9, birch: 1, edge: 0.2,
   },
-  boar: {
-    [Biome.DECIDUOUS]: 1, [Biome.MIXED]: 0.8, [Biome.GRASSLAND]: 0.3, [Biome.PINE]: 0.3, [Biome.BIRCH]: 0.2, [Biome.BOREAL]: 0.15,
-    [Biome.BOG]: 0.2,
-  },
+  boar: { open: { [Biome.GRASSLAND]: 0.3, [Biome.BOG]: 0.2 }, broadleaf: 1, conifer: 0.2, birch: 0.2, edge: 0.2 },
   reindeer: {
-    [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.7, [Biome.BARREN]: 0.6, [Biome.BIRCH]: 0.4, [Biome.BOG]: 0.3, [Biome.BOREAL]: 0.15,
-    [Biome.PINE]: 0.1,
+    open: { [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.7, [Biome.BARREN]: 0.6, [Biome.BOG]: 0.3 },
+    conifer: 0.1, birch: 0.4,
   },
   bear: {
-    [Biome.BOREAL]: 1, [Biome.MIXED]: 0.9, [Biome.PINE]: 0.8, [Biome.BIRCH]: 0.8, [Biome.DECIDUOUS]: 0.7, [Biome.BOG]: 0.5,
-    [Biome.TUNDRA]: 0.35, [Biome.HEATH]: 0.2,
+    open: { [Biome.BOG]: 0.5, [Biome.TUNDRA]: 0.35, [Biome.HEATH]: 0.2, [Biome.GRASSLAND]: 0.2 },
+    broadleaf: 0.7, conifer: 1, birch: 0.8,
   },
-  grouse: {
-    [Biome.PINE]: 1, [Biome.BOREAL]: 0.9, [Biome.BIRCH]: 0.7, [Biome.BOG]: 0.6, [Biome.MIXED]: 0.6, [Biome.HEATH]: 0.4,
-    [Biome.DECIDUOUS]: 0.3, [Biome.TUNDRA]: 0.15,
-  },
-  ptarmigan: {
-    [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.8, [Biome.BIRCH]: 0.5, [Biome.BARREN]: 0.4, [Biome.BOG]: 0.4, [Biome.BOREAL]: 0.2,
-  },
-  goose: { [Biome.BOG]: 1, [Biome.TUNDRA]: 0.7, [Biome.GRASSLAND]: 0.5, [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2 },
+  grouse: { open: { [Biome.BOG]: 0.6, [Biome.HEATH]: 0.4, [Biome.TUNDRA]: 0.15 }, broadleaf: 0.3, conifer: 1, birch: 0.7 },
+  ptarmigan: { open: { [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.8, [Biome.BARREN]: 0.4, [Biome.BOG]: 0.4 }, conifer: 0.1, birch: 0.5 },
+  goose: { open: { [Biome.BOG]: 1, [Biome.TUNDRA]: 0.7, [Biome.GRASSLAND]: 0.5, [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2 } },
 };
 
 /** Open summer pasture deer climb to above the forest (where summers are cool). */
-const DEER_SUMMER_PASTURE: Suitability = { [Biome.HEATH]: 0.9, [Biome.TUNDRA]: 0.8, [Biome.BOG]: 0.4 };
+const DEER_SUMMER_PASTURE: Cover = { open: { [Biome.HEATH]: 0.9, [Biome.TUNDRA]: 0.8, [Biome.BOG]: 0.4 } };
 /** Reindeer winter range: lichen in open pine and spruce forest and on heath. */
-const REINDEER_WINTER: Suitability = {
-  [Biome.PINE]: 1, [Biome.BOREAL]: 0.9, [Biome.HEATH]: 0.6, [Biome.TUNDRA]: 0.5, [Biome.BIRCH]: 0.5, [Biome.BOG]: 0.4,
-  [Biome.MIXED]: 0.3,
+const REINDEER_WINTER: Cover = {
+  open: { [Biome.HEATH]: 0.6, [Biome.TUNDRA]: 0.5, [Biome.BOG]: 0.4 },
+  conifer: 1, birch: 0.5, broadleaf: 0.1,
 };
+/** Geese winter on open grass. */
+const GRAZING: Cover = { open: { [Biome.GRASSLAND]: 1, [Biome.STEPPE]: 0.6 } };
 
-const FOREST = new Set<number>([Biome.BOREAL, Biome.PINE, Biome.BIRCH, Biome.MIXED, Biome.DECIDUOUS, Biome.BOG]);
+/**
+ * The open ground of a tile as a blend of open types, so habitat changes
+ * smoothly with the climate: bare rock to tundra with summer warmth, tundra to
+ * grass below the tree line, steppe to grass with moisture. Bogs, heath and
+ * permanent snow are what they are.
+ */
+interface OpenGround {
+  /** Fixed open type, or -1 for the climate blend. */
+  fixed: number;
+  /** Weights of barren, tundra, steppe and grassland. */
+  barren: number;
+  tundra: number;
+  steppe: number;
+  grass: number;
+}
+
+function openGround(map: HexMap, i: number, out: OpenGround): OpenGround {
+  const b = map.biome[i]!;
+  if (b === Biome.ICE || b === Biome.BOG || b === Biome.HEATH) {
+    out.fixed = b;
+    return out;
+  }
+  out.fixed = -1;
+  const t = map.temperature[i]!;
+  const summer = t + map.seasonality[i]! + SUN_WARMING_C * (map.insolation[i]! - 1);
+  const moisture = map.precipitation[i]! / potentialEvaporation(t);
+  const alive = smoothstep(3, 5, summer);
+  const lowland = smoothstep(9.5, 12.5, summer);
+  const wet = smoothstep(0.4, 0.6, moisture);
+  out.barren = 1 - alive;
+  out.tundra = alive * (1 - lowland);
+  out.steppe = alive * lowland * (1 - wet);
+  out.grass = alive * lowland * wet;
+  return out;
+}
+
+const scratchOpen: OpenGround = { fixed: -1, barren: 0, tundra: 0, steppe: 0, grass: 0 };
+
+/** Suitability (0–1) of a land tile's cover for a species, from its open ground and its trees. */
+function coverSuit(map: HexMap, i: number, c: Cover | undefined, ground: OpenGround): number {
+  if (!c) return 0;
+  const o = c.open;
+  const open =
+    ground.fixed >= 0
+      ? (o[ground.fixed] ?? 0)
+      : ground.barren * (o[Biome.BARREN] ?? 0) +
+        ground.tundra * (o[Biome.TUNDRA] ?? 0) +
+        ground.steppe * (o[Biome.STEPPE] ?? 0) +
+        ground.grass * (o[Biome.GRASSLAND] ?? 0);
+  const cover = map.treeCover[i]!;
+  const trees = map.broadleaf[i]! * (c.broadleaf ?? 0) + map.conifer[i]! * (c.conifer ?? 0) + map.birch[i]! * (c.birch ?? 0);
+  return Math.min(1, (1 - cover) * open + cover * trees + (c.edge ?? 0) * 4 * cover * (1 - cover));
+}
 
 /** Rivers steeper than this (m/m) are cascades salmon cannot climb. */
 const SALMON_MAX_GRADIENT = 0.03;
@@ -770,13 +832,18 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
 
     if (wb === DRY) {
       const biome = map.biome[i]!;
-      const suit = (id: SpeciesId) => BIOME_SUIT[id]?.[biome] ?? 0;
+      const ground = openGround(map, i, scratchOpen);
+      const suit = (id: SpeciesId) => coverSuit(map, i, COVER[id], ground);
+      const trees = map.treeCover[i]!;
       const nearLake = hasNeighbour(map, i, (j) => map.waterBody[j]! > OCEAN);
       const nearSea = hasNeighbour(map, i, (j) => map.waterBody[j] === OCEAN);
 
       out.hare[i] = suit('hare') * (0.4 + 0.6 * productivity);
       // Deer: forest all year, open high pasture in summer; deep snow drives them down.
-      out.deer[i] = Math.max(suit('deer') * productivity, (DEER_SUMMER_PASTURE[biome] ?? 0) * smoothstep(4, 7, summer) * (1 - smoothstep(10, 13, summer)));
+      out.deer[i] = Math.max(
+        suit('deer') * productivity,
+        coverSuit(map, i, DEER_SUMMER_PASTURE, ground) * smoothstep(4, 7, summer) * (1 - smoothstep(10, 13, summer)),
+      );
       deerW[i] = suit('deer') * productivity * (1 - 0.9 * snow) * smoothstep(-14, -4, winter);
       // Moose like it cool: heat-stressed above ~17 °C summers; they wade deep snow, but not the deepest.
       const mooseClimate = smoothstep(5, 10, summer) * (1 - smoothstep(16, 20, summer));
@@ -786,20 +853,21 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
       out.boar[i] = suit('boar') * productivity * (1 - snow) * smoothstep(-10, -3, winter);
       // Reindeer: cool mountain summers away from heat and insects, lichen forests in winter.
       out.reindeer[i] = suit('reindeer') * (1 - smoothstep(12, 16, summer)) * smoothstep(1, 4, summer);
-      reindeerW[i] = (REINDEER_WINTER[biome] ?? 0) * (1 - 0.5 * snow) * (1 - smoothstep(15, 19, summer));
+      reindeerW[i] = coverSuit(map, i, REINDEER_WINTER, ground) * (1 - 0.5 * snow) * (1 - smoothstep(15, 19, summer));
       // Bears: the salmon share is added each year from the salmon there are.
       out.bear[i] = suit('bear');
 
-      // Beavers: forest streams and lake shores.
+      // Beavers: streams and lake shores with trees to fell, birch and broadleaf best.
       const f = map.flow[i]!;
       const stream = f >= BEAVER_FLOW[0] && f <= BEAVER_FLOW[1];
-      out.beaver[i] = FOREST.has(biome) && (stream || nearLake) ? (stream ? 1 : 0.6) * smoothstep(8, 12, summer) : 0;
+      const wood = smoothstep(0.05, 0.4, trees) * (0.6 + 0.4 * (map.birch[i]! + map.broadleaf[i]!));
+      out.beaver[i] = stream || nearLake ? (stream ? 1 : 0.6) * wood * smoothstep(8, 12, summer) : 0;
 
       // Birds: grouse in old forest, ptarmigan above it, geese and ducks by water.
       out.grouse[i] = suit('grouse') * smoothstep(7, 12, summer);
       out.ptarmigan[i] = suit('ptarmigan') * (1 - smoothstep(13, 17, summer));
       out.goose[i] = suit('goose') * (nearLake || nearSea || isRiver(i) ? 1 : 0.3) * smoothstep(3, 8, summer);
-      stayGoose[i] = smoothstep(-2, 4, winter) * (biome === Biome.GRASSLAND || nearSea ? 1 : 0.3);
+      stayGoose[i] = smoothstep(-2, 4, winter) * (nearSea ? 1 : 0.3 + 0.7 * coverSuit(map, i, GRAZING, ground));
       out.duck[i] = (biome === Biome.BOG ? 0.5 : nearLake || isRiver(i) ? 0.3 : 0) * smoothstep(5, 10, summer);
       // Ducks stay where lakes and rivers keep open water.
       stayDuck[i] = smoothstep(-6, 1, winter);
