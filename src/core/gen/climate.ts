@@ -22,6 +22,8 @@ export interface ClimateParams {
   windFromDeg: number;
   /** Precipitation on low ground facing the wind, near the coast (mm/yr). */
   precipitationMm: number;
+  /** Latitude of the map centre (°N), for the sun's height and day length. */
+  latitudeDeg: number;
 }
 
 /** Air temperature falls this much per metre of height (°C/m). */

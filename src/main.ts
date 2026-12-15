@@ -10,6 +10,7 @@ import {
 } from './core/params';
 import { randomSeed } from './core/rng';
 import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
+import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MAP_MODES, MapView, type MapMode } from './render/mapView';
@@ -54,8 +55,10 @@ async function main() {
     hovered = idx;
     view.setScale(camera.scale);
     view.setHighlight(idx, 1 / camera.scale);
-    panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity, season);
+    panel.showTile(current?.map ?? null, idx, current?.params.riverMinFlow ?? Infinity, season, wildlife);
   };
+
+  let wildlife: Wildlife | null = null;
 
   // Seasons: a weekly simulation, created when first needed.
   let season: SeasonSim | null = null;
@@ -139,11 +142,13 @@ async function main() {
     };
     const params = { ...DEFAULT_PARAMS, ...s };
     current = generateMap(params);
+    wildlife = new Wildlife(current.map, params);
     pinned = -1;
     play(false);
     season = null;
     timeBar.show(null, SUMMER_WEEK);
-    view.setMap(current.map, params.tileSizeKm, params.riverMinFlow);
+    view.setMap(current.map, params.tileSizeKm);
+    view.setWildlife(wildlife);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(s);
@@ -182,6 +187,10 @@ async function main() {
     onModeChange: (mode) => {
       view.setMode(mode as MapMode);
       setModeParam(mode);
+    },
+    onSpeciesChange: (id) => {
+      view.setSpecies(id as SpeciesId);
+      setParam('species', id);
     },
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
@@ -282,6 +291,11 @@ async function main() {
     startSeasons().goToWeek(Number(week));
     showSeason();
   }
+  const species = q.get('species');
+  if (species && species in SPECIES_BY_ID) {
+    view.setSpecies(species as SpeciesId);
+    panel.setSpecies(species);
+  }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {
     view.setMode(mode as MapMode);
@@ -302,6 +316,7 @@ async function main() {
       get hovered() {
         return hovered;
       },
+      view,
       /** Advance the seasons one week and redraw (for timing and tests). */
       seasonFrame() {
         startSeasons().step();
@@ -327,8 +342,12 @@ const SUMMER_WEEK = 28;
 
 /** Remember the map mode in the address. */
 function setModeParam(mode: string): void {
+  setParam('mode', mode);
+}
+
+function setParam(key: string, value: string): void {
   const url = new URL(location.href);
-  url.searchParams.set('mode', mode);
+  url.searchParams.set(key, value);
   history.replaceState(null, '', url);
 }
 

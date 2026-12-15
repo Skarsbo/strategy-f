@@ -55,6 +55,8 @@ export class HexMap {
   readonly seasonality: Float32Array;
   /** Precipitation (mm/yr). */
   readonly precipitation: Float32Array;
+  /** Growing-season sunlight relative to level ground (1 = level; south-facing slopes more). */
+  readonly insolation: Float32Array;
   /** Precipitation left after evaporation and transpiration (mm/yr); feeds the rivers. */
   readonly runoff: Float32Array;
   /** Soil class (see soil.ts); 0 for water. */
@@ -106,6 +108,7 @@ export class HexMap {
     this.temperature = new Float32Array(this.count);
     this.seasonality = new Float32Array(this.count);
     this.precipitation = new Float32Array(this.count);
+    this.insolation = new Float32Array(this.count).fill(1);
     this.runoff = new Float32Array(this.count);
     this.soil = new Uint8Array(this.count);
     this.soilDepth = new Float32Array(this.count);

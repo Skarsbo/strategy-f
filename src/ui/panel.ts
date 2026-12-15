@@ -3,6 +3,7 @@ import { BIOME_NAMES } from '../core/gen/biome';
 import { SOIL_INFO } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
 import { snowDepthM, type SeasonSim } from '../core/season';
+import { abundanceLabel, SPECIES, type Wildlife } from '../core/wildlife';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -34,6 +35,7 @@ export interface PanelCallbacks {
   onGenerate(settings: GeneratorSettings): void;
   onRandomSeed(): void;
   onModeChange(mode: string): void;
+  onSpeciesChange(id: string): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
@@ -52,6 +54,8 @@ export class Panel {
   private swing = $<HTMLInputElement>('swing');
   private rain = $<HTMLInputElement>('rain');
   private mode = $<HTMLSelectElement>('mode');
+  private species = $<HTMLSelectElement>('species');
+  private speciesLabel = $<HTMLLabelElement>('species-label');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -80,7 +84,13 @@ export class Panel {
       el.addEventListener('input', () => (this.climate.value = presetName(this.readClimate())));
     }
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
-    this.mode.addEventListener('change', () => cb.onModeChange(this.mode.value));
+    this.mode.addEventListener('change', () => {
+      this.speciesLabel.hidden = this.mode.value !== 'wildlife';
+      cb.onModeChange(this.mode.value);
+    });
+    for (const s of SPECIES) this.species.add(new Option(cap(s.name), s.id));
+    this.species.value = 'deer';
+    this.species.addEventListener('change', () => cb.onSpeciesChange(this.species.value));
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -139,6 +149,11 @@ export class Panel {
 
   setMode(mode: string): void {
     this.mode.value = mode;
+    this.speciesLabel.hidden = mode !== 'wildlife';
+  }
+
+  setSpecies(id: string): void {
+    this.species.value = id;
   }
 
   setGridChecked(on: boolean): void {
@@ -158,7 +173,13 @@ export class Panel {
     ].join('\n');
   }
 
-  showTile(map: HexMap | null, i: number, riverMinFlow: number, season: SeasonSim | null = null): void {
+  showTile(
+    map: HexMap | null,
+    i: number,
+    riverMinFlow: number,
+    season: SeasonSim | null = null,
+    wildlife: Wildlife | null = null,
+  ): void {
     if (!map || i < 0) {
       this.tile.hidden = true;
       return;
@@ -186,7 +207,11 @@ export class Panel {
       if (wb !== DRY && wb !== OCEAN && season.lakeIce[i]! > 0.5) parts.push('ice');
       if (wb === OCEAN && season.seaIce[i]! > 0.5) parts.push('sea ice');
       if (wb !== OCEAN && season.flow[i]! >= riverMinFlow) parts.push(`river ${season.flow[i]!.toFixed(0)} m³/s`);
+      if (wb === DRY && Math.abs(season.sunlight[i]! - 1) >= 0.05) parts.push(`sun ${fmtPct(season.sunlight[i]!)}`);
       lines.push(`This week: ${parts.join(', ')}`);
+    }
+    if (wb === DRY && Math.abs(map.insolation[i]! - 1) >= 0.01) {
+      lines.push(`Summer sunlight ${fmtPct(map.insolation[i]!)} of level ground`);
     }
     if (wb === DRY) {
       lines.push(`${cap(BIOME_NAMES[map.biome[i] as 0])} · ${SOIL_INFO[map.soil[i] as 0].name}, ${fmtSoil(map.soilDepth[i]!)}`);
@@ -203,8 +228,15 @@ export class Panel {
     else if (carved <= -1) lines.push(`End moraine ${fmtM(-carved)}`);
     if (wb !== OCEAN) {
       const f = map.flow[i]!;
-      const river = wb === DRY && f >= riverMinFlow ? ' · river' : '';
+      const river = wb !== DRY ? '' : f >= riverMinFlow ? ' · river' : f >= 0.2 ? ' · stream' : '';
       lines.push(`Outflow ${f.toFixed(f < 100 ? 1 : 0)} m³/s${river}`);
+    }
+    if (wildlife) {
+      const found = SPECIES.map((s) => ({ s, rel: wildlife.relative(s.id, i) }))
+        .filter((x) => x.rel >= 0.05)
+        .sort((a, b) => b.rel - a.rel)
+        .map((x) => `${x.s.name} ${abundanceLabel(x.rel)}${x.s.dangerous ? ' (!)' : ''}`);
+      if (found.length) lines.push(`Wildlife: ${found.join(', ')}`);
     }
     this.tile.textContent = lines.join('\n');
     this.tile.hidden = false;
@@ -218,6 +250,10 @@ function plural(n: number, word: string): string {
 function fmtIce(m3PerYear: number): string {
   const km3 = m3PerYear / 1e9;
   return `${km3 >= 1 ? km3.toFixed(1) : km3.toFixed(2)} km³ ice/yr`;
+}
+
+function fmtPct(x: number): string {
+  return `${Math.round(x * 100)}%`;
 }
 
 function fmtM(m: number): string {

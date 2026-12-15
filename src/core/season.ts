@@ -2,6 +2,7 @@ import { createNoise3D, type NoiseFunction3D } from 'simplex-noise';
 import { hexToPixel, sizeForWidth } from './hex';
 import { DRY, HexMap, OCEAN } from './map';
 import type { ClimateParams } from './gen/climate';
+import { SUN_WARMING_C, sunDay, SunlightTable, surfaceGradients } from './gen/insolation';
 import { createRng } from './rng';
 
 /**
@@ -26,6 +27,8 @@ export interface SeasonParams extends ClimateParams {
 export interface SeasonOptions {
   /** Weather anomalies on top of the seasonal cycle (default true). */
   weather?: boolean;
+  /** Sunny and shady slopes (default true). */
+  sun?: boolean;
 }
 
 /** Week (0-based) with the warmest mean temperature: late July. */
@@ -34,8 +37,10 @@ const WARMEST_WEEK = 29;
 const DAILY_SPREAD_C = 3.5;
 /** Precipitation falls as snow on days colder than this (°C). */
 const SNOW_BELOW_C = 1;
-/** Snowmelt per positive degree-day (mm of water). */
+/** Snowmelt per positive degree-day (mm of water) on level ground… */
 const MELT_MM_PER_DEGREE_DAY = 4;
+/** …of which this share is driven by sunshine and scales with the sunlight a slope gets. */
+const MELT_SUN_SHARE = 0.5;
 /** Snow this deep (mm of water) covers about two thirds of a tile. */
 const COVER_SCALE_MM = 25;
 /** Permanent snow stops piling up here (mm of water); deeper ice is a glacier. */
@@ -122,9 +127,15 @@ export class SeasonSim {
   readonly growth: Float32Array;
   /** Chilling degree-days since midsummer (°C·days below 10 °C). */
   readonly chill: Float32Array;
+  /** This week's sunlight relative to level ground (1 = level). */
+  readonly sunlight: Float32Array;
 
   private readonly map: HexMap;
   private readonly weather: boolean;
+  private readonly sun: boolean;
+  private readonly latitudeDeg: number;
+  /** Surface gradient (east, south) per tile, for sunlight. */
+  private readonly slopes: Float32Array;
   private readonly lakeDepthFactor: Float32Array;
   private readonly continental: Float32Array;
   private readonly order: Int32Array;
@@ -144,6 +155,10 @@ export class SeasonSim {
     const n = map.count;
     this.map = map;
     this.weather = options.weather ?? true;
+    this.sun = options.sun ?? true;
+    this.latitudeDeg = p.latitudeDeg;
+    this.slopes = surfaceGradients(map, p.tileSizeKm);
+    this.sunlight = new Float32Array(n).fill(1);
     this.temperature = new Float32Array(n);
     this.precipitation = new Float32Array(n);
     this.snow = new Float32Array(n);
@@ -235,6 +250,9 @@ export class SeasonSim {
     const anomalySize = TEMP_ANOMALY_C * (1 + WINTER_ANOMALY_EXTRA * winterness);
     const isFirstWeek = this.week === 0;
     const afterMidsummer = this.week >= MIDSUMMER_WEEK;
+    const day = this.sun ? sunDay(this.latitudeDeg, this.week + 0.5) : null;
+    const sunWarming = day ? SUN_WARMING_C * day.strength : 0;
+    const sunTable = day ? new SunlightTable(day) : null;
 
     for (let i = 0; i < n; i++) {
       let t = map.temperature[i]! + map.seasonality[i]! * seasonal;
@@ -251,6 +269,14 @@ export class SeasonSim {
         this.seaIce[i] = smoothstep(freeze * 0.7, freeze * 1.3, index);
         continue;
       }
+      // Sunny slopes warm up, shady ones stay cold, the more so the stronger the sun.
+      let sun = 1;
+      if (sunTable) {
+        sun = sunTable.at(this.slopes[2 * i]!, this.slopes[2 * i + 1]!);
+        t += sunWarming * (sun - 1);
+        this.temperature[i] = t;
+      }
+      this.sunlight[i] = sun;
       const rainFactor = this.weather ? Math.max(0.05, 1 + RAIN_VARIABILITY * this.grid.at(2, i)) : 1;
       const c = this.continental[i]!;
       const shape = 1 + RAIN_SEASONALITY * ((1 - c) * coastRain + c * inlandRain);
@@ -263,7 +289,8 @@ export class SeasonSim {
       const rain = precip - snowfall;
       const pdd = degreeDays(t);
       let snow = this.snow[i]! + snowfall;
-      const melt = Math.min(snow, MELT_MM_PER_DEGREE_DAY * pdd);
+      const meltRate = MELT_MM_PER_DEGREE_DAY * (1 - MELT_SUN_SHARE + MELT_SUN_SHARE * sun);
+      const melt = Math.min(snow, meltRate * pdd);
       snow = Math.min(MAX_SNOW_MM, snow - melt);
       this.snow[i] = snow;
       this.snowCover[i] = 1 - Math.exp(-snow / COVER_SCALE_MM);

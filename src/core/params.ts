@@ -49,7 +49,9 @@ export interface MapParams {
   windFromDeg: number;
   /** Precipitation on low ground facing the wind, near the coast (mm/yr). */
   precipitationMm: number;
-  /** Flow (m³/s) from which surface water counts as a river and is drawn. */
+  /** Latitude of the map centre (°N), for the sun's height and day length. */
+  latitudeDeg: number;
+  /** Flow (m³/s) from which surface water counts as a river (an obstacle; floodplains, waterfalls). Smaller streams are drawn too. */
   riverMinFlow: number;
   /**
    * How deep the water table lies: depth below ground = factor × (drop to the
@@ -109,7 +111,8 @@ export const DEFAULT_PARAMS: MapParams = {
   northCoolingPer100Km: 0.7,
   windFromDeg: 250,
   precipitationMm: 1000,
-  riverMinFlow: 15,
+  latitudeDeg: 60,
+  riverMinFlow: 5,
   waterTableDepthFactor: 0.25,
 
   iceAgeCoolingC: 8,

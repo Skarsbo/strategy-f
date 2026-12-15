@@ -96,6 +96,33 @@ export function temperatureColor(c: number): number {
   return sample(TEMPERATURE, c);
 }
 
+/** Sunlight relative to level ground: shady slopes blue, sunny ones orange. */
+const SUN: readonly Stop[] = [
+  [0.4, 0x2f4f8f],
+  [0.8, 0x7f9fcf],
+  [0.95, 0xcfd6dc],
+  [1, 0xe4e1d6],
+  [1.05, 0xead9a8],
+  [1.2, 0xe6a65a],
+  [1.6, 0xc8562c],
+];
+
+/** Wildlife density relative to the species' best habitat (0–1). */
+const ABUNDANCE: readonly Stop[] = [
+  [0, 0xf1e4a6],
+  [0.2, 0xeaaa45],
+  [0.5, 0xcf5a2a],
+  [1, 0x7d1c1c],
+];
+
+export function abundanceColor(relative: number): number {
+  return sample(ABUNDANCE, relative);
+}
+
+export function sunColor(relative: number): number {
+  return sample(SUN, relative);
+}
+
 /** Precipitation (mm/yr). */
 export function rainColor(mm: number): number {
   return sample(RAIN, mm);

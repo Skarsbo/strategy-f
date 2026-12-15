@@ -1,5 +1,6 @@
 import { DRY, type HexMap } from '../map';
 import { potentialEvaporation } from './climate';
+import { SUN_WARMING_C } from './insolation';
 import { Soil } from './soil';
 
 /** Biomes. 0 is reserved for water. */
@@ -76,7 +77,8 @@ export function applyBiomes(map: HexMap): void {
 
 function classify(map: HexMap, i: number): BiomeClass {
   const t = map.temperature[i]!;
-  const summer = t + map.seasonality[i]!;
+  // Sunny slopes are warmer for plants, shady ones cooler: the treeline climbs higher facing the sun.
+  const summer = t + map.seasonality[i]! + SUN_WARMING_C * (map.insolation[i]! - 1);
   const soil = map.soil[i]!;
   const moisture = map.precipitation[i]! / potentialEvaporation(t);
 

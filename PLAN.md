@@ -16,9 +16,14 @@
   For land it is the water table.
 - **Water:** each land tile drains to its lowest neighbour. On flats and in lakes, water follows the priority-flood path to the outlet.
   Runoff (precipitation minus evaporation, from the climate model) accumulates downstream.
-  Flow of at least 15 m³/s (about 7 tiles upstream) is drawn as a river.
-  Rivers are dark blue lines of fixed on-screen width (1.6–6 px, growing with √flow), widened only where the
-  physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the same line in bright blue-grey.
+  Flow of at least 5 m³/s counts as a river (`riverMinFlow`: an obstacle, floodplains, waterfalls, water table).
+  Smaller streams are drawn too, down to a catchment of 3 tiles, but only once the zoom makes them legible: the
+  smallest stream shown has a catchment about 18 screen pixels across (at 0.02 m³/s per km²), so the network keeps
+  a similar density on screen at every zoom. Lines are dark blue with a width set by flow alone (2 px at 15 m³/s,
+  ∝ flow^0.35, up to 6 px); lines under 1 px are drawn 1 px wide and fainter, and streams fade in near the zoom
+  threshold. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the
+  same line in bright blue-grey. ~10k stretches at 2 km cost ~20 ms per restroke; culling off-screen ones or a
+  mesh would help if it shows on phones.
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
 - **Land colours:** hypsometric tint by altitude (`palette.ts`), with Lambertian hill shading (`shading.ts`, toggle: H).
@@ -54,6 +59,7 @@ scripts/       tooling (headless screenshots)
 | 4c | Ice age: glaciers, U-shaped valleys, overdeepened lakes, fjords, end moraines, hanging-valley waterfalls | done (first pass) |
 | 4d | Climate (temperature, seasonal swing, rain shadow, evaporation), soil, biomes; map modes | done (first pass) |
 | 4e | Seasons: weekly weather, snow, lake ice, river flow, vegetation; animated time bar | done (first pass) |
+| 4f | Climate presets, sea ice, streams, slope sunlight, wildlife habitat and populations | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -159,6 +165,43 @@ bare ground, keeps the state at the start of the current year so the slider can 
 
 Later: snow depth and frozen lakes for movement; growing season for farming; a weather
 (cloud/rain) overlay; a chart of the hovered tile's year.
+
+## Sunlight on slopes (`src/core/gen/insolation.ts`)
+
+Clear-sky direct sunlight integrated over the day (24 sun positions, thinned by air mass with transmissivity 0.7)
+on each tile's slope, relative to level ground, plus 30 % diffuse skylight that reaches every slope alike.
+Latitude is a parameter (`latitudeDeg`, 60° N; no UI yet). Shadows from nearby mountains are ignored.
+
+- `map.insolation`: growing-season (April–September) sunlight relative to level ground; ±3 % at 10 km tiles,
+  ±8 % at 2 km (slopes average out over big tiles). Biomes use the summer temperature + 4 °C × (insolation − 1), so
+  the treeline climbs higher on sunny slopes.
+- Seasons: each week the slope sunlight (tabulated over gradients) warms sunny slopes and cools shady ones by
+  4 °C × (sunlight − 1) × the sun's strength (relative to midsummer), and half of snowmelt scales with sunlight. In
+  midwinter a steep north slope gets ~⅓ of level ground's light, so its snow lasts; south slopes clear first.
+- Map mode *Sunlight*: the summer figure, or the week's when the seasons run.
+
+## Wildlife (`src/core/wildlife.ts`)
+
+13 species: hares, red/roe deer, elk, wild boar, wild reindeer, beavers, wolves, brown bears, lake fish, salmon,
+cod and herring, shellfish, seals.
+
+- **Habitat** per tile = carrying capacity per km²: best-habitat density × suitability from biome, summer warmth
+  (productivity), a deep-snow index from cold winters and precipitation, water (beavers on forest streams and
+  lake shores), depth (sea fish on the shelf, shellfish in shallow coastal water), coast (seals). Salmon need rivers
+  of ≥ 2 m³/s connected to the sea without waterfalls or cascades steeper than 3 %; bears do better near them.
+  Wolves' capacity follows the prey biomass (deer, elk, boar, reindeer; one wolf per 60 t).
+- **Populations** live on a square grid of cells about one home range across (1 km for hares to 40 km for reindeer,
+  sea fish and seals; never smaller than a tile). A tile's density = its habitat × the interpolated fill
+  (animals / capacity) of the cells around it, so good ground within a cell still holds more.
+- **Yearly step:** Ricker growth towards capacity, then dispersal from fuller to emptier neighbouring cells (by fill,
+  20 % of the difference a year). `harvest(species, tile, amount)` takes animals from the cells around the tile:
+  hunting one tile depletes a hare population only there, but wolves 15–25 km away too; neighbours refill it.
+  Not yet used: hunting arrives with settlements.
+- **Display:** map mode *Wildlife* with a species menu (density relative to the best habitat, pale → dark red);
+  the tile readout lists the species present as scarce / common / plentiful, (!) for dangerous ones.
+
+Later: seasonal movements (reindeer to the mountains in summer, salmon runs, seals on the sea ice), predation
+reducing prey, people hunting and fishing, livestock losses to wolves and bears.
 
 ## Ideas / open items
 

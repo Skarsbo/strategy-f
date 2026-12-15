@@ -13,7 +13,7 @@ const warmest = land.reduce((a, b) => (map.temperature[b]! > map.temperature[a]!
 
 describe('seasons', () => {
   it('averages to the yearly climate without weather', () => {
-    const sim = new SeasonSim(map, params, { weather: false });
+    const sim = new SeasonSim(map, params, { weather: false, sun: false });
     const sum = new Float64Array(map.count);
     for (let w = 0; w < WEEKS_PER_YEAR; w++) {
       sim.step();

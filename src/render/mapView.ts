@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
+import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../core/wildlife';
 import {
   BIOME_COLORS,
   SOIL_COLORS,
@@ -10,6 +11,8 @@ import {
   landColor,
   lerpColor,
   rainColor,
+  sunColor,
+  abundanceColor,
   shade,
   temperatureColor,
   waterColor,
@@ -20,8 +23,8 @@ import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil'];
+export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil' | 'sun' | 'wildlife';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil', 'sun', 'wildlife'];
 
 export interface Bounds {
   minX: number;
@@ -42,6 +45,8 @@ export class MapView {
   /** Hill-shading factor per tile, computed once per map. */
   private relief = new Float32Array(0);
   private season: SeasonSim | null = null;
+  private wildlife: Wildlife | null = null;
+  private species: SpeciesId = 'deer';
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
@@ -50,7 +55,6 @@ export class MapView {
   private map: HexMap | null = null;
   private size = 1;
   private tileKm = 1;
-  private riverMinFlow = Infinity;
   private riverPaths: Rivers | null = null;
   private scale = 1;
   private gridWanted = true;
@@ -68,11 +72,10 @@ export class MapView {
     return this.size;
   }
 
-  setMap(map: HexMap, tileSizeKm: number, riverMinFlow: number): void {
+  setMap(map: HexMap, tileSizeKm: number): void {
     this.map = map;
     this.size = sizeForWidth(tileSizeKm);
     this.tileKm = tileSizeKm;
-    this.riverMinFlow = riverMinFlow;
     this.redraw();
   }
 
@@ -132,6 +135,26 @@ export class MapView {
     if (!this.map) return;
     this.drawTerrain();
     this.riverPaths?.draw(this.rivers, this.scale, this.season?.flow ?? this.map.flow, true);
+  }
+
+  /** Number of laid-out river and stream stretches. */
+  get riverCount(): number {
+    return this.riverPaths?.count ?? 0;
+  }
+
+  /** Animals to show in the wildlife mode. */
+  setWildlife(wildlife: Wildlife | null): void {
+    this.wildlife = wildlife;
+    if (this.map && this.mode === 'wildlife') this.drawTerrain();
+  }
+
+  setSpecies(id: SpeciesId): void {
+    this.species = id;
+    if (this.map && this.mode === 'wildlife') this.drawTerrain();
+  }
+
+  get currentSpecies(): SpeciesId {
+    return this.species;
   }
 
   get currentMode(): MapMode {
@@ -195,6 +218,10 @@ export class MapView {
   private tileColor(i: number): number {
     const map = this.map!;
     const sim = this.season;
+    if (this.mode === 'wildlife' && this.wildlife) {
+      const c = this.wildlifeColor(i);
+      return this.shading && !map.isWater(i) ? shade(c, this.relief[i]!) : c;
+    }
     if (map.isWater(i)) {
       if (map.waterBody[i] === OCEAN) {
         const sea = waterColor(map.depth(i));
@@ -223,10 +250,24 @@ export class MapView {
         return rainColor(sim ? sim.precipitation[i]! * WEEKS_PER_YEAR : map.precipitation[i]!);
       case 'soil':
         return SOIL_COLORS[map.soil[i]!]!;
+      case 'sun':
+        return sunColor(sim ? sim.sunlight[i]! : map.insolation[i]!);
+      case 'wildlife':
       case 'natural':
         // Biome colour, with a little of the altitude tint so the land isn't flat patches.
         return lerpColor(BIOME_COLORS[map.biome[i]!]!, landColor(map.ground[i]!), 0.25);
     }
+  }
+
+  /** Wildlife mode: the species' density (relative to its best habitat) over a muted map. */
+  private wildlifeColor(i: number): number {
+    const map = this.map!;
+    const w = this.wildlife!;
+    const id = this.species;
+    const base = map.isWater(i) ? lerpColor(waterColor(map.depth(i)), 0x8a929a, 0.55) : lerpColor(landColor(map.ground[i]!), 0xa0a0a0, 0.6);
+    const rel = Math.min(1, w.density[id][i]! / SPECIES_BY_ID[id].maxDensity);
+    if (rel <= 0.005) return base;
+    return lerpColor(base, abundanceColor(rel), 0.5 + 0.5 * Math.min(1, rel / 0.2));
   }
 
   private redraw(): void {
@@ -266,7 +307,7 @@ export class MapView {
     }
     this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
 
-    this.riverPaths = new Rivers(map, s, this.riverMinFlow);
+    this.riverPaths = new Rivers(map, s, this.tileKm);
     this.riverPaths.draw(this.rivers, this.scale);
 
     this.drawIce();

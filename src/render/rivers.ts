@@ -1,16 +1,35 @@
 import type { Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel } from '../core/hex';
-import { DRY, type HexMap } from '../core/map';
+import { DRY, HexMap } from '../core/map';
 
 /** Placid rivers: dark, like water seen from the air. */
 const RIVER_COLOR = 0x1f3a5a;
 /** White water where a river drops out of a hanging valley. */
 const FALL_COLOR = 0xa9c4da;
 
-/** Symbolic line width on screen (px): thin for the smallest rivers, growing with √flow. */
-const MIN_PX = 1.6;
-const PX_PER_SQRT_FLOW = 0.5;
+/**
+ * Symbolic line width on screen (px), from flow alone so lines don't grow when zooming:
+ * REF_PX at REF_FLOW, growing as flow^WIDTH_EXPONENT up to MAX_PX. Lines thinner than
+ * one pixel are drawn one pixel wide and correspondingly faint.
+ */
+const REF_FLOW = 15;
+const REF_PX = 2;
+const WIDTH_EXPONENT = 0.35;
 const MAX_PX = 6;
+/** Faintest line worth drawing (opacity). */
+const MIN_ALPHA = 0.06;
+/**
+ * Streams are shown down to the size whose catchment is about this many screen
+ * pixels across, so the drainage network keeps a similar density on screen at any
+ * zoom: zoomed out only rivers, zoomed in brooks too.
+ */
+const STREAM_SPACING_PX = 18;
+/** Typical runoff per catchment area (m³/s per km², ≈ 630 mm/yr), to turn catchments into flow. */
+const RUNOFF_M3S_PER_KM2 = 0.02;
+/** Streams need a catchment of at least this many tiles; smaller ones are below the map's resolution. */
+const MIN_CATCHMENT_TILES = 3;
+/** And are never smaller than this (m³/s). */
+const MIN_STREAM_FLOW = 0.05;
 /** Physical channel width ≈ 4.5 m × √(flow in m³/s) (downstream hydraulic geometry). */
 const WIDTH_M_PER_SQRT_FLOW = 4.5;
 /** Share of each segment next to the fall's edge drawn as white water. */
@@ -37,7 +56,9 @@ interface Path {
  * changes enough: lines keep a symbolic width in screen pixels, unless the river's
  * physical width is wider on screen.
  *
- * Every dry tile whose outflow is at least `minFlow` (m³/s) carries a river.
+ * Every dry tile whose outflow is at least `minFlow` (m³/s) carries a river; smaller
+ * streams, down to a few tiles' catchment, are laid out too and fade in as the zoom
+ * makes them legible.
  * Within a tile a river runs from where it enters (a point on the shared edge)
  * to a junction near the tile centre, then out across the edge towards its
  * downstream tile. Junctions and edge crossings are nudged by a per-tile hash,
@@ -49,13 +70,17 @@ export class Rivers {
   private drawnScale = 0;
   private flowNow: ArrayLike<number>;
 
-  constructor(
-    map: HexMap,
-    size: number,
-    private readonly minFlow: number,
-  ) {
-    this.paths = layout(map, size, minFlow);
+  private readonly layoutMinFlow: number;
+
+  constructor(map: HexMap, size: number, tileSizeKm: number) {
+    this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
+    this.paths = layout(map, size, this.layoutMinFlow);
     this.flowNow = map.flow;
+  }
+
+  /** Number of laid-out stretches (rivers and streams). */
+  get count(): number {
+    return this.paths.length;
   }
 
   /**
@@ -68,15 +93,21 @@ export class Rivers {
     if (flow) this.flowNow = flow;
     const now = this.flowNow;
     g.clear();
-    const width = (flow: number) => {
-      const px = Math.min(MAX_PX, MIN_PX + PX_PER_SQRT_FLOW * Math.sqrt(flow / this.minFlow));
+    // Smallest stream shown at this zoom: catchment STREAM_SPACING_PX across on screen.
+    const spacingKm = STREAM_SPACING_PX / scale;
+    const visibleFlow = Math.max(this.layoutMinFlow, RUNOFF_M3S_PER_KM2 * spacingKm * spacingKm);
+    const look = (flow: number): { width: number; alpha: number } => {
+      const fade = smoothstep(visibleFlow * 0.5, visibleFlow * 1.5, flow);
+      const px = Math.min(MAX_PX, REF_PX * Math.pow(flow / REF_FLOW, WIDTH_EXPONENT));
       const physicalKm = (WIDTH_M_PER_SQRT_FLOW * Math.sqrt(flow)) / 1000;
-      return Math.max(px / scale, physicalKm);
+      return { width: Math.max(Math.max(1, px) / scale, physicalKm), alpha: fade * Math.min(1, px) };
     };
     // Paths are sorted small to large so larger rivers are drawn on top at confluences.
     for (const p of this.paths) {
+      const { width, alpha } = look(now[p.tile]!);
+      if (alpha < MIN_ALPHA) continue;
       polyline(g, p.pts, 0, p.pts.length / 2);
-      g.stroke({ width: width(now[p.tile]!), color: RIVER_COLOR, cap: 'round', join: 'round' });
+      g.stroke({ width, color: RIVER_COLOR, alpha, cap: 'round', join: 'round' });
     }
     // Waterfalls: the stretch either side of the drop, in white water.
     const n = CURVE_STEPS + 1;
@@ -85,9 +116,16 @@ export class Rivers {
       if (!p.fall) continue;
       if (p.fall === 'end') polyline(g, p.pts, n - 1 - k, n);
       else polyline(g, p.pts, 0, k + 1);
-      g.stroke({ width: width(now[p.tile]!), color: FALL_COLOR, cap: 'round', join: 'round' });
+      const { width, alpha } = look(now[p.tile]!);
+      if (alpha < MIN_ALPHA) continue;
+      g.stroke({ width, color: FALL_COLOR, alpha, cap: 'round', join: 'round' });
     }
   }
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 function polyline(g: Graphics, pts: number[], from: number, to: number): void {

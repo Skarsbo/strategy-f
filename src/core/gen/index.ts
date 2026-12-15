@@ -3,6 +3,7 @@ import { DRY, HexMap, OCEAN } from '../map';
 import { MAX_TILES_ACROSS, MIN_TILES_ACROSS, type MapParams } from '../params';
 import { createRng } from '../rng';
 import { applyBiomes } from './biome';
+import { applyInsolation } from './insolation';
 import { applyClimate } from './climate';
 import { applyGlaciation, markWaterfalls } from './glaciation';
 import { applySoil } from './soil';
@@ -51,6 +52,7 @@ export function generateMap(params: MapParams): GeneratedMap {
   applyHydrology(map, params);
   // Climate on the final landscape, then route its runoff.
   applyClimate(map, params);
+  applyInsolation(map, params);
   const hydro = applyHydrology(map, params, { useMapRunoff: true });
   const waterfalls = markWaterfalls(map, params.riverMinFlow);
   applySoil(map, params);

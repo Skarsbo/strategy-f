@@ -1,3 +1,7 @@
+[hidden] {
+  display: none !important;
+}
+
 :root {
   color-scheme: dark;
   --hud-bg: rgba(14, 18, 26, 0.82);
