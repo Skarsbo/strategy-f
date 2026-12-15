@@ -1,4 +1,5 @@
 import type { MapStats } from '../core/gen';
+import { RESOURCE_BY_ID, RESOURCE_GROUPS, RESOURCES, type ResourceId } from '../core/resources';
 import { SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId } from '../core/wildlife';
 import { cap, fmtM, plural } from './format';
 
@@ -33,6 +34,7 @@ export interface PanelCallbacks {
   onRandomSeed(): void;
   onModeChange(mode: string): void;
   onSpeciesChange(id: string): void;
+  onResourceChange(id: string): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
@@ -54,6 +56,9 @@ export class Panel {
   private species = $<HTMLSelectElement>('species');
   private speciesLabel = $<HTMLLabelElement>('species-label');
   private speciesNote = $<HTMLDivElement>('species-note');
+  private resource = $<HTMLSelectElement>('resource');
+  private resourceLabel = $<HTMLLabelElement>('resource-label');
+  private resourceNote = $<HTMLDivElement>('resource-note');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -82,8 +87,7 @@ export class Panel {
     }
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.mode.addEventListener('change', () => {
-      this.speciesLabel.hidden = this.mode.value !== 'wildlife';
-      this.showSpeciesNote();
+      this.showModeOptions();
       cb.onModeChange(this.mode.value);
     });
     for (const [group, label] of Object.entries(SPECIES_GROUPS)) {
@@ -93,10 +97,21 @@ export class Panel {
       this.species.append(g);
     }
     this.species.addEventListener('change', () => {
-      this.showSpeciesNote();
+      this.showModeOptions();
       cb.onSpeciesChange(this.species.value);
     });
     this.setSpecies('deer');
+    for (const [group, label] of Object.entries(RESOURCE_GROUPS)) {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const r of RESOURCES) if (r.group === group) g.append(new Option(cap(r.name), r.id));
+      this.resource.append(g);
+    }
+    this.resource.addEventListener('change', () => {
+      this.showModeOptions();
+      cb.onResourceChange(this.resource.value);
+    });
+    this.setResource('bogIron');
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -155,22 +170,36 @@ export class Panel {
 
   setMode(mode: string): void {
     this.mode.value = mode;
-    this.speciesLabel.hidden = mode !== 'wildlife';
-    this.showSpeciesNote();
+    this.showModeOptions();
   }
 
   setSpecies(id: string): void {
     this.species.value = id;
-    this.showSpeciesNote();
+    this.showModeOptions();
   }
 
-  /** What the shown species is to people, and where it goes in the year. */
-  private showSpeciesNote(): void {
+  setResource(id: string): void {
+    this.resource.value = id;
+    this.showModeOptions();
+  }
+
+  /**
+   * The species or resource menu for the wildlife and resources modes, with a
+   * note on what the shown one is to people (and where a species goes in the year).
+   */
+  private showModeOptions(): void {
+    const mode = this.mode.value;
+    this.speciesLabel.hidden = mode !== 'wildlife';
+    this.resourceLabel.hidden = mode !== 'resources';
     const info = SPECIES_BY_ID[this.species.value as SpeciesId];
-    this.speciesNote.hidden = this.mode.value !== 'wildlife' || !info;
-    if (!info) return;
-    const migration = info.migration ? ` ${cap(info.migration.note)}.` : '';
-    this.speciesNote.textContent = `${cap(info.use)}.${migration}`;
+    this.speciesNote.hidden = mode !== 'wildlife' || !info;
+    if (info) {
+      const migration = info.migration ? ` ${cap(info.migration.note)}.` : '';
+      this.speciesNote.textContent = `${cap(info.use)}.${migration}`;
+    }
+    const res = RESOURCE_BY_ID[this.resource.value as ResourceId];
+    this.resourceNote.hidden = mode !== 'resources' || !res;
+    if (res) this.resourceNote.textContent = res.note;
   }
 
   setGridChecked(on: boolean): void {

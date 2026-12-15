@@ -42,6 +42,10 @@ export type SpeciesId =
   | 'boar'
   | 'reindeer'
   | 'beaver'
+  | 'marten'
+  | 'fox'
+  | 'squirrel'
+  | 'otter'
   | 'wolf'
   | 'bear'
   | 'grouse'
@@ -56,10 +60,11 @@ export type SpeciesId =
   | 'shellfish'
   | 'seal';
 
-export type SpeciesGroup = 'game' | 'predator' | 'bird' | 'water';
+export type SpeciesGroup = 'game' | 'fur' | 'predator' | 'bird' | 'water';
 
 export const SPECIES_GROUPS: Record<SpeciesGroup, string> = {
   game: 'Game',
+  fur: 'Fur animals',
   predator: 'Predators',
   bird: 'Birds',
   water: 'Fish and sea',
@@ -116,7 +121,11 @@ export const SPECIES: readonly SpeciesInfo[] = [
     id: 'reindeer', group: 'game', name: 'wild reindeer', use: 'big game, hides, antler', maxDensity: 3, unit: 'animals', rangeKm: 40, growth: 0.25,
     migration: { kind: 'shift', distanceKm: 150, spring: [15, 21], autumn: [40, 46], note: 'calve and summer in the mountains; winter in the lichen forests', absent: 'elsewhere this season' },
   },
-  { id: 'beaver', group: 'game', name: 'beavers', use: 'furs, castoreum', maxDensity: 0.8, unit: 'animals', rangeKm: 5, growth: 0.3 },
+  { id: 'beaver', group: 'fur', name: 'beavers', use: 'furs, castoreum', maxDensity: 0.8, unit: 'animals', rangeKm: 5, growth: 0.3 },
+  { id: 'marten', group: 'fur', name: 'pine martens', use: 'the finest furs', maxDensity: 0.6, unit: 'animals', rangeKm: 4, growth: 0.4 },
+  { id: 'fox', group: 'fur', name: 'foxes', use: 'furs', maxDensity: 1.5, unit: 'animals', rangeKm: 3, growth: 0.6 },
+  { id: 'squirrel', group: 'fur', name: 'red squirrels', use: 'grey winter pelts, traded by the thousand', maxDensity: 60, unit: 'animals', rangeKm: 1, growth: 0.8 },
+  { id: 'otter', group: 'fur', name: 'otters', use: 'furs', maxDensity: 0.4, unit: 'animals', rangeKm: 10, growth: 0.3 },
   { id: 'wolf', group: 'predator', name: 'wolves', use: 'furs; take livestock', maxDensity: 0.03, unit: 'animals', rangeKm: 30, growth: 0.3, dangerous: true },
   {
     id: 'bear', group: 'predator', name: 'brown bears', use: 'furs, meat; dangerous', maxDensity: 0.03, unit: 'animals', rangeKm: 25, growth: 0.1, dangerous: true,
@@ -707,6 +716,13 @@ const COVER: Partial<Record<SpeciesId, Cover>> = {
   grouse: { open: { [Biome.BOG]: 0.6, [Biome.HEATH]: 0.4, [Biome.TUNDRA]: 0.15 }, broadleaf: 0.3, conifer: 1, birch: 0.7 },
   ptarmigan: { open: { [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.8, [Biome.BARREN]: 0.4, [Biome.BOG]: 0.4 }, conifer: 0.1, birch: 0.5 },
   goose: { open: { [Biome.BOG]: 1, [Biome.TUNDRA]: 0.7, [Biome.GRASSLAND]: 0.5, [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2 } },
+  // Martens: old conifer and mixed forest; squirrels: conifer seeds, some broadleaf nuts; foxes: anywhere, best at edges.
+  marten: { open: {}, conifer: 1, birch: 0.5, broadleaf: 0.6 },
+  squirrel: { open: {}, conifer: 1, broadleaf: 0.6, birch: 0.3 },
+  fox: {
+    open: { [Biome.GRASSLAND]: 0.7, [Biome.HEATH]: 0.6, [Biome.TUNDRA]: 0.5, [Biome.STEPPE]: 0.5, [Biome.BOG]: 0.4, [Biome.BARREN]: 0.1 },
+    broadleaf: 0.6, conifer: 0.5, birch: 0.5, edge: 0.4,
+  },
 };
 
 /** Open summer pasture deer climb to above the forest (where summers are cool). */
@@ -862,6 +878,12 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
       const stream = f >= BEAVER_FLOW[0] && f <= BEAVER_FLOW[1];
       const wood = smoothstep(0.05, 0.4, trees) * (0.6 + 0.4 * (map.birch[i]! + map.broadleaf[i]!));
       out.beaver[i] = stream || nearLake ? (stream ? 1 : 0.6) * wood * smoothstep(8, 12, summer) : 0;
+
+      // Fur animals. Martens and squirrels need real forest; otters fish rivers, lakes and sheltered coasts.
+      out.marten[i] = suit('marten') * smoothstep(0.3, 0.7, trees) * smoothstep(8, 12, summer);
+      out.squirrel[i] = suit('squirrel') * smoothstep(0.3, 0.7, trees) * smoothstep(9, 12, summer);
+      out.fox[i] = suit('fox') * (0.5 + 0.5 * productivity);
+      out.otter[i] = (isRiver(i) ? 1 : nearLake ? 0.7 : nearSea ? 0.5 : stream ? 0.3 : 0) * smoothstep(4, 9, summer);
 
       // Birds: grouse in old forest, ptarmigan above it, geese and ducks by water.
       out.grouse[i] = suit('grouse') * smoothstep(7, 12, summer);

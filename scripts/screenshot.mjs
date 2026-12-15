@@ -30,6 +30,7 @@ const mode = opt('mode', null);
 const week = opt('week', null);
 const climate = opt('climate', null);
 const species = opt('species', null);
+const resource = opt('resource', null);
 const iceOverlay = args.includes('--ice');
 const zoom = args.includes('--zoom');
 // --view X,Y,SCALE: also a screenshot centred on (X, Y) km at SCALE pixels per km.
@@ -57,10 +58,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}&tile=${tile}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${iceOverlay ? '&ice=1' : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}&tile=${tile}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${tile !== '10' ? `-${tile}km` : ''}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${climate !== null ? `-${climate}` : ''}${species !== null ? `-${species}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${tile !== '10' ? `-${tile}km` : ''}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${climate !== null ? `-${climate}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 
@@ -121,7 +122,7 @@ try {
     // Tap the info toggles: only one box is open at a time, and tapping it again closes it.
     const pressed = () => page.evaluate(() =>
       [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', ') || 'none');
-    for (const id of ['climate', 'climate', 'wildlife']) {
+    for (const id of ['climate', 'climate', 'resources']) {
       await page.tap(`#info-${id}`);
       await page.waitForTimeout(50);
       console.log(`tap ${id.padEnd(9)}`, await pressed());

@@ -10,6 +10,7 @@ import {
 } from './core/params';
 import { randomSeed } from './core/rng';
 import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
+import { RESOURCE_BY_ID, type ResourceId, Resources } from './core/resources';
 import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
@@ -57,10 +58,18 @@ async function main() {
     hovered = idx;
     view.setScale(camera.scale);
     view.setHighlight(idx, 1 / camera.scale);
-    info.show({ map: current?.map ?? null, tile: idx, riverMinFlow: current?.params.riverMinFlow ?? Infinity, season, wildlife });
+    info.show({
+      map: current?.map ?? null,
+      tile: idx,
+      riverMinFlow: current?.params.riverMinFlow ?? Infinity,
+      season,
+      wildlife,
+      resources,
+    });
   };
 
   let wildlife: Wildlife | null = null;
+  let resources: Resources | null = null;
 
   // Seasons: a weekly simulation, created when first needed.
   let season: SeasonSim | null = null;
@@ -145,12 +154,14 @@ async function main() {
     const params = { ...DEFAULT_PARAMS, ...s };
     current = generateMap(params);
     wildlife = new Wildlife(current.map, params);
+    resources = new Resources(current.map, params);
     pinned = -1;
     play(false);
     season = null;
     timeBar.show(null, SUMMER_WEEK);
     view.setMap(current.map, params.tileSizeKm);
     view.setWildlife(wildlife);
+    view.setResources(resources);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(s);
@@ -193,6 +204,10 @@ async function main() {
     onSpeciesChange: (id) => {
       view.setSpecies(id as SpeciesId);
       setParam('species', id);
+    },
+    onResourceChange: (id) => {
+      view.setResource(id as ResourceId);
+      setParam('resource', id);
     },
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
@@ -272,6 +287,7 @@ async function main() {
       case '2':
       case '3':
       case '4':
+      case '5':
         info.toggle(INFO_BOXES[Number(e.key) - 1]!.id);
         break;
       case 'Home':
@@ -303,6 +319,11 @@ async function main() {
   if (species && species in SPECIES_BY_ID) {
     view.setSpecies(species as SpeciesId);
     panel.setSpecies(species);
+  }
+  const resource = q.get('resource');
+  if (resource && resource in RESOURCE_BY_ID) {
+    view.setResource(resource as ResourceId);
+    panel.setResource(resource);
   }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {

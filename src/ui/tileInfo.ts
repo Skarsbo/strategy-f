@@ -3,19 +3,21 @@ import { ROCK_INFO, type RockType } from '../core/gen/geology';
 import { Soil, SOIL_INFO, soilFertility } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
 import { snowDepthM, weekLabel, type SeasonSim } from '../core/season';
+import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type Resources } from '../core/resources';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
 import { cap, fmtC, fmtDepth, fmtFlow, fmtIce, fmtM, fmtMm, fmtPct } from './format';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife';
+export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources';
 
-/** The info boxes, in order; keys 1–4 toggle them. */
+/** The info boxes, in order; keys 1–5 toggle them. */
 export const INFO_BOXES: readonly { id: InfoId; title: string }[] = [
   { id: 'terrain', title: 'Terrain' },
   { id: 'water', title: 'Water' },
   { id: 'climate', title: 'Climate' },
   { id: 'wildlife', title: 'Wildlife' },
+  { id: 'resources', title: 'Resources' },
 ];
 
 /** What the boxes describe: a tile of a map, with the season and wildlife if there are any. */
@@ -25,6 +27,7 @@ export interface TileContext {
   riverMinFlow: number;
   season: SeasonSim | null;
   wildlife: Wildlife | null;
+  resources: Resources | null;
 }
 
 /** A box line: a label and value, a subheading, or a line of text. */
@@ -40,7 +43,7 @@ export class TileInfo {
   private readonly boxes = $<HTMLDivElement>('info-boxes');
   private readonly buttons = new Map<InfoId, HTMLButtonElement>();
   private open: InfoId | null;
-  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null };
+  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null };
   private readonly touch = window.matchMedia('(pointer: coarse)').matches;
 
   constructor() {
@@ -102,6 +105,8 @@ export class TileInfo {
         return climateRows(map, i, this.ctx.season);
       case 'wildlife':
         return wildlifeRows(i, this.ctx.wildlife, this.ctx.season);
+      case 'resources':
+        return resourceRows(map, i, this.ctx.resources, this.ctx.wildlife);
     }
   }
 }
@@ -251,6 +256,30 @@ function climateRows(map: HexMap, i: number, season: SeasonSim | null): Row[] {
     if (wb === DRY) rows.push(['Snow', snow >= 1 ? fmtDepth(snowDepthM(snow)) : 'none']);
     if (wb === DRY) rows.push(['Sun', `${fmtPct(season.sunlight[i]!)} of level ground`]);
   }
+  return rows;
+}
+
+function resourceRows(map: HexMap, i: number, resources: Resources | null, wildlife: Wildlife | null): Row[] {
+  if (!resources) return [];
+  const rows: Row[] = [];
+  for (const [group, label] of Object.entries(RESOURCE_GROUPS)) {
+    const found: Row[] = [];
+    for (const r of RESOURCES) {
+      if (r.group !== group) continue;
+      const v = resources.richness[r.id][i]!;
+      if (v >= 0.05) found.push([cap(r.name), richnessLabel(v)]);
+    }
+    if (found.length) rows.push({ heading: label }, ...found);
+  }
+  // Furs: the fur animals here, and how thick their winter coats grow.
+  if (wildlife) {
+    const furs = SPECIES.filter((s) => s.group === 'fur' && wildlife.relative(s.id, i) >= 0.2).map((s) => s.name);
+    if (furs.length) {
+      const winter = map.temperature[i]! - map.seasonality[i]!;
+      rows.push({ heading: 'Furs' }, ['Pelts', peltLabel(peltQuality(winter))], { text: cap(furs.join(', ')), muted: true });
+    }
+  }
+  if (!rows.length) rows.push({ text: 'Nothing of note.', muted: true });
   return rows;
 }
 

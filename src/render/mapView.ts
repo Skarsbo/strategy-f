@@ -2,6 +2,7 @@ import { Container, Graphics } from 'pixi.js';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
+import type { ResourceId, Resources } from '../core/resources';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../core/wildlife';
 import {
   ROCK_COLORS,
@@ -23,8 +24,8 @@ import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife'];
+export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources'];
 
 export interface Bounds {
   minX: number;
@@ -48,6 +49,10 @@ export class MapView {
   private wildlife: Wildlife | null = null;
   private species: SpeciesId = 'deer';
   private wildDensity: Float32Array | null = null;
+  private resources: Resources | null = null;
+  private resource: ResourceId = 'bogIron';
+  /** Richness of the shown resource, in the resources mode. */
+  private richness: Float32Array | null = null;
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
@@ -154,6 +159,17 @@ export class MapView {
     if (this.map && this.mode === 'wildlife') this.drawTerrain();
   }
 
+  /** Resources to show in the resources mode. */
+  setResources(resources: Resources | null): void {
+    this.resources = resources;
+    if (this.map && this.mode === 'resources') this.drawTerrain();
+  }
+
+  setResource(id: ResourceId): void {
+    this.resource = id;
+    if (this.map && this.mode === 'resources') this.drawTerrain();
+  }
+
   get currentSpecies(): SpeciesId {
     return this.species;
   }
@@ -196,6 +212,7 @@ export class MapView {
     // The species as it is this week (migrants move), or over the year without seasons.
     this.wildDensity =
       this.mode === 'wildlife' && this.wildlife ? this.wildlife.densityAt(this.species, this.season?.shownWeek ?? -1) : null;
+    this.richness = this.mode === 'resources' && this.resources ? this.resources.richness[this.resource] : null;
     this.terrainMesh!.setColors((i) => this.tileColor(i));
   }
 
@@ -222,8 +239,11 @@ export class MapView {
   private tileColor(i: number): number {
     const map = this.map!;
     const sim = this.season;
-    if (this.wildDensity) {
-      const c = this.wildlifeColor(i);
+    if (this.wildDensity || this.richness) {
+      const rel = this.wildDensity
+        ? Math.min(1, this.wildDensity[i]! / SPECIES_BY_ID[this.species].maxDensity)
+        : this.richness![i]!;
+      const c = this.abundanceOverlay(i, rel);
       return this.shading && !map.isWater(i) ? shade(c, this.relief[i]!) : c;
     }
     if (map.isWater(i)) {
@@ -257,18 +277,20 @@ export class MapView {
       case 'sun':
         return sunColor(sim ? sim.sunlight[i]! : map.insolation[i]!);
       case 'wildlife':
+      case 'resources':
       case 'natural':
         // Vegetation colour (this week's), with a little of the altitude tint so the land isn't flat patches.
         return lerpColor(vegetationColor(map, sim, i), landColor(map.ground[i]!), 0.25);
     }
   }
 
-  /** Wildlife mode: the species' density (relative to its best habitat) over a muted map. */
-  private wildlifeColor(i: number): number {
+  /**
+   * Wildlife and resources modes: a species' density (relative to its best
+   * habitat) or a resource's richness, 0–1, over a muted map.
+   */
+  private abundanceOverlay(i: number, rel: number): number {
     const map = this.map!;
-    const id = this.species;
     const base = map.isWater(i) ? lerpColor(waterColor(map.depth(i)), 0x8a929a, 0.55) : lerpColor(landColor(map.ground[i]!), 0xa0a0a0, 0.6);
-    const rel = Math.min(1, this.wildDensity![i]! / SPECIES_BY_ID[id].maxDensity);
     if (rel <= 0.005) return base;
     return lerpColor(base, abundanceColor(rel), 0.5 + 0.5 * Math.min(1, rel / 0.2));
   }

@@ -70,6 +70,7 @@ Map help bottom right.
 | 4h | Bedrock geology; till and river sediments made of the rock they came from; soil fertility | done (first pass) |
 | 4i | Old shorelines after the ice age: marine clay and old beaches (small on default worlds) | done (first pass) |
 | 4j | Continuous vegetation: tree cover and broadleaf / conifer / birch shares; birch forest; blended colours | done (first pass) |
+| 4k | Natural resources: bog and lake iron, copper, clay, stone, flint, timber, peat, salt; fur animals; Resources box and map mode | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -270,8 +271,10 @@ Latitude is a parameter (`latitudeDeg`, 60° N; no UI yet). Shadows from nearby 
 
 ## Wildlife (`src/core/wildlife.ts`)
 
-19 species in four groups (the species menu uses them):
-- **Game:** hares, deer (red and roe together), moose, wild boar, wild reindeer, beavers.
+23 species in five groups (the species menu uses them):
+- **Game:** hares, deer (red and roe together), moose, wild boar, wild reindeer.
+- **Fur animals:** beavers, pine martens (mature conifer and mixed forest), foxes (anywhere, best at edges), red
+  squirrels (conifer forest; the grey winter pelts traded by the thousand), otters (rivers, lakes, sheltered coasts).
 - **Predators:** wolves, brown bears.
 - **Birds:** grouse (capercaillie, black grouse), ptarmigan, ducks, geese, eider ducks, seabirds (guillemots, puffins).
 - **Fish and sea:** lake fish, salmon, cod and herring, shellfish, seals.
@@ -319,6 +322,28 @@ Latitude is a parameter (`latitudeDeg`, 60° N; no UI yet). Shadows from nearby 
 
 Later: fish spawning runs (cod and herring inshore in late winter), seals on the sea ice, migration timed by the
 weather, people hunting and fishing, livestock losses to wolves and bears.
+
+## Resources (`src/core/resources.ts`)
+
+Richness 0–1 per tile, static, worked out after generation from the layers beneath (like wildlife). Shown in the
+Resources info box (key 5; "rich / fair / poor" at 0.5 / 0.2 / 0.05) and the resources map mode (resource menu).
+- **Bog iron:** groundwater seeping out (water table < 0.3–2 m) × iron from the parent rock of the soil (basalt and
+  greenstone most, shale, sandstone, schist; chalk and limestone little) × how well the soil passes groundwater
+  (peat, outwash, till best; clays poorly) × acidity (lime-rich soil base holds iron back) × a humid climate
+  (runoff 100–400 mm). On river tiles only a 2 km strip of valley floor counts, so big tiles aren't all bog.
+- **Lake ore:** shallow lakes (< 3–15 m) with iron-rich, acid shores.
+- **Copper:** patches (12 km noise) of exposed greenstone. **Soapstone:** soapstone bedrock, more where exposed.
+  **Whetstone and quern:** patches of exposed schist. **Flint:** chalk bedrock, or till made of chalk.
+- **Clay:** lake and marine clay, half on alluvium and on till/residual soil from shale.
+- **Timber:** oak = tree cover × broadleaf share, pine = × conifer share, firewood and charcoal = tree cover.
+  **Peat:** peat soil.
+- **Salt:** sea-coast tiles, by how open the sea is within 12 km (fjords and inlets are fresher), less at big river
+  mouths, × fuel at hand (trees or peat), a little better with warm summers.
+- **Furs:** the box lists fur animals common on the tile and the pelt quality from the coldest month
+  (prime below about −7 °C, good down from −3 °C, thin in milder winters).
+
+Later: working a resource (depletion; bog iron regrows over decades), charcoal demand on forests, tin and other
+trade goods from outside the map, amber on some coasts.
 
 ## Ideas / open items
 
