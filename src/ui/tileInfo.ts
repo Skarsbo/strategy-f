@@ -32,18 +32,18 @@ type Row = [string, string] | { heading: string } | { text: string; muted?: bool
 const STORAGE_KEY = 'strategy.info';
 
 /**
- * Toggle buttons (top right) that open small boxes about the hovered or
- * selected tile, one per topic. Which boxes are open is remembered.
+ * Toggle buttons (top right) that open a small box about the hovered or
+ * selected tile, one topic at a time. Which box is open is remembered.
  */
 export class TileInfo {
   private readonly boxes = $<HTMLDivElement>('info-boxes');
   private readonly buttons = new Map<InfoId, HTMLButtonElement>();
-  private open: Set<InfoId>;
+  private open: InfoId | null;
   private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null };
   private readonly touch = window.matchMedia('(pointer: coarse)').matches;
 
   constructor() {
-    this.open = new Set(loadOpen());
+    this.open = loadOpen();
     const bar = $<HTMLDivElement>('info-toggles');
     INFO_BOXES.forEach(({ id, title }, k) => {
       const b = document.createElement('button');
@@ -61,11 +61,11 @@ export class TileInfo {
     this.render();
   }
 
+  /** Opens this box and closes the others, or closes it if it is already open. */
   toggle(id: InfoId): void {
-    if (this.open.has(id)) this.open.delete(id);
-    else this.open.add(id);
+    this.open = this.open === id ? null : id;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...this.open]));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.open ? [this.open] : []));
     } catch {
       // Private browsing: just don't remember.
     }
@@ -78,11 +78,11 @@ export class TileInfo {
   }
 
   private render(): void {
-    for (const [id, b] of this.buttons) b.setAttribute('aria-pressed', String(this.open.has(id)));
+    for (const [id, b] of this.buttons) b.setAttribute('aria-pressed', String(this.open === id));
     const { map, tile } = this.ctx;
     const boxes: HTMLElement[] = [];
     for (const { id, title } of INFO_BOXES) {
-      if (!this.open.has(id)) continue;
+      if (this.open !== id) continue;
       let rows: Row[];
       if (!map || tile < 0) rows = [{ text: this.touch ? 'Tap a tile.' : 'Point at a tile.', muted: true }];
       else rows = this.rows(id, map, tile);
@@ -105,14 +105,14 @@ export class TileInfo {
   }
 }
 
-function loadOpen(): InfoId[] {
+function loadOpen(): InfoId | null {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as unknown;
-    if (Array.isArray(saved)) return saved.filter((x): x is InfoId => INFO_BOXES.some((b) => b.id === x));
+    if (Array.isArray(saved)) return saved.find((x): x is InfoId => INFO_BOXES.some((b) => b.id === x)) ?? null;
   } catch {
     // Unreadable: use the default.
   }
-  return ['terrain'];
+  return 'terrain';
 }
 
 function box(id: InfoId, title: string, rows: Row[]): HTMLElement {

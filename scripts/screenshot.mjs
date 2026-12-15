@@ -116,12 +116,14 @@ try {
     await page.screenshot({ path: `${base}-gestures.png` });
     console.log(`saved ${base}-gestures.png`);
 
-    // Tap the info toggles: open wildlife and climate, close terrain.
+    // Tap the info toggles: only one box is open at a time, and tapping it again closes it.
     const pressed = () => page.evaluate(() =>
-      [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', '));
-    for (const id of ['wildlife', 'climate', 'terrain']) await page.tap(`#info-${id}`);
-    await page.waitForTimeout(100);
-    console.log('info boxes  ', await pressed());
+      [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', ') || 'none');
+    for (const id of ['climate', 'climate', 'wildlife']) {
+      await page.tap(`#info-${id}`);
+      await page.waitForTimeout(50);
+      console.log(`tap ${id.padEnd(9)}`, await pressed());
+    }
     await page.screenshot({ path: `${base}-info.png` });
     console.log(`saved ${base}-info.png`);
 

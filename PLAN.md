@@ -48,7 +48,8 @@ scripts/       tooling (headless screenshots)
 
 **HUD layout:** settings panel top left (collapsible); time bar top right (along the bottom on phones); below it
 (top right on phones) toggle buttons Terrain / Water / Climate / Wildlife, keys 1–4, each opening a small box about
-the hovered or tapped tile (`ui/tileInfo.ts`). Which boxes are open is kept in localStorage; Terrain by default.
+the hovered or tapped tile (`ui/tileInfo.ts`). One box at a time: opening one closes the other; pressing the open one
+closes it. The open box is kept in localStorage; Terrain by default.
 Map help bottom right.
 
 ## Phases
