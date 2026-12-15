@@ -4,7 +4,6 @@ import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../core/wildlife';
 import {
-  BIOME_COLORS,
   ROCK_COLORS,
   SOIL_COLORS,
   iceColor,
@@ -19,7 +18,7 @@ import {
   waterColor,
 } from './palette';
 import { Rivers } from './rivers';
-import { seasonalLake, seasonalLand, seasonalSea } from './seasonColors';
+import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
 import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
@@ -236,9 +235,7 @@ export class MapView {
       return sim ? seasonalLake(sim, i, lake) : lake;
     }
     let c = this.landBase(i);
-    if (sim && (this.mode === 'natural' || this.mode === 'relief')) {
-      c = seasonalLand(map, sim, i, c, this.mode === 'natural');
-    }
+    if (sim && (this.mode === 'natural' || this.mode === 'relief')) c = snowOn(map, sim, i, c);
     return this.shading ? shade(c, this.relief[i]!) : c;
   }
 
@@ -261,8 +258,8 @@ export class MapView {
         return sunColor(sim ? sim.sunlight[i]! : map.insolation[i]!);
       case 'wildlife':
       case 'natural':
-        // Biome colour, with a little of the altitude tint so the land isn't flat patches.
-        return lerpColor(BIOME_COLORS[map.biome[i]!]!, landColor(map.ground[i]!), 0.25);
+        // Vegetation colour (this week's), with a little of the altitude tint so the land isn't flat patches.
+        return lerpColor(vegetationColor(map, sim, i), landColor(map.ground[i]!), 0.25);
     }
   }
 

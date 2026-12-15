@@ -69,6 +69,7 @@ Map help bottom right.
 | 4g | Wildlife: game birds, predators that follow prey one way, seasonal migration | done (first pass) |
 | 4h | Bedrock geology; till and river sediments made of the rock they came from; soil fertility | done (first pass) |
 | 4i | Old shorelines after the ice age: marine clay and old beaches (small on default worlds) | done (first pass) |
+| 4j | Continuous vegetation: tree cover and broadleaf / conifer / birch shares; birch forest; blended colours | done (first pass) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -147,9 +148,23 @@ old shorelines → soil → geology → biomes.
   steeper than 0.08; scoured rock > 25 km inside the margin where carved > 100 m, else till; never glaciated →
   weathered soil.
   `SOIL_INFO` has typical depth and a rough fertility for later gameplay.
-- **Biomes:** by warmest month: < 0 °C snow and ice (present-day glaciers), < 4 alpine rock, < 10 tundra (tree line);
-  then peat → bog; moisture (precipitation / potential evaporation) < 0.5 steppe, < 0.8 grassland; cool coastal
-  rock → heath; < 14 °C boreal; poor soils (rock, gravel, sand, or soilBase < 0.2) → pine; ≥ 17 °C deciduous; else mixed forest.
+- **Vegetation** (`biome.ts`): continuous, so colours change gradually with the climate and sharply only where the
+  ground changes (bogs, heath, rock, a steep slope through the tree line, a riverside water table).
+  - Plants' summer = warmest month + sunny-slope warming. Tree cover = smoothstep(9, 11 °C, summer) × smoothstep(0.55,
+    0.95, moisture), where moisture = precipitation / potential evaporation, plus up to 0.4 where the water table is
+    within 1–5 m (riverside woods in dry country). Bogs keep ≤ 15% trees, heath ≤ 5%.
+  - Make-up of the trees (`broadleaf`, `conifer`, `birch`, summing to 1), from weights: broadleaf (oak, ash, elm,
+    lime) 1.6 × smoothstep(12.5, 17 °C) × (0.35 + 0.65 × soilBase), halved on poor ground; conifer (pine, spruce)
+    (0.5 + 0.7 poor + 0.4 (1 − soilBase)) × (1 − 0.6 smoothstep(15, 19)) × smoothstep(10.5, 12.5); birch 0.2 +
+    (1 − smoothstep(10.5, 12.5)) + 0.3 on wet ground. Poor ground: rock, gravel, sand, old beaches, soilBase < 0.2.
+  - Biome names it: < 0 °C snow and ice, < 4 alpine rock, below the tree line tundra; peat → bog; tree cover < ½ from
+    dryness → steppe (moisture < 0.5) or grassland; cool coastal rock → heath; else forest by its trees: birch ≥ 50%
+    birch forest, broadleaf ≥ 55% deciduous, conifer ≥ 55% pine (poor ground) or boreal, otherwise mixed.
+  - Default world: ~70% of the land under trees, of which ~50% conifer, 30% birch, 17% broadleaf; the warm preset
+    ~50% broadleaf.
+  - Natural colours (`vegetationColor`): open ground (grass, tundra, heath, bog) under the tree cover, the trees a
+    mix of the three groups' colours, each with its own seasons (birch leafs out and yellows a little earlier than
+    broadleaf; conifers are evergreen). The Terrain box lists tree cover and the shares ≥ 10%.
 - **Map modes** (M or the Map menu; `?mode=`): natural (biome colours with a quarter of the altitude tint),
   relief (altitude only), temperature, precipitation, soil, geology (bedrock), sunlight, wildlife.
 
@@ -167,6 +182,9 @@ Ice pushed the crust down; when it melted the sea flooded the land before it ros
   age (cooling 14 °C) it rises to ~90 m and leaves beach rims along the coasts and some marine clay. Scandinavia's
   200–300 m shorelines need a continental ice sheet 2–3 km thick, larger than the map.
 - Shown in the Terrain box (Ice age): "Old shoreline" and, for land the sea reached, how deep it was then.
+- **Possible later:** a "continental ice sheet" setting: the map under the edge of a sheet centred off the map,
+  adding a regional ice load (and full ice cover, deeper scouring). That would give Scandinavian 100–250 m shorelines
+  and wide marine-clay lowlands. Kept as an idea; the default stays the map's own ice.
 
 ## Geology (`src/core/gen/geology.ts`)
 

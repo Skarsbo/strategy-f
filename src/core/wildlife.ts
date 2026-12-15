@@ -669,29 +669,35 @@ type Suitability = Partial<Record<number, number>>;
 const BIOME_SUIT: Partial<Record<SpeciesId, Suitability>> = {
   hare: {
     [Biome.GRASSLAND]: 1, [Biome.HEATH]: 0.8, [Biome.STEPPE]: 0.7, [Biome.MIXED]: 0.7, [Biome.DECIDUOUS]: 0.6,
-    [Biome.BOREAL]: 0.4, [Biome.PINE]: 0.4, [Biome.TUNDRA]: 0.35, [Biome.BOG]: 0.3, [Biome.BARREN]: 0.05,
+    [Biome.BOREAL]: 0.4, [Biome.PINE]: 0.4, [Biome.BIRCH]: 0.6, [Biome.TUNDRA]: 0.35, [Biome.BOG]: 0.3, [Biome.BARREN]: 0.05,
   },
   deer: {
-    [Biome.DECIDUOUS]: 1, [Biome.MIXED]: 1, [Biome.GRASSLAND]: 0.6, [Biome.PINE]: 0.5, [Biome.BOREAL]: 0.35,
+    [Biome.DECIDUOUS]: 1, [Biome.MIXED]: 1, [Biome.GRASSLAND]: 0.6, [Biome.PINE]: 0.5, [Biome.BIRCH]: 0.45, [Biome.BOREAL]: 0.35,
     [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2, [Biome.BOG]: 0.15, [Biome.TUNDRA]: 0.1,
   },
   moose: {
-    [Biome.BOREAL]: 1, [Biome.BOG]: 0.8, [Biome.PINE]: 0.8, [Biome.MIXED]: 0.6, [Biome.DECIDUOUS]: 0.3,
+    [Biome.BOREAL]: 1, [Biome.BIRCH]: 1, [Biome.BOG]: 0.8, [Biome.PINE]: 0.8, [Biome.MIXED]: 0.6, [Biome.DECIDUOUS]: 0.3,
     [Biome.TUNDRA]: 0.25, [Biome.HEATH]: 0.15,
   },
-  boar: { [Biome.DECIDUOUS]: 1, [Biome.MIXED]: 0.8, [Biome.GRASSLAND]: 0.3, [Biome.PINE]: 0.3, [Biome.BOREAL]: 0.15, [Biome.BOG]: 0.2 },
+  boar: {
+    [Biome.DECIDUOUS]: 1, [Biome.MIXED]: 0.8, [Biome.GRASSLAND]: 0.3, [Biome.PINE]: 0.3, [Biome.BIRCH]: 0.2, [Biome.BOREAL]: 0.15,
+    [Biome.BOG]: 0.2,
+  },
   reindeer: {
-    [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.7, [Biome.BARREN]: 0.6, [Biome.BOG]: 0.3, [Biome.BOREAL]: 0.15, [Biome.PINE]: 0.1,
+    [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.7, [Biome.BARREN]: 0.6, [Biome.BIRCH]: 0.4, [Biome.BOG]: 0.3, [Biome.BOREAL]: 0.15,
+    [Biome.PINE]: 0.1,
   },
   bear: {
-    [Biome.BOREAL]: 1, [Biome.MIXED]: 0.9, [Biome.PINE]: 0.8, [Biome.DECIDUOUS]: 0.7, [Biome.BOG]: 0.5,
+    [Biome.BOREAL]: 1, [Biome.MIXED]: 0.9, [Biome.PINE]: 0.8, [Biome.BIRCH]: 0.8, [Biome.DECIDUOUS]: 0.7, [Biome.BOG]: 0.5,
     [Biome.TUNDRA]: 0.35, [Biome.HEATH]: 0.2,
   },
   grouse: {
-    [Biome.PINE]: 1, [Biome.BOREAL]: 0.9, [Biome.BOG]: 0.6, [Biome.MIXED]: 0.6, [Biome.HEATH]: 0.4,
+    [Biome.PINE]: 1, [Biome.BOREAL]: 0.9, [Biome.BIRCH]: 0.7, [Biome.BOG]: 0.6, [Biome.MIXED]: 0.6, [Biome.HEATH]: 0.4,
     [Biome.DECIDUOUS]: 0.3, [Biome.TUNDRA]: 0.15,
   },
-  ptarmigan: { [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.8, [Biome.BARREN]: 0.4, [Biome.BOG]: 0.4, [Biome.BOREAL]: 0.2 },
+  ptarmigan: {
+    [Biome.TUNDRA]: 1, [Biome.HEATH]: 0.8, [Biome.BIRCH]: 0.5, [Biome.BARREN]: 0.4, [Biome.BOG]: 0.4, [Biome.BOREAL]: 0.2,
+  },
   goose: { [Biome.BOG]: 1, [Biome.TUNDRA]: 0.7, [Biome.GRASSLAND]: 0.5, [Biome.HEATH]: 0.3, [Biome.STEPPE]: 0.2 },
 };
 
@@ -699,10 +705,11 @@ const BIOME_SUIT: Partial<Record<SpeciesId, Suitability>> = {
 const DEER_SUMMER_PASTURE: Suitability = { [Biome.HEATH]: 0.9, [Biome.TUNDRA]: 0.8, [Biome.BOG]: 0.4 };
 /** Reindeer winter range: lichen in open pine and spruce forest and on heath. */
 const REINDEER_WINTER: Suitability = {
-  [Biome.PINE]: 1, [Biome.BOREAL]: 0.9, [Biome.HEATH]: 0.6, [Biome.TUNDRA]: 0.5, [Biome.BOG]: 0.4, [Biome.MIXED]: 0.3,
+  [Biome.PINE]: 1, [Biome.BOREAL]: 0.9, [Biome.HEATH]: 0.6, [Biome.TUNDRA]: 0.5, [Biome.BIRCH]: 0.5, [Biome.BOG]: 0.4,
+  [Biome.MIXED]: 0.3,
 };
 
-const FOREST = new Set<number>([Biome.BOREAL, Biome.PINE, Biome.MIXED, Biome.DECIDUOUS, Biome.BOG]);
+const FOREST = new Set<number>([Biome.BOREAL, Biome.PINE, Biome.BIRCH, Biome.MIXED, Biome.DECIDUOUS, Biome.BOG]);
 
 /** Rivers steeper than this (m/m) are cascades salmon cannot climb. */
 const SALMON_MAX_GRADIENT = 0.03;

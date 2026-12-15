@@ -9,11 +9,11 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm test`: Vitest unit tests
 - `npm run typecheck`: TypeScript strict check
 - `npm run build`: typecheck + production build
-- `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--mode M] [--week W] [--climate C] [--species S] [--ice] [--zoom] [--river|--fall] [--touch]`: headless screenshot(s)
+- `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--mode M] [--week W] [--climate C] [--species S] [--ice] [--zoom] [--view X,Y,SCALE] [--river|--fall] [--touch]`: headless screenshot(s)
   into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration;
   `--mode` picks the map mode (natural, relief, temperature, rain, soil, geology, sun, wildlife); `--week` shows that week (0–51) of year 1;
   `--climate` picks a preset (warm, maritime, cool, boreal, subarctic, arctic); `--species` the animal shown in
-  the wildlife mode (hare, deer, moose, boar, reindeer, beaver, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal). `--river`/`--fall` add a close-up of the
+  the wildlife mode (hare, deer, moose, boar, reindeer, beaver, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the
   biggest confluence or the highest waterfall.
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.

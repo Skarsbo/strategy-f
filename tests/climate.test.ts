@@ -89,7 +89,7 @@ describe('soil and biomes', () => {
   });
 
   it('keeps forest below the tree line', () => {
-    const forest: number[] = [Biome.BOREAL, Biome.PINE, Biome.MIXED, Biome.DECIDUOUS];
+    const forest: number[] = [Biome.BOREAL, Biome.PINE, Biome.BIRCH, Biome.MIXED, Biome.DECIDUOUS];
     for (let i = 0; i < map.count; i++) {
       // Sunny slopes count as warmer, as in the biome classification.
       const summer = map.temperature[i]! + map.seasonality[i]! + SUN_WARMING_C * (map.insolation[i]! - 1);

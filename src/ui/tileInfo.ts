@@ -153,6 +153,21 @@ function terrainRows(map: HexMap, i: number): Row[] {
   if (wb === DRY) {
     rows.push(['Altitude', fmtM(map.ground[i]!)]);
     rows.push(['Cover', cap(BIOME_NAMES[map.biome[i] as 0])]);
+    const trees = map.treeCover[i]!;
+    if (trees >= 0.05) {
+      const kinds = (
+        [
+          ['broadleaf', map.broadleaf[i]!],
+          ['conifer', map.conifer[i]!],
+          ['birch', map.birch[i]!],
+        ] as const
+      )
+        .filter(([, share]) => share >= 0.1)
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, share]) => `${name} ${fmtPct(share)}`);
+      rows.push(['Trees', `${fmtPct(trees)} of the ground`]);
+      rows.push(['Woods', kinds.join(', ')]);
+    }
     const soil = map.soil[i]!;
     rows.push(['Soil', `${cap(SOIL_INFO[soil as 0].name)}, ${fmtDepth(map.soilDepth[i]!)}`]);
     if (map.parentRock[i] !== map.bedrock[i]) {

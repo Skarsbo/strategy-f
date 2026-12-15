@@ -1,6 +1,6 @@
 // Renders the app headless and saves screenshots to shots/.
 //
-//   npm run shot -- [--seed S] [--size N] [--tile KM] [--ice] [--zoom] [--river] [--touch]
+//   npm run shot -- [--seed S] [--size N] [--tile KM] [--ice] [--zoom] [--view X,Y,SCALE] [--river] [--touch]
 //
 // --ice turns on the ice-age glacier overlay.
 //
@@ -32,6 +32,8 @@ const climate = opt('climate', null);
 const species = opt('species', null);
 const iceOverlay = args.includes('--ice');
 const zoom = args.includes('--zoom');
+// --view X,Y,SCALE: also a screenshot centred on (X, Y) km at SCALE pixels per km.
+const view = opt('view', null);
 const river = args.includes('--river') || args.includes('--fall');
 const fall = args.includes('--fall');
 const touch = args.includes('--touch');
@@ -151,6 +153,18 @@ try {
     console.log('after zoom/pan:', JSON.stringify(info));
     await page.screenshot({ path: `${base}-zoom.png` });
     console.log(`saved ${base}-zoom.png`);
+  }
+
+  if (view !== null) {
+    const [vx, vy, vs] = view.split(',').map(Number);
+    await page.evaluate(([x, y, scale]) => {
+      const { camera } = window.strategy;
+      camera.zoomAt(800, 500, scale / camera.scale);
+      camera.centerOn(x, y);
+    }, [vx, vy, vs]);
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${base}-view.png` });
+    console.log(`saved ${base}-view.png`);
   }
 
   if (river) {

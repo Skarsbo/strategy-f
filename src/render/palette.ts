@@ -58,6 +58,7 @@ export const BIOME_COLORS: readonly number[] = [
   0x5d8343, // deciduous forest
   0x8fa05c, // grassland
   0xaea56c, // steppe
+  0x6a8a48, // birch forest
 ];
 
 /** Soil classes. Indexed by Soil. */
