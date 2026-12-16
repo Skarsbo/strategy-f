@@ -71,6 +71,7 @@ Map help bottom right.
 | 4i | Old shorelines after the ice age: marine clay and old beaches (small on default worlds) | done (first pass) |
 | 4j | Continuous vegetation: tree cover and broadleaf / conifer / birch shares; birch forest; blended colours | done (first pass) |
 | 4k | Natural resources: bog and lake iron, copper, clay, stone, flint, timber, peat, salt; fur animals; Resources box and map mode | done (first pass) |
+| 4l | Fine heightmap under the tiles (250 m cells): smooth interpolation, shores halfway between tiles, sub-tile noise; "Fine relief (test)" map mode | step 1 of 3 |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -344,6 +345,33 @@ Resources info box (key 5; "rich / fair / poor" at 0.5 / 0.2 / 0.05) and the res
 
 Later: working a resource (depletion; bog iron regrows over decades), charcoal demand on forests, tin and other
 trade goods from outside the map, amber on some coasts.
+
+## Fine heightmap (`src/core/gen/fineTerrain.ts`, `render/fineLayer.ts`)
+
+Planned play tiles are 1–2 km; the fine heightmap gives rivers and routes sub-tile precision and the map a
+natural look. A square grid of 250 m cells over the whole map (capped at 4096 across), built after generation
+and only when needed (now: the "Fine relief (test)" map mode). About 1.4 s for 4.2M cells on desktop.
+- **Interpolation:** tile values hold at tile centres and are spread with a compact smooth kernel
+  (Wendland, radius 1.4 tile spacings, over the two rings of tiles), so no creases along the triangles between
+  centres. Heights are sharpened once against the kernel first, so the surface passes close to each tile's
+  height (median error 6 m at 2 km tiles, mostly the added noise).
+- **Shores** come from the share of water within the kernel (+ noise), not from the heights, so they lie about
+  halfway between land and water tiles whatever the depth (interpolated heights would put the coast right next
+  to low land beside deep sea). Land is interpolated with water tiles at their water level, beds with land
+  tiles at the water level; land stays ≥ 0.5 m above and water ≥ 0.5 m below. Fine land share within 8 % of the
+  tiles'.
+- **Detail:** fBm from the tile size down to two cells, amplitude 0.35 × the tile-scale relief (RMS step to the
+  neighbours) × roughness by soil (bare rock 1, till 0.6, clay and peat ≈ 0.1). The same noise moves the shore
+  (headlands, skerries). The open sea (only sea within reach) gets a smooth depth without detail.
+
+Next steps:
+1. **Rivers on the fine grid:** follow the tile drainage between tiles (cut a channel from where a river enters
+   a tile to where it leaves) and let the fine terrain shape the path within; pits cut through, not filled;
+   meanders as wiggles of the river line on flat valley floors. Draw rivers from these paths.
+2. **Crossing costs** between neighbouring tiles from the fine grid (slope, fords, bog, forest; summer and
+   winter), for movement and roads.
+3. Build in a worker with progress; use the fine relief in the natural mode (tile colours sampled per fine
+   pixel in a shader, fine hill shading); smooth shore edges when zoomed in (now 250 m stair-steps).
 
 ## Ideas / open items
 

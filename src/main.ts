@@ -10,6 +10,7 @@ import {
 } from './core/params';
 import { randomSeed } from './core/rng';
 import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
+import { buildFineTerrain } from './core/gen/fineTerrain';
 import { RESOURCE_BY_ID, type ResourceId, Resources } from './core/resources';
 import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
@@ -69,6 +70,18 @@ async function main() {
   };
 
   let wildlife: Wildlife | null = null;
+  /** Whether the fine heightmap has been built for the current map (it is built when first shown). */
+  let fineBuilt = false;
+  const showMode = (mode: MapMode) => {
+    if (mode === 'fine' && current && !fineBuilt) {
+      const t = performance.now();
+      const fine = buildFineTerrain(current.map, current.params);
+      fineBuilt = true;
+      console.log(`fine terrain: ${fine.width}×${fine.height} cells of ${fine.cellKm * 1000} m in ${Math.round(performance.now() - t)} ms`);
+      view.setFineTerrain(fine);
+    }
+    view.setMode(mode);
+  };
   let resources: Resources | null = null;
 
   // Seasons: a weekly simulation, created when first needed.
@@ -160,6 +173,8 @@ async function main() {
     season = null;
     timeBar.show(null, SUMMER_WEEK);
     view.setMap(current.map, params.tileSizeKm);
+    fineBuilt = false;
+    if (view.currentMode === 'fine') showMode('fine');
     view.setWildlife(wildlife);
     view.setResources(resources);
     camera.setBounds(view.bounds(), params.tileSizeKm);
@@ -198,7 +213,7 @@ async function main() {
     onGenerate: generate,
     onRandomSeed: () => generate(settings(randomSeed())),
     onModeChange: (mode) => {
-      view.setMode(mode as MapMode);
+      showMode(mode as MapMode);
       setModeParam(mode);
     },
     onSpeciesChange: (id) => {
@@ -259,7 +274,7 @@ async function main() {
       case 'm':
       case 'M': {
         const next = MAP_MODES[(MAP_MODES.indexOf(view.currentMode) + 1) % MAP_MODES.length]!;
-        view.setMode(next);
+        showMode(next);
         panel.setMode(next);
         setModeParam(next);
         break;
@@ -327,7 +342,7 @@ async function main() {
   }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {
-    view.setMode(mode as MapMode);
+    showMode(mode as MapMode);
     panel.setMode(mode);
   }
   if (q.get('ice') === '1') {

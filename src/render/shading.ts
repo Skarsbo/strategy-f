@@ -26,8 +26,13 @@ export function hillshade(
   height: (j: number) => number = (j) => map.surface(j),
 ): number {
   const g = gradient(map, i, tileSizeKm, height);
-  const gx = EXAGGERATION * g.x;
-  const gy = EXAGGERATION * g.y;
+  return lightFromGradient(g.x, g.y);
+}
+
+/** Brightness factor for a surface with this gradient (m/m; x east, y south). */
+export function lightFromGradient(slopeX: number, slopeY: number): number {
+  const gx = EXAGGERATION * slopeX;
+  const gy = EXAGGERATION * slopeY;
   // Surface normal (−gx, −gy, 1), normalised, dotted with the sun direction.
   const cosE = Math.cos(SUN_ELEVATION);
   const sinE = Math.sin(SUN_ELEVATION);

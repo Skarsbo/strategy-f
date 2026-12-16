@@ -11,7 +11,7 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm run build`: typecheck + production build
 - `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--mode M] [--week W] [--climate C] [--species S] [--resource R] [--ice] [--zoom] [--view X,Y,SCALE] [--river|--fall] [--touch]`: headless screenshot(s)
   into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration;
-  `--mode` picks the map mode (natural, relief, temperature, rain, soil, geology, sun, wildlife, resources); `--week` shows that week (0–51) of year 1;
+  `--mode` picks the map mode (natural, relief, fine, temperature, rain, soil, geology, sun, wildlife, resources); `--week` shows that week (0–51) of year 1;
   `--climate` picks a preset (warm, maritime, cool, boreal, subarctic, arctic); `--species` the animal shown in
   the wildlife mode (hare, deer, moose, boar, reindeer, beaver, marten, fox, squirrel, otter, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal); `--resource` the resource shown in the resources mode (bogIron, lakeIron, copper, clay,
   soapstone, whetstone, flint, oak, pine, wood, peat, salt). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the

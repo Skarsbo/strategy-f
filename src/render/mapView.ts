@@ -1,4 +1,5 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, type Sprite } from 'pixi.js';
+import type { FineTerrain } from '../core/gen/fineTerrain';
 import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
@@ -18,14 +19,15 @@ import {
   temperatureColor,
   waterColor,
 } from './palette';
+import { fineReliefSprite } from './fineLayer';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
 import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources'];
+export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources'];
 
 export interface Bounds {
   minX: number;
@@ -53,6 +55,9 @@ export class MapView {
   private resource: ResourceId = 'bogIron';
   /** Richness of the shown resource, in the resources mode. */
   private richness: Float32Array | null = null;
+  /** Fine heightmap and its picture, for the fine relief mode. */
+  private fine: FineTerrain | null = null;
+  private fineSprite: Sprite | null = null;
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
@@ -80,6 +85,7 @@ export class MapView {
 
   setMap(map: HexMap, tileSizeKm: number): void {
     this.map = map;
+    this.setFineTerrain(null);
     this.size = sizeForWidth(tileSizeKm);
     this.tileKm = tileSizeKm;
     this.redraw();
@@ -122,12 +128,32 @@ export class MapView {
       this.drawTerrain();
       this.drawIce();
     }
+    if (this.fineSprite) this.setFineTerrain(this.fine);
   }
 
   setMode(mode: MapMode): void {
     if (mode === this.mode) return;
     this.mode = mode;
     if (this.map) this.drawTerrain();
+    this.updateFine();
+  }
+
+  /** The fine heightmap of the current map (shown in the fine relief mode). */
+  setFineTerrain(fine: FineTerrain | null): void {
+    this.fine = fine;
+    this.fineSprite?.destroy(true);
+    this.fineSprite = null;
+    this.updateFine();
+  }
+
+  private updateFine(): void {
+    const show = this.mode === 'fine' && this.fine !== null;
+    if (show && !this.fineSprite) {
+      this.fineSprite = fineReliefSprite(this.fine!, this.shading);
+      this.root.addChildAt(this.fineSprite, this.root.getChildIndex(this.terrain) + 1);
+    }
+    if (this.fineSprite) this.fineSprite.visible = show;
+    this.coast.visible = !show;
   }
 
   /** Show a season (or the typical summer, with null). Call seasonChanged() after the simulation moves. */
@@ -264,6 +290,7 @@ export class MapView {
     const sim = this.season;
     switch (this.mode) {
       case 'relief':
+      case 'fine':
         return landColor(map.ground[i]!);
       case 'temperature':
         return temperatureColor(sim ? sim.temperature[i]! : map.temperature[i]!);
