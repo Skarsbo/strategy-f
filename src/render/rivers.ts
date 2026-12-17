@@ -1,5 +1,6 @@
 import type { Graphics } from 'pixi.js';
-import { edgeCornerIndices, hexCorners, hexToPixel } from '../core/hex';
+import { hexToPixel } from '../core/hex';
+import { riverCrossing, riverJunction } from '../core/riverGeometry';
 import { DRY, HexMap } from '../core/map';
 
 /** Placid rivers: dark, like water seen from the air. */
@@ -93,15 +94,7 @@ export class Rivers {
     if (flow) this.flowNow = flow;
     const now = this.flowNow;
     g.clear();
-    // Smallest stream shown at this zoom: catchment STREAM_SPACING_PX across on screen.
-    const spacingKm = STREAM_SPACING_PX / scale;
-    const visibleFlow = Math.max(this.layoutMinFlow, RUNOFF_M3S_PER_KM2 * spacingKm * spacingKm);
-    const look = (flow: number): { width: number; alpha: number } => {
-      const fade = smoothstep(visibleFlow * 0.5, visibleFlow * 1.5, flow);
-      const px = Math.min(MAX_PX, REF_PX * Math.pow(flow / REF_FLOW, WIDTH_EXPONENT));
-      const physicalKm = (WIDTH_M_PER_SQRT_FLOW * Math.sqrt(flow)) / 1000;
-      return { width: Math.max(Math.max(1, px) / scale, physicalKm), alpha: fade * Math.min(1, px) };
-    };
+    const look = (flow: number) => riverStroke(flow, scale, this.layoutMinFlow);
     // Paths are sorted small to large so larger rivers are drawn on top at confluences.
     for (const p of this.paths) {
       const { width, alpha } = look(now[p.tile]!);
@@ -123,6 +116,24 @@ export class Rivers {
   }
 }
 
+/**
+ * Line width (world units) and opacity for a river of this flow at this zoom
+ * (screen px per km). Streams down to `minFlow` fade in as the zoom makes their
+ * catchment STREAM_SPACING_PX across on screen.
+ */
+export function riverStroke(flow: number, scale: number, minFlow: number): { width: number; alpha: number } {
+  const spacingKm = STREAM_SPACING_PX / scale;
+  const visibleFlow = Math.max(minFlow, RUNOFF_M3S_PER_KM2 * spacingKm * spacingKm);
+  const fade = smoothstep(visibleFlow * 0.5, visibleFlow * 1.5, flow);
+  const px = Math.min(MAX_PX, REF_PX * Math.pow(flow / REF_FLOW, WIDTH_EXPONENT));
+  const physicalKm = (WIDTH_M_PER_SQRT_FLOW * Math.sqrt(flow)) / 1000;
+  return { width: Math.max(Math.max(1, px) / scale, physicalKm), alpha: fade * Math.min(1, px) };
+}
+
+/** Faintest river line worth drawing (opacity). */
+export const MIN_RIVER_ALPHA = MIN_ALPHA;
+export { RIVER_COLOR, MIN_STREAM_FLOW };
+
 function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -137,29 +148,13 @@ function layout(map: HexMap, size: number, minFlow: number): Path[] {
   const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
   const center = (i: number) => hexToPixel(map.q[i]!, map.r[i]!, size);
 
-  const junction = (i: number): Vec => {
-    const c = center(i);
-    const a = hash(i, 1) * Math.PI * 2;
-    const r = hash(i, 2) * 0.28 * size;
-    return { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r };
-  };
+  const junction = (i: number): Vec => riverJunction(map, i, size);
 
   /** Where the river from i to its neighbour j crosses their shared edge, and its direction there. */
   const crossing = (i: number, j: number): { p: Vec; dir: Vec } => {
-    const d = directionTo(map, i, j);
     const ci = center(i);
     const cj = center(j);
-    const corners = hexCorners(ci.x, ci.y, size);
-    const [a, b] = edgeCornerIndices(d);
-    // Between 30% and 70% of the way along the edge.
-    const t = 0.3 + 0.4 * hash(Math.min(i, j), Math.max(i, j) + 7);
-    return {
-      p: {
-        x: corners[2 * a]! + (corners[2 * b]! - corners[2 * a]!) * t,
-        y: corners[2 * a + 1]! + (corners[2 * b + 1]! - corners[2 * a + 1]!) * t,
-      },
-      dir: unit({ x: cj.x - ci.x, y: cj.y - ci.y }),
-    };
+    return { p: riverCrossing(map, i, j, size), dir: unit({ x: cj.x - ci.x, y: cj.y - ci.y }) };
   };
 
   // Upstream river tiles (dry or lake) feeding each tile; the largest is the main stem.
@@ -227,23 +222,7 @@ function cubic(a: Vec, b: Vec, c: Vec, d: Vec, t: number): Vec {
   };
 }
 
-function directionTo(map: HexMap, i: number, j: number): number {
-  for (let d = 0; d < 6; d++) if (map.neighbors[i * 6 + d] === j) return d;
-  throw new Error(`tiles ${i} and ${j} are not neighbours`);
-}
-
 function unit(v: Vec): Vec {
   const l = Math.hypot(v.x, v.y) || 1;
   return { x: v.x / l, y: v.y / l };
-}
-
-/** Deterministic pseudo-random number in [0, 1) from two integers. */
-function hash(a: number, b: number): number {
-  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x7feb352d);
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x846ca68b);
-  h ^= h >>> 16;
-  return (h >>> 0) / 4294967296;
 }

@@ -71,7 +71,7 @@ Map help bottom right.
 | 4i | Old shorelines after the ice age: marine clay and old beaches (small on default worlds) | done (first pass) |
 | 4j | Continuous vegetation: tree cover and broadleaf / conifer / birch shares; birch forest; blended colours | done (first pass) |
 | 4k | Natural resources: bog and lake iron, copper, clay, stone, flint, timber, peat, salt; fur animals; Resources box and map mode | done (first pass) |
-| 4l | Fine heightmap under the tiles (250 m cells): smooth interpolation, shores halfway between tiles, sub-tile noise; "Fine relief (test)" map mode | step 1 of 3 |
+| 4l | Fine heightmap under the tiles (250 m cells): smooth interpolation, shores halfway between tiles, sub-tile noise; "Fine relief (test)" map mode | steps 1–2 (heightmap, water) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
@@ -361,17 +361,42 @@ and only when needed (now: the "Fine relief (test)" map mode). About 1.4 s for 4
   tiles at the water level; land stays ≥ 0.5 m above and water ≥ 0.5 m below. Fine land share within 8 % of the
   tiles'.
 - **Detail:** fBm from the tile size down to two cells, amplitude 0.35 × the tile-scale relief (RMS step to the
-  neighbours) × roughness by soil (bare rock 1, till 0.6, clay and peat ≈ 0.1). The same noise moves the shore
-  (headlands, skerries). The open sea (only sea within reach) gets a smooth depth without detail.
+  neighbours) × roughness by soil (bare rock 1, till 0.6, clay and peat ≈ 0.1), minus inverted ridged noise
+  (creases 1.5 tiles apart) that cuts a web of V-shaped valleys so water gathers into streams; plain noise on a
+  long slope only gives parallel grid-line streams. The same fBm moves the shore (headlands, skerries). The open
+  sea (only sea within reach) gets a smooth depth without detail.
+
+### Water on the fine grid (`src/core/gen/fineWater.ts`, `render/fineLayer.ts` FineRivers)
+
+About 2.2 s more (≈ 3.8 s in all for 4.2M cells on desktop).
+1. **Major rivers** (≥ riverMinFlow) keep the tile drainage: a channel is cut from where the river enters a tile
+   (the same edge points the tile rivers use, `core/riverGeometry.ts`), through the junction near the centre, to
+   where it leaves, along the lowest-cost path (climbing above the planned bed costs 1 cell per 5 m) within the two
+   tiles; the bed falls linearly and never rises. From a lake only its biggest outflow tile gets a channel.
+   Channels are flooded first in the priority flood, so they are followed upstream from their mouths and the
+   ground beside them drains into them. Fine flow at the junctions matches the tile flow (median 0.99; ~9 % of river
+   tiles get < 30 %, where the fine catchment upstream drains elsewhere); drawn channels carry at least the tile
+   flow, so gameplay rivers always show.
+2. **Hollows** (priority flood from the sea and the map edge; 8-connected) are cut through along their way out if
+   they hold back a tile lake, lie on the tile drainage (≥ 1 m³/s; smoothing and noise dam narrow valleys) or
+   where there was no ice. Otherwise, by the yearly water balance (catchment runoff + rain on it, over open-water
+   evaporation): < 0.5 a dry hollow (filled flat), else < 2 m deep or < 0.25 km² a bog (peat, flat), else a pond,
+   seasonal if the balance is < 1. Default world: ~2,400 cut, ~1,200 bogs, ~190 ponds, a few seasonal and dry;
+   ponds 0.8 % and bog 0.2 % of the land. In the humid presets rain on a pond alone exceeds evaporation, so all
+   ponds overflow; only dry climates get seasonal ponds.
+3. **Routing:** leftover hollows are filled flat; each cell's receiver is the way the flood reached it. Hillside
+   water spreads to all lower neighbours by slope until a cell gathers 0.05 m³/s; from there (and on channels,
+   lakes, ponds and flats) it all goes to the receiver. Streams are drawn from 0.05 m³/s, traced down the
+   receivers, smoothed (moving average + Chaikin) and stroked like the tile rivers.
+4. **Tiles** get a pond share and a bog share (Water box, once the fine map is built). Not yet used by wildlife,
+   resources or movement.
 
 Next steps:
-1. **Rivers on the fine grid:** follow the tile drainage between tiles (cut a channel from where a river enters
-   a tile to where it leaves) and let the fine terrain shape the path within; pits cut through, not filled;
-   meanders as wiggles of the river line on flat valley floors. Draw rivers from these paths.
+1. Reassess the look (valley creases, bogs, ponds, streams) and the timing (move the build to a worker).
 2. **Crossing costs** between neighbouring tiles from the fine grid (slope, fords, bog, forest; summer and
    winter), for movement and roads.
-3. Build in a worker with progress; use the fine relief in the natural mode (tile colours sampled per fine
-   pixel in a shader, fine hill shading); smooth shore edges when zoomed in (now 250 m stair-steps).
+3. Use the fine relief in the natural mode (tile colours sampled per fine pixel in a shader, fine hill shading);
+   smooth shore edges when zoomed in (now 250 m stair-steps); meanders on flat valley floors.
 
 ## Ideas / open items
 

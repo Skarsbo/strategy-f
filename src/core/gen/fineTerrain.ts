@@ -1,6 +1,6 @@
 import { hexLength, hexRound, hexToPixel, SQRT3, sizeForWidth } from '../hex';
 import { DRY, OCEAN, type HexMap } from '../map';
-import { makeFbm } from '../noise';
+import { makeFbm, makeRidged } from '../noise';
 import { createRng } from '../rng';
 import { Soil } from './soil';
 
@@ -33,6 +33,10 @@ const MAX_CELLS_ACROSS = 4096;
 const KERNEL_RADIUS = 1.4;
 /** Noise amplitude as a share of the tile-scale relief (the RMS step to neighbouring tiles). */
 const NOISE_SHARE = 0.35;
+/** Depth of the valley creases, relative to the noise amplitude. */
+const VALLEY_SHARE = 1;
+/** Spacing of the biggest valley creases, in tiles. */
+const VALLEY_SPACING_TILES = 1.5;
 /** How far noise moves the shore, as a share of water (0.5 is the shore). */
 const SHORE_NOISE = 0.22;
 /** Land and water are kept at least this far (m) above and below the water level. */
@@ -54,7 +58,11 @@ const ROUGHNESS: Partial<Record<number, number>> = {
 /** Roughness of lake beds and the sea floor. */
 const WATER_ROUGHNESS = 0.4;
 
-export const FineKind = { LAND: 0, SEA: 1, LAKE: 2, OFF: 255 } as const;
+/**
+ * What a cell is. LAKE: the tile map's lakes; POND: a hollow that holds water all
+ * year; SEASONAL: a pond that dries out in summer; BOG: a hollow filled with peat.
+ */
+export const FineKind = { LAND: 0, SEA: 1, LAKE: 2, BOG: 3, POND: 4, SEASONAL: 5, OFF: 255 } as const;
 
 export interface FineTerrain {
   cellKm: number;
@@ -71,6 +79,17 @@ export interface FineTerrain {
   kind: Uint8Array;
   /** The tile each cell lies in, or -1 off the map. */
   tile: Int32Array;
+  /** Cells on the cut channels of the major rivers. */
+  channel: Uint8Array;
+  /** On channels: the tile model's flow of the river there (m³/s), else 0. */
+  channelFlow: Float32Array;
+  /** The cell each cell drains to (-1 off the map edge; sea cells for the coast). Set by applyFineWater. */
+  receiver: Int32Array;
+  /** Mean flow out of each cell (m³/s). Set by applyFineWater. */
+  flow: Float32Array;
+  /** Per tile: share of a land tile's cells that are ponds, and bog. Set by applyFineWater. */
+  pondShare: Float32Array;
+  bogShare: Float32Array;
 }
 
 export interface FineParams {
@@ -179,6 +198,10 @@ export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_
   // Octaves from the tile size down to two cells.
   const octaves = Math.max(1, Math.ceil(Math.log2(p.tileSizeKm / (2 * cellKm))) + 1);
   const fbm = makeFbm(rng.fork('noise'), { octaves, gain: 0.5 });
+  // Valleys: ridged noise turned upside down cuts a web of connected V-shaped
+  // creases that gather water into streams (plain noise on a long slope doesn't).
+  const valleys = makeRidged(rng.fork('valleys'), { octaves: Math.max(1, octaves - 1), gain: 0.5 });
+  const valleyFreq = 1 / (VALLEY_SPACING_TILES * p.tileSizeKm);
   const freq = 1 / p.tileSizeKm;
 
   const total = width * height;
@@ -266,7 +289,7 @@ export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_
         lvl[c] = surf;
         kind[c] = sea ? FineKind.SEA : FineKind.LAKE;
       } else {
-        let g = landH + amp * noise;
+        let g = landH + amp * noise - VALLEY_SHARE * amp * valleys(wx * valleyFreq, wy * valleyFreq);
         if (wWater > 0) g = Math.max(g, waterLevel + SHORE_STEP_M);
         ground[c] = g;
         kind[c] = FineKind.LAND;
@@ -274,5 +297,21 @@ export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_
     }
   }
 
-  return { cellKm, width, height, x0, y0, ground, level: lvl, kind, tile };
+  return {
+    cellKm,
+    width,
+    height,
+    x0,
+    y0,
+    ground,
+    level: lvl,
+    kind,
+    tile,
+    channel: new Uint8Array(total),
+    channelFlow: new Float32Array(total),
+    receiver: new Int32Array(total).fill(-1),
+    flow: new Float32Array(total),
+    pondShare: new Float32Array(n),
+    bogShare: new Float32Array(n),
+  };
 }

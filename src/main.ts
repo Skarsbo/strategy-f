@@ -10,7 +10,8 @@ import {
 } from './core/params';
 import { randomSeed } from './core/rng';
 import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
-import { buildFineTerrain } from './core/gen/fineTerrain';
+import type { FineTerrain } from './core/gen/fineTerrain';
+import { buildFineMap } from './core/gen/fineWater';
 import { RESOURCE_BY_ID, type ResourceId, Resources } from './core/resources';
 import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
@@ -66,19 +67,24 @@ async function main() {
       season,
       wildlife,
       resources,
+      fine,
     });
   };
 
   let wildlife: Wildlife | null = null;
-  /** Whether the fine heightmap has been built for the current map (it is built when first shown). */
-  let fineBuilt = false;
+  /** The fine heightmap of the current map, built when first shown. */
+  let fine: FineTerrain | null = null;
   const showMode = (mode: MapMode) => {
-    if (mode === 'fine' && current && !fineBuilt) {
+    if (mode === 'fine' && current && !fine) {
       const t = performance.now();
-      const fine = buildFineTerrain(current.map, current.params);
-      fineBuilt = true;
-      console.log(`fine terrain: ${fine.width}×${fine.height} cells of ${fine.cellKm * 1000} m in ${Math.round(performance.now() - t)} ms`);
+      const built = buildFineMap(current.map, current.params);
+      fine = built.fine;
+      console.log(
+        `fine terrain: ${fine.width}×${fine.height} cells of ${fine.cellKm * 1000} m in ${Math.round(performance.now() - t)} ms`,
+        built.stats,
+      );
       view.setFineTerrain(fine);
+      updateHover();
     }
     view.setMode(mode);
   };
@@ -173,7 +179,7 @@ async function main() {
     season = null;
     timeBar.show(null, SUMMER_WEEK);
     view.setMap(current.map, params.tileSizeKm);
-    fineBuilt = false;
+    fine = null;
     if (view.currentMode === 'fine') showMode('fine');
     view.setWildlife(wildlife);
     view.setResources(resources);

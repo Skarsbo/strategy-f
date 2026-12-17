@@ -3,6 +3,7 @@ import { ROCK_INFO, type RockType } from '../core/gen/geology';
 import { Soil, SOIL_INFO, soilFertility } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
 import { snowDepthM, weekLabel, type SeasonSim } from '../core/season';
+import type { FineTerrain } from '../core/gen/fineTerrain';
 import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type Resources } from '../core/resources';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
 import { cap, fmtC, fmtDepth, fmtFlow, fmtIce, fmtM, fmtMm, fmtPct } from './format';
@@ -28,6 +29,8 @@ export interface TileContext {
   season: SeasonSim | null;
   wildlife: Wildlife | null;
   resources: Resources | null;
+  /** The fine heightmap, once built. */
+  fine: FineTerrain | null;
 }
 
 /** A box line: a label and value, a subheading, or a line of text. */
@@ -43,7 +46,7 @@ export class TileInfo {
   private readonly boxes = $<HTMLDivElement>('info-boxes');
   private readonly buttons = new Map<InfoId, HTMLButtonElement>();
   private open: InfoId | null;
-  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null };
+  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, fine: null };
   private readonly touch = window.matchMedia('(pointer: coarse)').matches;
 
   constructor() {
@@ -100,7 +103,7 @@ export class TileInfo {
       case 'terrain':
         return terrainRows(map, i);
       case 'water':
-        return waterRows(map, i, this.ctx.riverMinFlow, this.ctx.season);
+        return waterRows(map, i, this.ctx.riverMinFlow, this.ctx.season, this.ctx.fine);
       case 'climate':
         return climateRows(map, i, this.ctx.season);
       case 'wildlife':
@@ -213,7 +216,7 @@ function fertilityLabel(f: number): string {
   return f < 0.12 ? 'barren' : f < 0.3 ? 'poor' : f < 0.5 ? 'fair' : f < 0.7 ? 'good' : 'rich';
 }
 
-function waterRows(map: HexMap, i: number, riverMinFlow: number, season: SeasonSim | null): Row[] {
+function waterRows(map: HexMap, i: number, riverMinFlow: number, season: SeasonSim | null, fine: FineTerrain | null): Row[] {
   const wb = map.waterBody[i]!;
   const rows: Row[] = [];
   if (wb === DRY) {
@@ -226,6 +229,12 @@ function waterRows(map: HexMap, i: number, riverMinFlow: number, season: SeasonS
     const f = map.flow[i]!;
     const kind = wb !== DRY ? 'Outflow' : f >= riverMinFlow ? 'River' : f >= 0.2 ? 'Stream' : 'Runoff';
     rows.push([kind, fmtFlow(f)]);
+  }
+  if (fine && wb === DRY) {
+    const pond = fine.pondShare[i]!;
+    const bog = fine.bogShare[i]!;
+    if (pond >= 0.01) rows.push(['Ponds', `${Math.round(pond * 100)}% of the tile`]);
+    if (bog >= 0.01) rows.push(['Bog', `${Math.round(bog * 100)}% of the tile`]);
   }
   if (map.waterfall[i]! > 0) rows.push(['Waterfall', `${fmtM(map.waterfall[i]!)} (hanging valley)`]);
   if (season && season.shownWeek >= 0) {

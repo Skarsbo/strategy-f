@@ -19,7 +19,7 @@ import {
   temperatureColor,
   waterColor,
 } from './palette';
-import { fineReliefSprite } from './fineLayer';
+import { FineRivers, fineReliefSprite } from './fineLayer';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
 import { hillshade } from './shading';
@@ -58,6 +58,9 @@ export class MapView {
   /** Fine heightmap and its picture, for the fine relief mode. */
   private fine: FineTerrain | null = null;
   private fineSprite: Sprite | null = null;
+  private fineRivers: FineRivers | null = null;
+  private fineRiverLines = new Graphics();
+  private riversWanted = true;
   private grid = new Graphics();
   private coast = new Graphics();
   private rivers = new Graphics();
@@ -74,7 +77,7 @@ export class MapView {
   private mode: MapMode = 'natural';
 
   constructor() {
-    this.root.addChild(this.terrain, this.coast, this.rivers, this.ice, this.grid, this.highlight);
+    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.highlight);
     this.ice.visible = false;
   }
 
@@ -103,6 +106,7 @@ export class MapView {
   setScale(scale: number): void {
     this.scale = scale;
     this.riverPaths?.draw(this.rivers, scale);
+    if (this.fineRiverLines.visible) this.fineRivers?.draw(this.fineRiverLines, scale);
     this.gridLegible = this.size * Math.sqrt(3) * scale >= 7;
     this.grid.visible = this.gridWanted && this.gridLegible;
   }
@@ -117,7 +121,8 @@ export class MapView {
   }
 
   setRiversVisible(visible: boolean): void {
-    this.rivers.visible = visible;
+    this.riversWanted = visible;
+    this.updateFine();
   }
 
   /** Relief shading of the land; redraws the terrain. */
@@ -128,7 +133,11 @@ export class MapView {
       this.drawTerrain();
       this.drawIce();
     }
-    if (this.fineSprite) this.setFineTerrain(this.fine);
+    if (this.fineSprite) {
+      this.fineSprite.destroy(true);
+      this.fineSprite = null;
+      this.updateFine();
+    }
   }
 
   setMode(mode: MapMode): void {
@@ -143,6 +152,8 @@ export class MapView {
     this.fine = fine;
     this.fineSprite?.destroy(true);
     this.fineSprite = null;
+    this.fineRivers = null;
+    this.fineRiverLines.clear();
     this.updateFine();
   }
 
@@ -154,6 +165,12 @@ export class MapView {
     }
     if (this.fineSprite) this.fineSprite.visible = show;
     this.coast.visible = !show;
+    this.rivers.visible = this.riversWanted && !show;
+    this.fineRiverLines.visible = this.riversWanted && show;
+    if (show && this.riversWanted) {
+      this.fineRivers ??= new FineRivers(this.fine!);
+      this.fineRivers.draw(this.fineRiverLines, this.scale);
+    }
   }
 
   /** Show a season (or the typical summer, with null). Call seasonChanged() after the simulation moves. */
@@ -209,7 +226,7 @@ export class MapView {
   }
 
   get riversVisible(): boolean {
-    return this.rivers.visible;
+    return this.riversWanted;
   }
 
   get gridVisible(): boolean {
