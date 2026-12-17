@@ -20,7 +20,7 @@ import {
   temperatureColor,
   waterColor,
 } from './palette';
-import { shorePatches, shorePath } from './coast';
+import { Shores } from './coast';
 import { FineRivers, fineReliefSprite } from './fineLayer';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
@@ -72,6 +72,7 @@ export class MapView {
   private size = 1;
   private tileKm = 1;
   private riverPaths: Rivers | null = null;
+  private shores: Shores | null = null;
   private scale = 1;
   private gridWanted = true;
   private gridLegible = true;
@@ -107,6 +108,7 @@ export class MapView {
    */
   setScale(scale: number): void {
     this.scale = scale;
+    if (this.shores?.update(this.size * Math.sqrt(3) * scale)) this.reshapeShores();
     this.riverPaths?.draw(this.rivers, scale);
     if (this.fineRiverLines.visible) this.fineRivers?.draw(this.fineRiverLines, scale);
     this.gridLegible = this.size * Math.sqrt(3) * scale >= 7;
@@ -253,6 +255,21 @@ export class MapView {
     g.poly(hexCorners(x, y, this.size)).stroke({ width: 2 * pixel, color: 0xffffff, alpha: 0.9 });
   }
 
+  /** The zoom changed the shores: move the water strips, the shore lines and the river mouths. */
+  private reshapeShores(): void {
+    const shores = this.shores!;
+    this.terrainMesh?.setPatchPositions(shores.patches().positions);
+    this.drawCoast();
+    this.riverPaths?.setShores(shores.lines);
+    this.riverPaths?.draw(this.rivers, this.scale, undefined, true);
+  }
+
+  private drawCoast(): void {
+    this.coast.clear();
+    this.shores?.path(this.coast);
+    this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
+  }
+
   private drawTerrain(): void {
     // The species as it is this week (migrants move), or over the year without seasons.
     this.wildDensity =
@@ -350,11 +367,12 @@ export class MapView {
     this.ice.clear();
     this.highlight.clear();
 
-    // Shores lie a little inside the land tiles: the water's edge is drawn over them.
-    const shores = shoreEdges(map, s, this.tileKm);
-    const center = (i: number) => hexToPixel(map.q[i]!, map.r[i]!, s);
+    // Shores lie a little inside the land tiles (when zoomed in): the water's edge is drawn over them.
+    const edges = shoreEdges(map, s, this.tileKm);
+    this.shores = new Shores(edges, (i) => hexToPixel(map.q[i]!, map.r[i]!, s));
+    this.shores.update(this.size * Math.sqrt(3) * this.scale);
     this.terrainMesh?.destroy();
-    this.terrainMesh = new TerrainMesh(map, s, shorePatches(shores, center));
+    this.terrainMesh = new TerrainMesh(map, s, this.shores.patches());
     this.terrain.addChild(this.terrainMesh.mesh);
     this.relief = new Float32Array(map.count);
     for (let i = 0; i < map.count; i++) this.relief[i] = map.isWater(i) ? 1 : hillshade(map, i, this.tileKm);
@@ -365,12 +383,12 @@ export class MapView {
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
       this.grid.poly(hexCorners(x, y, s));
     }
-    this.grid.stroke({ color: 0x000000, alpha: 0.09, pixelLine: true });
+    this.grid.stroke({ color: 0x000000, alpha: 0.16, pixelLine: true });
 
-    shorePath(this.coast, shores);
-    this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
+    this.drawCoast();
 
-    this.riverPaths = new Rivers(map, s, this.tileKm, shores);
+    this.riverPaths = new Rivers(map, s, this.tileKm, edges);
+    this.riverPaths.setShores(this.shores.lines);
     this.riverPaths.draw(this.rivers, this.scale);
 
     this.drawIce();

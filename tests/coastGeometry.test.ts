@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { firstCrossing, ruggedness, shoreEdges } from '../src/core/coastGeometry';
+import { firstCrossing, ruggedness, shoreEdges, shoreLine } from '../src/core/coastGeometry';
 import { generateMap } from '../src/core/gen';
 import { hexToPixel, pixelToHex, sizeForWidth } from '../src/core/hex';
 import { DEFAULT_PARAMS } from '../src/core/params';
+import { Rivers } from '../src/render/rivers';
 
 describe('shorelines', () => {
   const tileKm = 10;
@@ -56,6 +57,46 @@ describe('shorelines', () => {
     expect(Math.min(...r)).toBeGreaterThanOrEqual(0);
     expect(Math.max(...r)).toBeLessThanOrEqual(1);
     expect(Math.max(...r) - Math.min(...r)).toBeGreaterThan(0.4);
+  });
+
+  it('is the tile edge with no inset, and the full shoreline at full detail', () => {
+    for (const e of edges.slice(0, 50)) {
+      expect(shoreLine(e, 0, () => 1)).toEqual(e.outer);
+      const full = shoreLine(e, 1, () => 1);
+      e.inner.forEach((v, k) => expect(full[k]).toBeCloseTo(v, 9));
+    }
+  });
+
+  it('starts and ends rivers at the shore, not the tile edge', () => {
+    const rivers = new Rivers(map, size, tileKm, edges);
+    const lines = edges.map((e) => shoreLine(e, 1, () => 1));
+    rivers.setShores(lines);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const paths = (rivers as any).paths as { pts: number[]; raw: number[]; startShore: number; endShore: number }[];
+    const onLine = (x: number, y: number, line: number[]) => {
+      for (let k = 0; k + 3 < line.length; k += 2) {
+        const [ax, ay, bx, by] = [line[k]!, line[k + 1]!, line[k + 2]!, line[k + 3]!];
+        const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+        if (Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y) < 1e-6) return true;
+      }
+      return false;
+    };
+    let starts = 0;
+    let ends = 0;
+    for (const p of paths) {
+      if (p.startShore >= 0) {
+        starts++;
+        expect(onLine(p.pts[0]!, p.pts[1]!, lines[p.startShore]!)).toBe(true);
+        expect(p.pts[0]).not.toBe(p.raw[0]);
+      }
+      if (p.endShore >= 0) {
+        ends++;
+        const n = p.pts.length;
+        expect(onLine(p.pts[n - 2]!, p.pts[n - 1]!, lines[p.endShore]!)).toBe(true);
+      }
+    }
+    expect(starts).toBeGreaterThan(0);
+    expect(ends).toBeGreaterThan(10);
   });
 
   it('finds where a line crosses a polyline', () => {

@@ -47,8 +47,13 @@ interface Vec {
 }
 
 interface Path {
-  /** Sampled curve, flat x,y pairs. */
+  /** The line as drawn now (cut at the shore), flat x,y pairs. */
   pts: number[];
+  /** The whole line, from edge to edge. */
+  raw: number[];
+  /** Shore edges (indices into the shores) where the path starts out of a lake or ends in water; -1 if none. */
+  startShore: number;
+  endShore: number;
   /** Tile whose outflow this stretch carries. */
   tile: number;
   /** Its yearly mean flow (m³/s), for drawing order. */
@@ -65,6 +70,8 @@ interface Path {
  * Every dry tile whose outflow is at least `minFlow` (m³/s) carries a river; smaller
  * streams, down to a few tiles' catchment, are laid out too and fade in as the zoom
  * makes them legible.
+ * Rivers are cut where they meet the drawn shore (`setShores`).
+ *
  * Within a tile a river runs from where it enters (a point on the shared edge)
  * to a junction near the tile centre, then out across the edge towards its
  * downstream tile. Junctions and edge crossings are nudged by a per-tile hash,
@@ -83,6 +90,16 @@ export class Rivers {
     this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
     this.paths = layout(map, size, tileSizeKm, this.layoutMinFlow, shores);
     this.flowNow = map.flow;
+  }
+
+  /** Cut the rivers at the shorelines as now drawn (one line per shore edge given to the constructor). */
+  setShores(lines: number[][]): void {
+    for (const p of this.paths) {
+      let pts = p.raw;
+      if (p.startShore >= 0) pts = reversePath(clipEnd(reversePath(pts), lines[p.startShore]!));
+      if (p.endShore >= 0) pts = clipEnd(pts, lines[p.endShore]!);
+      p.pts = pts;
+    }
   }
 
   /** Number of laid-out stretches (rivers and streams). */
@@ -150,8 +167,8 @@ function polyline(g: Graphics, pts: number[], from: number, to: number): void {
 
 function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, shores: ShoreEdge[]): Path[] {
   const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
-  const shoreline = new Map<number, number[]>();
-  for (const e of shores) shoreline.set(e.tile * 6 + e.dir, e.inner);
+  const shoreline = new Map<number, number>();
+  shores.forEach((e, n) => shoreline.set(e.tile * 6 + e.dir, n));
   const dirTo = (i: number, j: number) => {
     for (let d = 0; d < 6; d++) if (map.neighbors[i * 6 + d] === j) return d;
     return -1;
@@ -173,19 +190,17 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
     const J = riverJunction(map, j, size);
     const rug = ruggedness(map, j, tileSizeKm);
     for (const i of inflows.get(j) ?? []) {
-      let pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
+      const pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
       // Out of a lake: from its shore.
-      const shore = map.isWater(i) ? shoreline.get(j * 6 + dirTo(j, i)) : undefined;
-      if (shore) pts = clipEnd(pts.reverse(), shore).reverse();
-      paths.push({ pts, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
+      const startShore = map.isWater(i) ? (shoreline.get(j * 6 + dirTo(j, i)) ?? -1) : -1;
+      paths.push({ pts, raw: pts, startShore, endShore: -1, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
     const k = map.downstream[j]!;
     if (k < 0) continue;
-    let pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
+    const pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
     // Into the sea or a lake: to its shore.
-    const shore = map.isWater(k) ? shoreline.get(j * 6 + dirTo(j, k)) : undefined;
-    if (shore) pts = clipEnd(pts, shore);
-    paths.push({ pts, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
+    const endShore = map.isWater(k) ? (shoreline.get(j * 6 + dirTo(j, k)) ?? -1) : -1;
+    paths.push({ pts, raw: pts, startShore: -1, endShore, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
   }
 
   paths.sort((a, b) => a.flow - b.flow);
@@ -219,6 +234,13 @@ function clipEnd(pts: number[], line: number[]): number[] {
     if (t >= 0) return [...pts.slice(0, 2 * m), ex + (px - ex) * t, ey + (py - ey) * t];
   }
   return pts;
+}
+
+/** A path (flat x,y pairs) run the other way. */
+function reversePath(pts: number[]): number[] {
+  const out: number[] = [];
+  for (let k = pts.length - 2; k >= 0; k -= 2) out.push(pts[k]!, pts[k + 1]!);
+  return out;
 }
 
 /** The part of a path between two shares of its length. */

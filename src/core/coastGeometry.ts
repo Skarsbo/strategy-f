@@ -49,8 +49,30 @@ export interface ShoreEdge {
   water: number;
   /** Points along the tile edge, flat x,y pairs, from corner to corner. */
   outer: number[];
-  /** The shoreline, as many points as `outer`, each inland of its partner. */
+  /** The shoreline in full detail, as many points as `outer`, each inland of its partner. */
   inner: number[];
+  /** The same without the jagged points: a straight line between its ends. */
+  base: number[];
+  /** Order in which each point's jag appears as detail grows (0 first); -1 for the two ends. */
+  rank: number[];
+}
+
+/**
+ * The shoreline drawn at a level of detail: `inset` (0–1) moves it from the
+ * tile edge to its place inside the tile, and `jag(rank)` (0–1) brings in each
+ * jagged point by its rank. With inset 0 the shore is the tile edge itself.
+ */
+export function shoreLine(e: ShoreEdge, inset: number, jag: (rank: number) => number): number[] {
+  const out = new Array<number>(e.inner.length);
+  for (let k = 0; k < e.inner.length; k += 2) {
+    const r = e.rank[k / 2]!;
+    const m = r < 0 ? 1 : jag(r);
+    const x = e.base[k]! + (e.inner[k]! - e.base[k]!) * m;
+    const y = e.base[k + 1]! + (e.inner[k + 1]! - e.base[k + 1]!) * m;
+    out[k] = e.outer[k]! + (x - e.outer[k]!) * inset;
+    out[k + 1] = e.outer[k + 1]! + (y - e.outer[k + 1]!) * inset;
+  }
+  return out;
 }
 
 /**
@@ -123,7 +145,7 @@ function edgeStrip(
   rug: number,
   cx: number,
   cy: number,
-): { outer: number[]; inner: number[] } {
+): { outer: number[]; inner: number[]; base: number[]; rank: number[] } {
   const ax = corners[2 * a]!;
   const ay = corners[2 * a + 1]!;
   const bx = corners[2 * b]!;
@@ -139,6 +161,7 @@ function edgeStrip(
   const jag = (0.25 + 0.75 * rug) * base;
   const outer = [ax, ay];
   const inner = [ia[0], ia[1]];
+  const straight = [ia[0], ia[1]];
   const seed = tile * 6 + dir;
   for (let k = 1; k <= between; k++) {
     const t = (k + 0.6 * (hash(seed, 2 * k) - 0.5)) / (between + 1);
@@ -151,10 +174,16 @@ function edgeStrip(
     const depth = Math.min(MAX_DEPTH * apothem, Math.max(MIN_DEPTH * base, baseDepth + jag * (2 * hash(seed, 2 * k + 1) - 1)));
     outer.push(ox, oy);
     inner.push(ox + nx * depth, oy + ny * depth);
+    straight.push(px, py);
   }
   outer.push(bx, by);
   inner.push(ib[0], ib[1]);
-  return { outer, inner };
+  straight.push(ib[0], ib[1]);
+  // Jags appear in a shuffled order, so detail doesn't sweep along the edge.
+  const order = Array.from({ length: between }, (_, k) => k).sort((p, q) => hash(seed, 100 + p) - hash(seed, 100 + q));
+  const rank = new Array<number>(between + 2).fill(-1);
+  order.forEach((k, r) => (rank[k + 1] = r));
+  return { outer, inner, base: straight, rank };
 }
 
 function smoothstep(a: number, b: number, x: number): number {

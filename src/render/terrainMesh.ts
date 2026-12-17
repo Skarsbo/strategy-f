@@ -23,6 +23,7 @@ export class TerrainMesh {
   private readonly data: Uint8Array;
   private readonly source: BufferImageSource;
   private readonly count: number;
+  private readonly geometry: MeshGeometry;
 
   constructor(map: HexMap, size: number, patches: TilePatches = { positions: [], tiles: [] }) {
     const n = map.count;
@@ -62,8 +63,14 @@ export class TerrainMesh {
       scaleMode: 'nearest',
       autoGenerateMipmaps: false,
     });
-    const geometry = new MeshGeometry({ positions, uvs, indices });
-    this.mesh = new Mesh({ geometry, texture: new Texture({ source: this.source }) });
+    this.geometry = new MeshGeometry({ positions, uvs, indices });
+    this.mesh = new Mesh({ geometry: this.geometry, texture: new Texture({ source: this.source }) });
+  }
+
+  /** Move the patches (as many vertices as they were made with, in the same order). */
+  setPatchPositions(positions: number[]): void {
+    this.geometry.positions.set(positions, this.count * 12);
+    this.geometry.getBuffer('aPosition').update();
   }
 
   /** Recolour every tile (`color` gives 0xRRGGBB) and upload. */

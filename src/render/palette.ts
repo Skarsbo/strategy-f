@@ -21,16 +21,16 @@ const LAND: readonly Stop[] = [
  * as one surface and stands apart from the greens and browns of the land.
  */
 const WATER: readonly Stop[] = [
-  [0, 0x2c5581],
-  [100, 0x264d78],
-  [1000, 0x224770],
-  [4000, 0x1e426a],
+  [0, 0x24466a],
+  [100, 0x1f3f62],
+  [1000, 0x1c3a5c],
+  [4000, 0x193657],
 ];
 
 /** Lakes: fresh water, a little greener than the sea. Keyed by depth (m). */
 const LAKE: readonly Stop[] = [
-  [0, 0x315e7f],
-  [200, 0x285274],
+  [0, 0x284d68],
+  [200, 0x21435f],
 ];
 
 /** Glacier ice at the glacial maximum, keyed by thickness (m): whiter when thin, bluer when thick. */

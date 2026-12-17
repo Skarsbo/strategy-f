@@ -32,7 +32,10 @@
   mesh in their water tile's colour (seasons and map modes follow). Shores are straight segments with 1–4 jagged
   points per edge by ruggedness (soil: rock and moraine rough, clay and sand smooth; and the rise from the water).
   Where two land tiles meet the water at a corner both shores reach their shared edge at the same point; where a
-  land tile's corner has water on both sides the shore cuts across it. Rivers are straight segments too: edge
+  land tile's corner has water on both sides the shore cuts across it. Detail follows the zoom (`render/coast.ts`):
+  while a tile is < 24 px wide on screen the shore is the tile edge; by 64 px it has moved fully in, and the jagged
+  points come in one at a time (in a shuffled order) as tiles grow from ~50 to ~240 px. The strips are moved by
+  rewriting the patch vertices; rivers are cut again at the shore as drawn. Rivers are straight segments too: edge
   crossing → 1–3 bends → junction near the centre → bends → next edge, more winding on rugged ground, and they end
   and start at the drawn shore.
 - **Land colours:** hypsometric tint by altitude (`palette.ts`), with Lambertian hill shading (`shading.ts`, toggle: H).
