@@ -59,7 +59,7 @@ function isWater(k: number): boolean {
 
 /** A new stroke starts where the flow has grown by this factor, so width grows downstream. */
 const WIDEN = 1.3;
-/** Tributaries shorter than this (cells) are left out. */
+/** Unbranched tributaries with fewer cells than this are left out. */
 const MIN_STUB_POINTS = 4;
 
 interface Piece {
@@ -68,11 +68,13 @@ interface Piece {
 }
 
 /**
- * Streams and rivers traced down the fine drainage: from every cell with
- * enough flow, along the cells it drains to, until the water reaches a lake or
- * the sea or joins a stream already traced. Lines are smoothed (the grid only
- * knows eight directions) and drawn like the tile rivers. The cut channels of
- * the major rivers carry at least the tile model's flow.
+ * Streams and rivers traced down the fine drainage and drawn like the tile
+ * rivers. The network is split into stretches: each runs from a source (or a
+ * lake outlet) down through the cells where it is the biggest inflow, and ends
+ * where it joins a bigger stream, a lake or the sea. Stretches are smoothed
+ * (the grid only knows eight directions) from the biggest down, and each
+ * tributary ends exactly on the smoothed line of the stream it joins. The cut
+ * channels of the major rivers carry at least the tile model's flow.
  */
 export class FineRivers {
   private pieces: Piece[] = [];
@@ -81,44 +83,96 @@ export class FineRivers {
   constructor(f: FineTerrain) {
     const { width: W, kind, receiver, flow, channelFlow } = f;
     const n = kind.length;
-    const shown = (c: number) => (kind[c] === FineKind.LAND || kind[c] === FineKind.BOG) && show(c) >= MIN_STREAM_FLOW;
     const show = (c: number) => Math.max(flow[c]!, channelFlow[c]!);
-    const hasUp = new Uint8Array(n);
+    const shown = (c: number) => (kind[c] === FineKind.LAND || kind[c] === FineKind.BOG) && show(c) >= MIN_STREAM_FLOW;
+    // Each shown cell's biggest shown inflow, and each one's biggest inflow from a lake (its outlet).
+    const main = new Int32Array(n).fill(-1);
+    const fromWater = new Int32Array(n).fill(-1);
     for (let c = 0; c < n; c++) {
-      if (!shown(c)) continue;
       const r = receiver[c]!;
-      if (r >= 0) hasUp[r] = 1;
+      if (r < 0 || !shown(r)) continue;
+      if (shown(c)) {
+        if (main[r]! < 0 || show(c) > show(main[r]!)) main[r] = c;
+      } else if (isWater(kind[c]!) && (fromWater[r]! < 0 || flow[c]! > flow[fromWater[r]!]!)) {
+        fromWater[r] = c;
+      }
     }
-    const done = new Uint8Array(n);
+    // Stretches: from each cell without a shown inflow down to where it stops being the main inflow.
+    interface Stretch {
+      cells: number[];
+      /** The cell it ends on (a bigger stream, water or a sink), or -1. */
+      end: number;
+      flow: number;
+    }
+    const stretches: Stretch[] = [];
+    const owner = new Int32Array(n).fill(-1);
+    for (let h = 0; h < n; h++) {
+      if (!shown(h) || main[h]! >= 0) continue;
+      const cells: number[] = [];
+      let c = h;
+      let end = -1;
+      for (;;) {
+        owner[c] = stretches.length;
+        cells.push(c);
+        const r = receiver[c]!;
+        if (r < 0) break;
+        if (!shown(r) || main[r] !== c) {
+          end = r;
+          break;
+        }
+        c = r;
+      }
+      stretches.push({ cells, end, flow: show(c) });
+    }
+    const branched = new Uint8Array(stretches.length);
+    for (const s of stretches) if (s.end >= 0 && owner[s.end]! >= 0) branched[owner[s.end]!] = 1;
+
     const at = (c: number): [number, number] => {
       const x = c % W;
       return [f.x0 + x * f.cellKm, f.y0 + ((c - x) / W) * f.cellKm];
     };
-    for (let s = 0; s < n; s++) {
-      if (!shown(s) || hasUp[s]) continue;
+    // Smoothed position of every drawn cell, so tributaries can end on it.
+    const pos = new Float64Array(2 * n);
+    const placed = new Uint8Array(n);
+    const order = stretches.map((_, k) => k).sort((a, b) => stretches[b]!.flow - stretches[a]!.flow);
+    for (const k of order) {
+      const s = stretches[k]!;
+      const joins = s.end >= 0 && owner[s.end]! >= 0;
+      // Skip stubs: hillside cells that only just gather enough water beside a bigger stream.
+      if (joins && !branched[k] && s.cells.length < MIN_STUB_POINTS) continue;
       const pts: number[] = [];
       const flows: number[] = [];
-      let c = s;
-      for (;;) {
-        const [x, y] = at(c);
-        pts.push(x, y);
-        flows.push(show(c));
-        if (done[c] || !shown(c)) break;
-        done[c] = 1;
-        const r = receiver[c]!;
-        if (r < 0) break;
-        c = r;
+      const head = fromWater[s.cells[0]!]!;
+      if (head >= 0) {
+        pts.push(...at(head));
+        flows.push(show(s.cells[0]!));
       }
-      // Skip stubs: hillside cells that only just gather enough water beside a bigger stream.
-      if (flows.length < MIN_STUB_POINTS && done[c] && c !== s) continue;
+      for (const c of s.cells) {
+        pts.push(...at(c));
+        flows.push(show(c));
+      }
+      if (joins && placed[s.end]) {
+        pts.push(pos[2 * s.end]!, pos[2 * s.end + 1]!);
+        flows.push(s.flow);
+      } else if (s.end >= 0) {
+        pts.push(...at(s.end));
+        flows.push(s.flow);
+      }
       if (flows.length < 2) continue;
-      const sm = chaikin(average(average({ pts, flows })));
+      const avg = average(average({ pts, flows }));
+      const off = head >= 0 ? 1 : 0;
+      for (let j = 0; j < s.cells.length; j++) {
+        pos[2 * s.cells[j]!] = avg.pts[2 * (j + off)]!;
+        pos[2 * s.cells[j]! + 1] = avg.pts[2 * (j + off) + 1]!;
+        placed[s.cells[j]!] = 1;
+      }
+      const sm = chaikin(avg);
       // One stroke per stretch of similar width (overlapping strokes of faint streams would show beads).
       let k0 = 0;
-      for (let k = 1; k < sm.flows.length; k++) {
-        if (k === sm.flows.length - 1 || sm.flows[k]! > sm.flows[k0]! * WIDEN) {
-          this.pieces.push({ pts: sm.pts.slice(2 * k0, 2 * (k + 1)), flow: sm.flows[k]! });
-          k0 = k;
+      for (let j = 1; j < sm.flows.length; j++) {
+        if (j === sm.flows.length - 1 || sm.flows[j]! > sm.flows[k0]! * WIDEN) {
+          this.pieces.push({ pts: sm.pts.slice(2 * k0, 2 * (j + 1)), flow: sm.flows[j]! });
+          k0 = j;
         }
       }
     }

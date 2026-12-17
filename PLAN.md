@@ -26,6 +26,15 @@
   mesh would help if it shows on phones.
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
+- **Shores and rivers are drawn in a flat vector style** (`core/coastGeometry.ts`, `render/coast.ts`): a tile is
+  land or water, but the water's edge lies a little inside the land tile (16 % ± 6 % of the hex size in from each
+  edge facing water), so a boat pulled up on the shore is on a land tile. The strips are patches of the terrain
+  mesh in their water tile's colour (seasons and map modes follow). Shores are straight segments with 1–4 jagged
+  points per edge by ruggedness (soil: rock and moraine rough, clay and sand smooth; and the rise from the water).
+  Where two land tiles meet the water at a corner both shores reach their shared edge at the same point; where a
+  land tile's corner has water on both sides the shore cuts across it. Rivers are straight segments too: edge
+  crossing → 1–3 bends → junction near the centre → bends → next edge, more winding on rugged ground, and they end
+  and start at the drawn shore.
 - **Land colours:** hypsometric tint by altitude (`palette.ts`), with Lambertian hill shading (`shading.ts`, toggle: H).
   The slope is a least-squares plane through all six neighbours in metres per metre, so a hillside shades the same at
   any tile size; sun from the north-west at 45°, ×3 vertical exaggeration. Relief reads well at 2 km tiles; at 10 km
@@ -73,6 +82,7 @@ Map help bottom right.
 | 4k | Natural resources: bog and lake iron, copper, clay, stone, flint, timber, peat, salt; fur animals; Resources box and map mode | done (first pass) |
 | 4l | Fine heightmap under the tiles (250 m cells): smooth interpolation, shores halfway between tiles, sub-tile noise; "Fine relief (test)" map mode | steps 1–2 (heightmap, water) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
+| 5b | Flat vector style: shores inside the land tiles, straight-segment rivers ending at the shore | done (first pass) |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
@@ -387,7 +397,9 @@ About 2.2 s more (≈ 3.8 s in all for 4.2M cells on desktop).
 3. **Routing:** leftover hollows are filled flat; each cell's receiver is the way the flood reached it. Hillside
    water spreads to all lower neighbours by slope until a cell gathers 0.05 m³/s; from there (and on channels,
    lakes, ponds and flats) it all goes to the receiver. Streams are drawn from 0.05 m³/s, traced down the
-   receivers, smoothed (moving average + Chaikin) and stroked like the tile rivers.
+   receivers, smoothed (moving average + Chaikin) and stroked like the tile rivers. The network is split into
+   stretches (source or lake outlet → where it joins a bigger stream, a lake or the sea), smoothed biggest first,
+   so each tributary ends exactly on the smoothed line it joins and outlets start in the lake.
 4. **Tiles** get a pond share and a bog share (Water box, once the fine map is built). Not yet used by wildlife,
    resources or movement.
 
@@ -409,7 +421,6 @@ Next steps:
 - Large high basins are filled flat with sediment before the ice age (e.g. seed gamma at 2 km): flat plains at
   ~1300 m. The terrain generator, or the fill rule, should avoid these.
 
-- Tile art with coastlines inside the tiles (see `tiles.svg`), instead of flat-coloured tiles.
 - Infiltration feeding the water table.
 - River erosion carving valleys; deltas; erosion in general.
 - Run generation in a Web Worker for very large maps.

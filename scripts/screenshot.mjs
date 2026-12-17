@@ -162,6 +162,7 @@ try {
       const { camera } = window.strategy;
       camera.zoomAt(800, 500, scale / camera.scale);
       camera.centerOn(x, y);
+      window.strategy.view.setScale(camera.scale);
     }, [vx, vy, vs]);
     await page.waitForTimeout(200);
     await page.screenshot({ path: `${base}-view.png` });
@@ -191,6 +192,7 @@ try {
       const y = size * 1.5 * m.r[best];
       camera.zoomAt(800, 500, 6 / camera.scale);
       camera.centerOn(x, y);
+      window.strategy.view.setScale(camera.scale);
     }, fall);
     await page.waitForTimeout(200);
     const name = `${base}-${fall ? 'fall' : 'river'}.png`;

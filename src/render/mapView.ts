@@ -1,6 +1,7 @@
 import { Container, Graphics, type Sprite } from 'pixi.js';
 import type { FineTerrain } from '../core/gen/fineTerrain';
-import { edgeCornerIndices, hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
+import { shoreEdges } from '../core/coastGeometry';
+import { hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
 import type { ResourceId, Resources } from '../core/resources';
@@ -19,6 +20,7 @@ import {
   temperatureColor,
   waterColor,
 } from './palette';
+import { shorePatches, shorePath } from './coast';
 import { FineRivers, fineReliefSprite } from './fineLayer';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
@@ -348,8 +350,11 @@ export class MapView {
     this.ice.clear();
     this.highlight.clear();
 
+    // Shores lie a little inside the land tiles: the water's edge is drawn over them.
+    const shores = shoreEdges(map, s, this.tileKm);
+    const center = (i: number) => hexToPixel(map.q[i]!, map.r[i]!, s);
     this.terrainMesh?.destroy();
-    this.terrainMesh = new TerrainMesh(map, s);
+    this.terrainMesh = new TerrainMesh(map, s, shorePatches(shores, center));
     this.terrain.addChild(this.terrainMesh.mesh);
     this.relief = new Float32Array(map.count);
     for (let i = 0; i < map.count; i++) this.relief[i] = map.isWater(i) ? 1 : hillshade(map, i, this.tileKm);
@@ -362,21 +367,10 @@ export class MapView {
     }
     this.grid.stroke({ color: 0x000000, alpha: 0.09, pixelLine: true });
 
-    // Shorelines: edges between land and water (sea or lake).
-    for (let i = 0; i < map.count; i++) {
-      if (map.isWater(i)) continue;
-      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
-      const c = hexCorners(x, y, s);
-      for (let d = 0; d < 6; d++) {
-        const n = map.neighbors[i * 6 + d]!;
-        if (n < 0 || !map.isWater(n)) continue;
-        const [a, b] = edgeCornerIndices(d);
-        this.coast.moveTo(c[2 * a]!, c[2 * a + 1]!).lineTo(c[2 * b]!, c[2 * b + 1]!);
-      }
-    }
+    shorePath(this.coast, shores);
     this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
 
-    this.riverPaths = new Rivers(map, s, this.tileKm);
+    this.riverPaths = new Rivers(map, s, this.tileKm, shores);
     this.riverPaths.draw(this.rivers, this.scale);
 
     this.drawIce();

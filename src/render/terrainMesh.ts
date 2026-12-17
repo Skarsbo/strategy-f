@@ -5,11 +5,18 @@ import type { HexMap } from '../core/map';
 /** Texture width (texels); one texel per tile, row by row. */
 const TEX_WIDTH = 256;
 
+/** Extra triangles coloured like a tile: flat x,y per vertex, three vertices per triangle, one tile per triangle. */
+export interface TilePatches {
+  positions: number[];
+  tiles: number[];
+}
+
 /**
  * All tiles as one mesh: six corners per tile, fanned into four triangles,
  * each tile's vertices sampling one texel of a small colour texture. Recolouring
  * the map means rewriting that texture, not rebuilding geometry, so it is cheap
- * enough to do every animation frame.
+ * enough to do every animation frame. Patches (the water along the shores) are
+ * drawn over the tiles in the colour of the tile they belong to.
  */
 export class TerrainMesh {
   readonly mesh: Mesh;
@@ -17,26 +24,34 @@ export class TerrainMesh {
   private readonly source: BufferImageSource;
   private readonly count: number;
 
-  constructor(map: HexMap, size: number) {
+  constructor(map: HexMap, size: number, patches: TilePatches = { positions: [], tiles: [] }) {
     const n = map.count;
     this.count = n;
     const height = Math.ceil(n / TEX_WIDTH);
-    const positions = new Float32Array(n * 6 * 2);
-    const uvs = new Float32Array(n * 6 * 2);
-    const indices = new Uint32Array(n * 4 * 3);
+    const extra = patches.tiles.length * 3;
+    const positions = new Float32Array((n * 6 + extra) * 2);
+    const uvs = new Float32Array((n * 6 + extra) * 2);
+    const indices = new Uint32Array(n * 4 * 3 + extra);
+    const texel = (i: number): [number, number] => [((i % TEX_WIDTH) + 0.5) / TEX_WIDTH, (Math.floor(i / TEX_WIDTH) + 0.5) / height];
     for (let i = 0; i < n; i++) {
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
       // Slightly oversized so anti-aliased edges don't leave hairline gaps.
       const c = hexCorners(x, y, size * 1.01);
       positions.set(c, i * 12);
-      const u = ((i % TEX_WIDTH) + 0.5) / TEX_WIDTH;
-      const v = (Math.floor(i / TEX_WIDTH) + 0.5) / height;
+      const [u, v] = texel(i);
       for (let k = 0; k < 6; k++) {
         uvs[i * 12 + 2 * k] = u;
         uvs[i * 12 + 2 * k + 1] = v;
       }
       const b = i * 6;
       indices.set([b, b + 1, b + 2, b, b + 2, b + 3, b, b + 3, b + 4, b, b + 4, b + 5], i * 12);
+    }
+    positions.set(patches.positions, n * 12);
+    for (let k = 0; k < extra; k++) {
+      const [u, v] = texel(patches.tiles[Math.floor(k / 3)]!);
+      uvs[(n * 6 + k) * 2] = u;
+      uvs[(n * 6 + k) * 2 + 1] = v;
+      indices[n * 12 + k] = n * 6 + k;
     }
     this.data = new Uint8Array(TEX_WIDTH * height * 4);
     this.source = new BufferImageSource({

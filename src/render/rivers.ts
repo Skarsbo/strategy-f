@@ -1,6 +1,6 @@
 import type { Graphics } from 'pixi.js';
-import { hexToPixel } from '../core/hex';
-import { riverCrossing, riverJunction } from '../core/riverGeometry';
+import { firstCrossing, ruggedness, type ShoreEdge } from '../core/coastGeometry';
+import { hash, riverCrossing, riverJunction } from '../core/riverGeometry';
 import { DRY, HexMap } from '../core/map';
 
 /** Placid rivers: dark, like water seen from the air. */
@@ -35,6 +35,11 @@ const MIN_STREAM_FLOW = 0.05;
 const WIDTH_M_PER_SQRT_FLOW = 4.5;
 /** Share of each segment next to the fall's edge drawn as white water. */
 const FALL_SHARE = 0.45;
+/** Bends between a river's junction and an edge: one on smooth ground, up to three on rugged. */
+const MAX_EXTRA_BENDS = 2;
+/** How far bends stray sideways (share of the stretch's length): on smooth and on rugged ground. */
+const BEND_SMOOTH = 0.08;
+const BEND_RUGGED = 0.18;
 
 interface Vec {
   x: number;
@@ -63,8 +68,9 @@ interface Path {
  * Within a tile a river runs from where it enters (a point on the shared edge)
  * to a junction near the tile centre, then out across the edge towards its
  * downstream tile. Junctions and edge crossings are nudged by a per-tile hash,
- * and each piece is a cubic curve whose end tangents match its neighbours', so
- * the river winds smoothly instead of zig-zagging between tile centres.
+ * and each piece is a few straight segments with bends (more, and sharper, on
+ * rugged ground), drawn in the same flat style as the shores. Rivers end and
+ * start at the drawn shoreline, inside the land tile.
  */
 export class Rivers {
   private paths: Path[] = [];
@@ -73,9 +79,9 @@ export class Rivers {
 
   private readonly layoutMinFlow: number;
 
-  constructor(map: HexMap, size: number, tileSizeKm: number) {
+  constructor(map: HexMap, size: number, tileSizeKm: number, shores: ShoreEdge[] = []) {
     this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
-    this.paths = layout(map, size, this.layoutMinFlow);
+    this.paths = layout(map, size, tileSizeKm, this.layoutMinFlow, shores);
     this.flowNow = map.flow;
   }
 
@@ -103,14 +109,12 @@ export class Rivers {
       g.stroke({ width, color: RIVER_COLOR, alpha, cap: 'round', join: 'round' });
     }
     // Waterfalls: the stretch either side of the drop, in white water.
-    const n = CURVE_STEPS + 1;
-    const k = Math.round(CURVE_STEPS * FALL_SHARE);
     for (const p of this.paths) {
       if (!p.fall) continue;
-      if (p.fall === 'end') polyline(g, p.pts, n - 1 - k, n);
-      else polyline(g, p.pts, 0, k + 1);
       const { width, alpha } = look(now[p.tile]!);
       if (alpha < MIN_ALPHA) continue;
+      const part = p.fall === 'end' ? subPath(p.pts, 1 - FALL_SHARE, 1) : subPath(p.pts, 0, FALL_SHARE);
+      polyline(g, part, 0, part.length / 2);
       g.stroke({ width, color: FALL_COLOR, alpha, cap: 'round', join: 'round' });
     }
   }
@@ -144,17 +148,13 @@ function polyline(g: Graphics, pts: number[], from: number, to: number): void {
   for (let i = from + 1; i < to; i++) g.lineTo(pts[2 * i]!, pts[2 * i + 1]!);
 }
 
-function layout(map: HexMap, size: number, minFlow: number): Path[] {
+function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, shores: ShoreEdge[]): Path[] {
   const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
-  const center = (i: number) => hexToPixel(map.q[i]!, map.r[i]!, size);
-
-  const junction = (i: number): Vec => riverJunction(map, i, size);
-
-  /** Where the river from i to its neighbour j crosses their shared edge, and its direction there. */
-  const crossing = (i: number, j: number): { p: Vec; dir: Vec } => {
-    const ci = center(i);
-    const cj = center(j);
-    return { p: riverCrossing(map, i, j, size), dir: unit({ x: cj.x - ci.x, y: cj.y - ci.y }) };
+  const shoreline = new Map<number, number[]>();
+  for (const e of shores) shoreline.set(e.tile * 6 + e.dir, e.inner);
+  const dirTo = (i: number, j: number) => {
+    for (let d = 0; d < 6; d++) if (map.neighbors[i * 6 + d] === j) return d;
+    return -1;
   };
 
   // Upstream river tiles (dry or lake) feeding each tile; the largest is the main stem.
@@ -168,61 +168,76 @@ function layout(map: HexMap, size: number, minFlow: number): Path[] {
   }
 
   const paths: Path[] = [];
-  const add = (from: Vec, fromDir: Vec, to: Vec, toDir: Vec, tile: number, fall: Path['fall']) => {
-    const len = Math.hypot(to.x - from.x, to.y - from.y) / 3;
-    const c1 = { x: from.x + fromDir.x * len, y: from.y + fromDir.y * len };
-    const c2 = { x: to.x - toDir.x * len, y: to.y - toDir.y * len };
-    // Sample the curve ourselves: Pixi's adaptive tessellation is tuned for pixel
-    // units and gives visibly straight pieces at our km scale when zoomed in.
-    const pts: number[] = [];
-    for (let k = 0; k <= CURVE_STEPS; k++) {
-      const p = cubic(from, c1, c2, to, k / CURVE_STEPS);
-      pts.push(p.x, p.y);
-    }
-    paths.push({ pts, tile, flow: map.flow[tile]!, fall });
-  };
-
   for (let j = 0; j < map.count; j++) {
     if (!isRiver(j)) continue;
-    const J = junction(j);
-    const k = map.downstream[j]!;
-    const out = k >= 0 ? crossing(j, k) : null;
-    const ins = (inflows.get(j) ?? []).sort((a, b) => map.flow[b]! - map.flow[a]!);
-    const main = ins.length > 0 ? crossing(ins[0]!, j) : null;
-
-    // Direction of flow through the junction.
-    let dirJ: Vec;
-    if (main && out) dirJ = unit({ x: out.p.x - main.p.x, y: out.p.y - main.p.y });
-    else if (out) dirJ = unit({ x: out.p.x - J.x, y: out.p.y - J.y });
-    else if (main) dirJ = unit({ x: J.x - main.p.x, y: J.y - main.p.y });
-    else continue;
-
-    for (const i of ins) {
-      const c = crossing(i, j);
-      add(c.p, c.dir, J, dirJ, i, map.waterfall[i]! > 0 ? 'start' : null);
+    const J = riverJunction(map, j, size);
+    const rug = ruggedness(map, j, tileSizeKm);
+    for (const i of inflows.get(j) ?? []) {
+      let pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
+      // Out of a lake: from its shore.
+      const shore = map.isWater(i) ? shoreline.get(j * 6 + dirTo(j, i)) : undefined;
+      if (shore) pts = clipEnd(pts.reverse(), shore).reverse();
+      paths.push({ pts, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
-    if (out) add(J, dirJ, out.p, out.dir, j, map.waterfall[j]! > 0 ? 'end' : null);
+    const k = map.downstream[j]!;
+    if (k < 0) continue;
+    let pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
+    // Into the sea or a lake: to its shore.
+    const shore = map.isWater(k) ? shoreline.get(j * 6 + dirTo(j, k)) : undefined;
+    if (shore) pts = clipEnd(pts, shore);
+    paths.push({ pts, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
   }
 
   paths.sort((a, b) => a.flow - b.flow);
   return paths;
 }
 
-const CURVE_STEPS = 16;
-
-function cubic(a: Vec, b: Vec, c: Vec, d: Vec, t: number): Vec {
-  const u = 1 - t;
-  const w0 = u * u * u;
-  const w1 = 3 * u * u * t;
-  const w2 = 3 * u * t * t;
-  const w3 = t * t * t;
-  return {
-    x: w0 * a.x + w1 * b.x + w2 * c.x + w3 * d.x,
-    y: w0 * a.y + w1 * b.y + w2 * c.y + w3 * d.y,
-  };
+/** Straight segments from a to b with a few bends to the side, fixed by `seed`. */
+function bends(a: Vec, b: Vec, rug: number, seed: number, tile: number): number[] {
+  const n = 1 + Math.round(MAX_EXTRA_BENDS * rug * hash(seed, tile));
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const side = BEND_SMOOTH + (BEND_RUGGED - BEND_SMOOTH) * rug;
+  const pts = [a.x, a.y];
+  for (let k = 1; k <= n; k++) {
+    const t = (k + 0.5 * (hash(seed, 2 * k) - 0.5)) / (n + 1);
+    const o = side * (2 * hash(seed, 2 * k + 1) - 1);
+    pts.push(a.x + dx * t - dy * o, a.y + dy * t + dx * o);
+  }
+  pts.push(b.x, b.y);
+  return pts;
 }
 
-function unit(v: Vec): Vec {
-  const l = Math.hypot(v.x, v.y) || 1;
-  return { x: v.x / l, y: v.y / l };
+/** Cut a path (flat x,y pairs) where it first reaches `line` coming back from its end. */
+function clipEnd(pts: number[], line: number[]): number[] {
+  for (let m = pts.length / 2 - 1; m > 0; m--) {
+    const ex = pts[2 * m]!;
+    const ey = pts[2 * m + 1]!;
+    const px = pts[2 * m - 2]!;
+    const py = pts[2 * m - 1]!;
+    const t = firstCrossing(ex, ey, px, py, line);
+    if (t >= 0) return [...pts.slice(0, 2 * m), ex + (px - ex) * t, ey + (py - ey) * t];
+  }
+  return pts;
+}
+
+/** The part of a path between two shares of its length. */
+function subPath(pts: number[], from: number, to: number): number[] {
+  const m = pts.length / 2;
+  const cum = [0];
+  for (let k = 1; k < m; k++) cum.push(cum[k - 1]! + Math.hypot(pts[2 * k]! - pts[2 * k - 2]!, pts[2 * k + 1]! - pts[2 * k - 1]!));
+  const total = cum[m - 1]!;
+  const at = (s: number): [number, number] => {
+    let k = 1;
+    while (k < m - 1 && cum[k]! < s) k++;
+    const seg = cum[k]! - cum[k - 1]! || 1;
+    const t = Math.min(1, Math.max(0, (s - cum[k - 1]!) / seg));
+    return [pts[2 * k - 2]! + (pts[2 * k]! - pts[2 * k - 2]!) * t, pts[2 * k - 1]! + (pts[2 * k + 1]! - pts[2 * k - 1]!) * t];
+  };
+  const a = from * total;
+  const b = to * total;
+  const out = [...at(a)];
+  for (let k = 1; k < m - 1; k++) if (cum[k]! > a && cum[k]! < b) out.push(pts[2 * k]!, pts[2 * k + 1]!);
+  out.push(...at(b));
+  return out;
 }
