@@ -40,6 +40,13 @@ const MAX_EXTRA_BENDS = 2;
 /** How far bends stray sideways (share of the stretch's length): on smooth and on rugged ground. */
 const BEND_SMOOTH = 0.08;
 const BEND_RUGGED = 0.18;
+/**
+ * Rivers meet the shore in a bay rather than on a point: the nearest shore
+ * vertex that is at least BAY_MIN deeper inland than its neighbours (share of the
+ * tile size) draws the river's end along the shore, all the way once it is BAY_FULL deep.
+ */
+const BAY_MIN = 0.005;
+const BAY_FULL = 0.02;
 
 interface Vec {
   x: number;
@@ -85,19 +92,32 @@ export class Rivers {
   private flowNow: ArrayLike<number>;
 
   private readonly layoutMinFlow: number;
+  /** Inward (landward) unit normal of each shore edge. */
+  private readonly normals: Vec[];
 
-  constructor(map: HexMap, size: number, tileSizeKm: number, shores: ShoreEdge[] = []) {
+  constructor(map: HexMap, private readonly size: number, tileSizeKm: number, shores: ShoreEdge[] = []) {
     this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
     this.paths = layout(map, size, tileSizeKm, this.layoutMinFlow, shores);
     this.flowNow = map.flow;
+    this.normals = shores.map((e) => {
+      const n = e.outer.length;
+      const x = (e.base[0]! + e.base[n - 2]! - e.outer[0]! - e.outer[n - 2]!) / 2;
+      const y = (e.base[1]! + e.base[n - 1]! - e.outer[1]! - e.outer[n - 1]!) / 2;
+      const len = Math.hypot(x, y) || 1;
+      return { x: x / len, y: y / len };
+    });
   }
 
-  /** Cut the rivers at the shorelines as now drawn (one line per shore edge given to the constructor). */
+  /**
+   * Cut the rivers at the shorelines as now drawn (one line per shore edge given
+   * to the constructor), ending them in the nearest bay of the shore.
+   */
   setShores(lines: number[][]): void {
+    const bay = { min: BAY_MIN * this.size, full: BAY_FULL * this.size };
     for (const p of this.paths) {
       let pts = p.raw;
-      if (p.startShore >= 0) pts = reversePath(clipEnd(reversePath(pts), lines[p.startShore]!));
-      if (p.endShore >= 0) pts = clipEnd(pts, lines[p.endShore]!);
+      if (p.startShore >= 0) pts = reversePath(toShore(reversePath(pts), lines[p.startShore]!, this.normals[p.startShore]!, bay));
+      if (p.endShore >= 0) pts = toShore(pts, lines[p.endShore]!, this.normals[p.endShore]!, bay);
       p.pts = pts;
     }
   }
@@ -234,6 +254,68 @@ function clipEnd(pts: number[], line: number[]): number[] {
     if (t >= 0) return [...pts.slice(0, 2 * m), ex + (px - ex) * t, ey + (py - ey) * t];
   }
   return pts;
+}
+
+/**
+ * Cut a path where it reaches the shore `line` (coming back from its end), then
+ * slide its end along the shore into the nearest bay: a vertex deeper inland
+ * (along the normal `n`) than its neighbours. Shallow bays draw it only part of
+ * the way, so the end moves smoothly as shore detail grows with the zoom.
+ */
+function toShore(raw: number[], line: number[], n: Vec, bay: { min: number; full: number }): number[] {
+  const cut = clipEnd(raw, line);
+  if (cut === raw) return raw;
+  const m = line.length / 2;
+  const cum = [0];
+  for (let k = 1; k < m; k++) cum.push(cum[k - 1]! + Math.hypot(line[2 * k]! - line[2 * k - 2]!, line[2 * k + 1]! - line[2 * k - 1]!));
+  const cx = cut[cut.length - 2]!;
+  const cy = cut[cut.length - 1]!;
+  // Where along the shore the cut lies.
+  let sCut = 0;
+  let bestD = Infinity;
+  for (let k = 1; k < m; k++) {
+    const [ax, ay, bx, by] = [line[2 * k - 2]!, line[2 * k - 1]!, line[2 * k]!, line[2 * k + 1]!];
+    const len2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((cx - ax) * (bx - ax) + (cy - ay) * (by - ay)) / len2));
+    const d = Math.hypot(ax + (bx - ax) * t - cx, ay + (by - ay) * t - cy);
+    if (d < bestD) {
+      bestD = d;
+      sCut = cum[k - 1]! + (cum[k]! - cum[k - 1]!) * t;
+    }
+  }
+  // The nearest bay along the shore.
+  let sBay = sCut;
+  let depth = 0;
+  let nearest = Infinity;
+  for (let k = 1; k < m - 1; k++) {
+    const d =
+      (line[2 * k]! - (line[2 * k - 2]! + line[2 * k + 2]!) / 2) * n.x + (line[2 * k + 1]! - (line[2 * k - 1]! + line[2 * k + 3]!) / 2) * n.y;
+    if (d >= bay.min && Math.abs(cum[k]! - sCut) < nearest) {
+      nearest = Math.abs(cum[k]! - sCut);
+      sBay = cum[k]!;
+      depth = d;
+    }
+  }
+  if (depth <= 0) return cut;
+  const w = Math.min(1, (depth - bay.min) / (bay.full - bay.min));
+  const end = pointAlong(line, cum, sCut + (sBay - sCut) * w);
+  // Drop bends that would make the last segment cross the shore on its way to the new end.
+  const kept = cut.slice(0, -2);
+  while (kept.length > 2) {
+    const t = firstCrossing(kept[kept.length - 2]!, kept[kept.length - 1]!, end[0], end[1], line);
+    if (t < 0 || t > 0.999) break;
+    kept.length -= 2;
+  }
+  return [...kept, end[0], end[1]];
+}
+
+/** The point at arc length s along a polyline with cumulative lengths `cum`. */
+function pointAlong(line: number[], cum: number[], s: number): [number, number] {
+  let k = 1;
+  while (k < cum.length - 1 && cum[k]! < s) k++;
+  const seg = cum[k]! - cum[k - 1]! || 1;
+  const t = Math.min(1, Math.max(0, (s - cum[k - 1]!) / seg));
+  return [line[2 * k - 2]! + (line[2 * k]! - line[2 * k - 2]!) * t, line[2 * k - 1]! + (line[2 * k + 1]! - line[2 * k - 1]!) * t];
 }
 
 /** A path (flat x,y pairs) run the other way. */

@@ -97,6 +97,15 @@ describe('shorelines', () => {
     }
     expect(starts).toBeGreaterThan(0);
     expect(ends).toBeGreaterThan(10);
+    // Most rivers reaching a jagged shore end in a bay: a shore vertex deeper inland than its neighbours.
+    let inBay = 0;
+    for (const p of paths) {
+      if (p.endShore < 0) continue;
+      const line = lines[p.endShore]!;
+      const [x, y] = p.pts.slice(-2) as [number, number];
+      if (line.some((v, k) => k % 2 === 0 && k > 0 && k < line.length - 2 && Math.hypot(v - x, line[k + 1]! - y) < 1e-9)) inBay++;
+    }
+    expect(inBay / ends).toBeGreaterThan(0.6);
   });
 
   it('finds where a line crosses a polyline', () => {
