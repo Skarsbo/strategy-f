@@ -37,8 +37,9 @@
   points come in one at a time (in a shuffled order) as tiles grow from ~50 to ~240 px. The strips are moved by
   rewriting the patch vertices; rivers are cut again at the shore as drawn. Rivers are straight segments too: edge
   crossing → 1–3 bends → junction near the centre → bends → next edge, more winding on rugged ground, and they end
-  and start at the drawn shore, slid along it into the nearest bay (a shore vertex deeper inland than its
-  neighbours), never on a point; shallow bays draw the end only part of the way, so it moves smoothly with zoom.
+  and start in the nearest bay of the shore in full detail (a shore vertex deeper inland than its neighbours),
+  never on a point. That mouth is fixed at every zoom; while the shore is drawn further out, a short stub runs
+  straight out to it.
 - **Land colours:** hypsometric tint by altitude (`palette.ts`), with Lambertian hill shading (`shading.ts`, toggle: H).
   The slope is a least-squares plane through all six neighbours in metres per metre, so a hillside shades the same at
   any tile size; sun from the north-west at 45°, ×3 vertical exaggeration. Relief reads well at 2 km tiles; at 10 km

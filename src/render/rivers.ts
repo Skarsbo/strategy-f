@@ -43,7 +43,7 @@ const BEND_RUGGED = 0.18;
 /**
  * Rivers meet the shore in a bay rather than on a point: the nearest shore
  * vertex that is at least BAY_MIN deeper inland than its neighbours (share of the
- * tile size), in full detail. The end slides there as the bay is drawn in.
+ * tile size), in full detail. The end stays there at every zoom.
  */
 const BAY_MIN = 0.005;
 
@@ -52,12 +52,11 @@ interface Vec {
   y: number;
 }
 
-/** Where a river end meets the shore: the shore vertex of the bay, and how many raw points it keeps. */
-interface Bay {
-  vertex: number;
+/** Where a river end meets the shore in full detail (its bay), and how many raw points it keeps. */
+interface Mouth {
+  x: number;
+  y: number;
   keep: number;
-  /** How deep the bay is in full detail. */
-  depth: number;
 }
 
 interface Path {
@@ -68,9 +67,9 @@ interface Path {
   /** Shore edges (indices into the shores) where the path starts out of a lake or ends in water; -1 if none. */
   startShore: number;
   endShore: number;
-  /** The bay each shore end slides into, chosen on the shore in full detail. */
-  startBay: Bay | null;
-  endBay: Bay | null;
+  /** Where each shore end meets the shore in full detail; fixed at every zoom. */
+  startMouth: Mouth | null;
+  endMouth: Mouth | null;
   /** Tile whose outflow this stretch carries. */
   tile: number;
   /** Its yearly mean flow (m³/s), for drawing order. */
@@ -118,23 +117,24 @@ export class Rivers {
       const side = Math.sign((e.base[0]! + e.base[n - 2]! - e.outer[0]! - e.outer[n - 2]!) * -ty + (e.base[1]! + e.base[n - 1]! - e.outer[1]! - e.outer[n - 1]!) * tx) || 1;
       return { x: (-ty / len) * side, y: (tx / len) * side };
     });
-    // Bays are chosen once, on the shore in full detail, so a river's end doesn't hop between bays as the zoom changes.
+    // Mouths are placed once, on the shore in full detail, so a river's course doesn't change with the zoom.
     const min = BAY_MIN * size;
     for (const p of this.paths) {
-      if (p.startShore >= 0) p.startBay = chooseBay(reversePath(p.raw), shores[p.startShore]!.inner, this.normals[p.startShore]!, min);
-      if (p.endShore >= 0) p.endBay = chooseBay(p.raw, shores[p.endShore]!.inner, this.normals[p.endShore]!, min);
+      if (p.startShore >= 0) p.startMouth = placeMouth(reversePath(p.raw), shores[p.startShore]!.inner, this.normals[p.startShore]!, min);
+      if (p.endShore >= 0) p.endMouth = placeMouth(p.raw, shores[p.endShore]!.inner, this.normals[p.endShore]!, min);
     }
   }
 
   /**
    * Cut the rivers at the shorelines as now drawn (one line per shore edge given
-   * to the constructor), ending them in the nearest bay of the shore.
+   * to the constructor). Each river keeps its course and its mouth from full
+   * detail; while the shore is drawn further out, a short stub reaches it.
    */
   setShores(lines: number[][]): void {
     for (const p of this.paths) {
       let pts = p.raw;
-      if (p.startShore >= 0) pts = reversePath(toShore(reversePath(pts), lines[p.startShore]!, this.normals[p.startShore]!, p.startBay));
-      if (p.endShore >= 0) pts = toShore(pts, lines[p.endShore]!, this.normals[p.endShore]!, p.endBay);
+      if (p.startShore >= 0) pts = reversePath(toShore(reversePath(pts), lines[p.startShore]!, this.normals[p.startShore]!, p.startMouth));
+      if (p.endShore >= 0) pts = toShore(pts, lines[p.endShore]!, this.normals[p.endShore]!, p.endMouth);
       p.pts = pts;
     }
   }
@@ -230,14 +230,14 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
       const pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
       // Out of a lake: from its shore.
       const startShore = map.isWater(i) ? (shoreline.get(j * 6 + dirTo(j, i)) ?? -1) : -1;
-      paths.push({ pts, raw: pts, startShore, endShore: -1, startBay: null, endBay: null, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
+      paths.push({ pts, raw: pts, startShore, endShore: -1, startMouth: null, endMouth: null, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
     const k = map.downstream[j]!;
     if (k < 0) continue;
     const pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
     // Into the sea or a lake: to its shore.
     const endShore = map.isWater(k) ? (shoreline.get(j * 6 + dirTo(j, k)) ?? -1) : -1;
-    paths.push({ pts, raw: pts, startShore: -1, endShore, startBay: null, endBay: null, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
+    paths.push({ pts, raw: pts, startShore: -1, endShore, startMouth: null, endMouth: null, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
   }
 
   paths.sort((a, b) => a.flow - b.flow);
@@ -297,22 +297,43 @@ function along(line: number[], cum: number[], x: number, y: number): number {
   return s;
 }
 
+/** The point on a polyline nearest (x, y). */
+function nearestOn(line: number[], x: number, y: number): [number, number] {
+  let out: [number, number] = [line[0]!, line[1]!];
+  let best = Infinity;
+  for (let k = 2; k < line.length; k += 2) {
+    const [ax, ay, bx, by] = [line[k - 2]!, line[k - 1]!, line[k]!, line[k + 1]!];
+    const len2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / len2));
+    const px = ax + (bx - ax) * t;
+    const py = ay + (by - ay) * t;
+    if (Math.hypot(px - x, py - y) < best) {
+      best = Math.hypot(px - x, py - y);
+      out = [px, py];
+    }
+  }
+  return out;
+}
+
 /** How far shore vertex k lies inland (along `n`) of the midpoint of its neighbours. */
 function bayDepth(line: number[], k: number, n: Vec): number {
   return (line[2 * k]! - (line[2 * k - 2]! + line[2 * k + 2]!) / 2) * n.x + (line[2 * k + 1]! - (line[2 * k - 1]! + line[2 * k + 3]!) / 2) * n.y;
 }
 
 /**
- * The bay a river end slides into on the shore `line` (in full detail): the
- * vertex nearest along the shore to where the path crosses it that lies at
- * least `min` deeper inland than its neighbours; and how many of the path's
- * points to keep so its last segment reaches the bay without crossing the shore.
+ * Where a river meets the shore `line` in full detail: the vertex nearest along
+ * the shore to where the path crosses it that lies at least `min` deeper inland
+ * than its neighbours (a bay), or the crossing itself if there is none; and how
+ * many of the path's points to keep so its last segment reaches it without
+ * crossing the shore.
  */
-function chooseBay(raw: number[], line: number[], n: Vec, min: number): Bay | null {
+function placeMouth(raw: number[], line: number[], n: Vec, min: number): Mouth | null {
   const cut = clipEnd(raw, line);
   if (cut === raw) return null;
+  const x = cut[cut.length - 2]!;
+  const y = cut[cut.length - 1]!;
   const cum = lengths(line);
-  const sCut = along(line, cum, cut[cut.length - 2]!, cut[cut.length - 1]!);
+  const sCut = along(line, cum, x, y);
   let vertex = -1;
   let nearest = Infinity;
   for (let k = 1; k < cum.length - 1; k++) {
@@ -321,7 +342,7 @@ function chooseBay(raw: number[], line: number[], n: Vec, min: number): Bay | nu
       vertex = k;
     }
   }
-  if (vertex < 0) return null;
+  if (vertex < 0) return { x, y, keep: cut.length / 2 - 1 };
   const ex = line[2 * vertex]!;
   const ey = line[2 * vertex + 1]!;
   let keep = cut.length / 2 - 1;
@@ -330,34 +351,29 @@ function chooseBay(raw: number[], line: number[], n: Vec, min: number): Bay | nu
     if (t < 0 || t > 0.999) break;
     keep--;
   }
-  return { vertex, keep, depth: bayDepth(line, vertex, n) };
+  return { x: ex, y: ey, keep };
 }
+
+/** How far a stub from a mouth may reach seawards to the drawn shore (share of the path's length scale). */
+const STUB_REACH = 2;
 
 /**
- * Cut a path where it reaches the shore `line` as now drawn (coming back from
- * its end), then slide its end along the shore towards its bay. The slide grows
- * with how deep the bay is drawn now, so the end moves smoothly as shore detail
- * comes and goes with the zoom.
+ * The path as drawn with the shore `line` as now drawn: its course to the mouth
+ * fixed from full detail; then, while the shore lies further out, a stub
+ * straight out to it (along −n), so the river still meets the water. If the
+ * shore now lies inland of the mouth the path is cut where it crosses it.
  */
-function toShore(raw: number[], line: number[], n: Vec, bay: Bay | null): number[] {
-  const cut = clipEnd(raw, line);
-  if (cut === raw || !bay) return cut;
-  const w = Math.min(1, Math.max(0, bayDepth(line, bay.vertex, n) / bay.depth));
-  if (w <= 0) return cut;
-  const cum = lengths(line);
-  const sCut = along(line, cum, cut[cut.length - 2]!, cut[cut.length - 1]!);
-  const end = pointAlong(line, cum, sCut + (cum[bay.vertex]! - sCut) * w);
-  const kept = cut.slice(0, 2 * Math.min(cut.length / 2 - 1, bay.keep));
-  return [...kept, end[0], end[1]];
-}
-
-/** The point at arc length s along a polyline with cumulative lengths `cum`. */
-function pointAlong(line: number[], cum: number[], s: number): [number, number] {
-  let k = 1;
-  while (k < cum.length - 1 && cum[k]! < s) k++;
-  const seg = cum[k]! - cum[k - 1]! || 1;
-  const t = Math.min(1, Math.max(0, (s - cum[k - 1]!) / seg));
-  return [line[2 * k - 2]! + (line[2 * k]! - line[2 * k - 2]!) * t, line[2 * k - 1]! + (line[2 * k + 1]! - line[2 * k - 1]!) * t];
+function toShore(raw: number[], line: number[], n: Vec, mouth: Mouth | null): number[] {
+  if (!mouth) return clipEnd(raw, line);
+  const path = [...raw.slice(0, 2 * mouth.keep), mouth.x, mouth.y];
+  const cut = clipEnd(path, line);
+  if (cut !== path && Math.hypot(cut[cut.length - 2]! - mouth.x, cut[cut.length - 1]! - mouth.y) > 1e-9) return cut;
+  // Reach seawards to the shore.
+  const reach = STUB_REACH * Math.hypot(line[0]! - line[line.length - 2]!, line[1]! - line[line.length - 1]!);
+  const t = firstCrossing(mouth.x, mouth.y, mouth.x - n.x * reach, mouth.y - n.y * reach, line);
+  if (t > 1e-6) path.push(mouth.x - n.x * reach * t, mouth.y - n.y * reach * t);
+  else if (t < 0) path.push(...nearestOn(line, mouth.x, mouth.y));
+  return path;
 }
 
 /** A path (flat x,y pairs) run the other way. */

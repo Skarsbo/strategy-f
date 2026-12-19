@@ -109,23 +109,28 @@ describe('shorelines', () => {
     expect(inBay / ends).toBeGreaterThan(0.6);
   });
 
-  it('moves river ends only a little at each step of the zoom', () => {
+  it('keeps river mouths in place as the zoom changes', () => {
     const rivers = new Rivers(map, size, tileKm, edges);
     const shores = new Shores(edges, (i) => hexToPixel(map.q[i]!, map.r[i]!, size));
+    type M = { x: number; y: number } | null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const paths = (rivers as any).paths as { pts: number[]; startShore: number; endShore: number }[];
-    const ends = () => paths.flatMap((p) => [...(p.startShore >= 0 ? p.pts.slice(0, 2) : []), ...(p.endShore >= 0 ? p.pts.slice(-2) : [])]);
-    let prev: number[] | null = null;
-    let worst = 0;
+    const paths = (rivers as any).paths as { pts: number[]; endShore: number; endMouth: M; startMouth: M }[];
+    const has = (pts: number[], m: { x: number; y: number }) => pts.some((v, k) => k % 2 === 0 && Math.hypot(v - m.x, pts[k + 1]! - m.y) < 1e-9);
+    let ends = 0;
+    let kept = 0;
     for (let px = 20; px < 500; px *= 1.05) {
       if (!shores.update(px)) continue;
       rivers.setShores(shores.lines);
-      const now = ends();
-      if (prev) for (let k = 0; k < now.length; k += 2) worst = Math.max(worst, Math.hypot(now[k]! - prev[k]!, now[k + 1]! - prev[k + 1]!));
-      prev = now;
+      for (const p of paths) {
+        for (const m of [p.startMouth, p.endMouth]) {
+          if (!m) continue;
+          ends++;
+          if (has(p.pts, m)) kept++;
+        }
+      }
     }
-    // A glide of a few pixels per step, never a hop to another bay (that was over half a tile).
-    expect(worst / size).toBeLessThan(0.2);
+    expect(ends).toBeGreaterThan(100);
+    expect(kept / ends).toBeGreaterThan(0.95);
   });
 
   it('finds where a line crosses a polyline', () => {
