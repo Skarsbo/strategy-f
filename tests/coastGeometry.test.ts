@@ -3,6 +3,7 @@ import { firstCrossing, ruggedness, shoreEdges, shoreLine } from '../src/core/co
 import { generateMap } from '../src/core/gen';
 import { hexToPixel, pixelToHex, sizeForWidth } from '../src/core/hex';
 import { DEFAULT_PARAMS } from '../src/core/params';
+import { Shores } from '../src/render/coast';
 import { Rivers } from '../src/render/rivers';
 
 describe('shorelines', () => {
@@ -106,6 +107,25 @@ describe('shorelines', () => {
       if (line.some((v, k) => k % 2 === 0 && k > 0 && k < line.length - 2 && Math.hypot(v - x, line[k + 1]! - y) < 1e-9)) inBay++;
     }
     expect(inBay / ends).toBeGreaterThan(0.6);
+  });
+
+  it('moves river ends only a little at each step of the zoom', () => {
+    const rivers = new Rivers(map, size, tileKm, edges);
+    const shores = new Shores(edges, (i) => hexToPixel(map.q[i]!, map.r[i]!, size));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const paths = (rivers as any).paths as { pts: number[]; startShore: number; endShore: number }[];
+    const ends = () => paths.flatMap((p) => [...(p.startShore >= 0 ? p.pts.slice(0, 2) : []), ...(p.endShore >= 0 ? p.pts.slice(-2) : [])]);
+    let prev: number[] | null = null;
+    let worst = 0;
+    for (let px = 20; px < 500; px *= 1.05) {
+      if (!shores.update(px)) continue;
+      rivers.setShores(shores.lines);
+      const now = ends();
+      if (prev) for (let k = 0; k < now.length; k += 2) worst = Math.max(worst, Math.hypot(now[k]! - prev[k]!, now[k + 1]! - prev[k + 1]!));
+      prev = now;
+    }
+    // A glide of a few pixels per step, never a hop to another bay (that was over half a tile).
+    expect(worst / size).toBeLessThan(0.2);
   });
 
   it('finds where a line crosses a polyline', () => {
