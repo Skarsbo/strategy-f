@@ -4,24 +4,31 @@ import type { HexMap } from './map';
 import { hash } from './riverGeometry';
 
 /**
- * Drawn shorelines. A tile is land or water, but the water's edge is drawn a
- * little inside the land tile: a strip along each of its edges that face water
- * belongs to the water picture, so a boat pulled up on the shore is on a land
- * tile. Shores are straight segments, more jagged on rocky, steep coasts than
- * on clay and sand.
+ * Drawn shorelines. A tile is land or water, but the water's edge is drawn as a
+ * straightened version of the zig-zag hex boundary: each corner on the boundary
+ * moves part of the way towards the midpoint of its neighbours along the coast,
+ * and a little inland, so the shore mostly lies just inside the land tiles (a
+ * boat pulled up on the shore is on a land tile) but cuts slightly into the
+ * water tile at the coast's inward corners. Shores are straight segments, a
+ * little jagged on rocky, steep coasts.
  *
- * Where two land tiles meet the water at a corner, both shores reach their
- * shared edge at the same point, so the shoreline runs on unbroken; where a land
- * tile's corner has water on both sides, the shore cuts across it.
+ * Every boundary corner is shared by exactly two shore edges, which both end at
+ * its moved point, so the shoreline runs on unbroken.
  */
 
-/** How far the shore lies inside the land tile at a corner (share of the centre-to-corner size). */
-const INSET = 0.16;
-/** Corners vary by this much either way. */
-const INSET_SPREAD = 0.06;
-/** Shore points never come closer to the tile edge than this (share of the base inset)… */
-const MIN_DEPTH = 0.3;
-/** …nor further in than this (share of the centre-to-edge distance). */
+/** How far each boundary corner moves towards the midpoint of its two neighbours along the coast (share). */
+const STRAIGHTEN = 0.4;
+/** And how far inland after that (share of the centre-to-corner size)… */
+const INSET = 0.11;
+/** …varying by this much either way from corner to corner. */
+const INSET_SPREAD = 0.04;
+/** Jagged points per edge: none on smooth coasts, up to this many on rugged. */
+const MAX_JAGS = 2;
+/** Jag amplitude (share of the centre-to-edge distance): on smooth and on rugged coasts. */
+const JAG_SMOOTH = 0.05;
+const JAG_RUGGED = 0.16;
+/** Jagged points stay between this far into the water tile and this far into the land tile (share of the centre-to-edge distance). */
+const MIN_DEPTH = -0.15;
 const MAX_DEPTH = 0.42;
 
 /** How rough each soil makes a shore, 0–1. */
@@ -53,6 +60,8 @@ export interface ShoreEdge {
   inner: number[];
   /** The same without the jagged points: a straight line between its ends. */
   base: number[];
+  /** Unit normal of the tile edge, pointing into the land tile. */
+  normal: { x: number; y: number };
   /** Order in which each point's jag appears as detail grows (0 first); -1 for the two ends. */
   rank: number[];
 }
@@ -91,46 +100,82 @@ export function ruggedness(map: HexMap, i: number, tileSizeKm: number): number {
 
 /** Every shore edge of the map (`size` is the hex centre-to-corner size in world units). */
 export function shoreEdges(map: HexMap, size: number, tileSizeKm: number): ShoreEdge[] {
-  const edges: ShoreEdge[] = [];
   const water = (n: number) => n >= 0 && map.isWater(n);
+  const key = (x: number, y: number) => `${Math.round((x / size) * 1000)},${Math.round((y / size) * 1000)}`;
+  interface Corner {
+    x: number;
+    y: number;
+    /** The corners next to it along the coast. */
+    next: Corner[];
+    /** Sum of the centres of the land tiles at it, and how many. */
+    lx: number;
+    ly: number;
+    ln: number;
+    shore: [number, number];
+  }
+  const corners = new Map<string, Corner>();
+  const corner = (x: number, y: number, c: { x: number; y: number }): Corner => {
+    const k = key(x, y);
+    let v = corners.get(k);
+    if (!v) corners.set(k, (v = { x, y, next: [], lx: 0, ly: 0, ln: 0, shore: [x, y] }));
+    v.lx += c.x;
+    v.ly += c.y;
+    v.ln++;
+    return v;
+  };
+
+  // The boundary: every land tile's edge facing water, from corner a to corner b.
+  const found: { tile: number; dir: number; water: number; a: Corner; b: Corner; ka: number; kb: number; hex: number[]; c: { x: number; y: number } }[] = [];
   for (let i = 0; i < map.count; i++) {
     if (map.isWater(i)) continue;
     let any = false;
     for (let d = 0; d < 6; d++) any ||= water(map.neighbors[i * 6 + d]!);
     if (!any) continue;
     const c = hexToPixel(map.q[i]!, map.r[i]!, size);
-    const corners = hexCorners(c.x, c.y, size);
-    const rug = ruggedness(map, i, tileSizeKm);
+    const hex = hexCorners(c.x, c.y, size);
     for (let d = 0; d < 6; d++) {
       const w = map.neighbors[i * 6 + d]!;
       if (!water(w)) continue;
-      const [a, b] = edgeCornerIndices(d);
-      // The tile's other edge at each corner: towards the neighbour in d + 1 at corner a, d − 1 at corner b.
-      const ia = shoreCorner(corners, a, (a + 5) % 6, water(map.neighbors[i * 6 + ((d + 1) % 6)]!), c.x, c.y, size);
-      const ib = shoreCorner(corners, b, (b + 1) % 6, water(map.neighbors[i * 6 + ((d + 5) % 6)]!), c.x, c.y, size);
-      edges.push({ tile: i, dir: d, water: w, ...edgeStrip(corners, a, b, ia, ib, i, d, rug, c.x, c.y) });
+      const [ka, kb] = edgeCornerIndices(d);
+      const a = corner(hex[2 * ka]!, hex[2 * ka + 1]!, c);
+      const b = corner(hex[2 * kb]!, hex[2 * kb + 1]!, c);
+      a.next.push(b);
+      b.next.push(a);
+      found.push({ tile: i, dir: d, water: w, a, b, ka, kb, hex, c });
     }
   }
-  return edges;
-}
 
-/**
- * Where the shore meets corner k of a land tile (whose other edge there runs to
- * corner `other`): pulled in towards the centre if there is water on both sides
- * of the corner, otherwise on the edge to the neighbouring land tile, the same
- * distance from the corner as that tile's own shore will be.
- */
-function shoreCorner(corners: number[], k: number, other: number, waterBeyond: boolean, cx: number, cy: number, size: number): [number, number] {
-  const x = corners[2 * k]!;
-  const y = corners[2 * k + 1]!;
-  const f = INSET + INSET_SPREAD * (2 * cornerHash(x, y, size) - 1);
-  if (waterBeyond) return [x + (cx - x) * f, y + (cy - y) * f];
-  return [x + (corners[2 * other]! - x) * f, y + (corners[2 * other + 1]! - y) * f];
-}
+  // Straighten the boundary: each corner towards the midpoint of its neighbours, then inland.
+  for (const v of corners.values()) {
+    const lx = v.lx / v.ln - v.x;
+    const ly = v.ly / v.ln - v.y;
+    let mx = 0;
+    let my = 0;
+    let nx = lx;
+    let ny = ly;
+    if (v.next.length === 2) {
+      const [p, q] = v.next as [Corner, Corner];
+      mx = ((p.x + q.x) / 2 - v.x) * STRAIGHTEN;
+      my = ((p.y + q.y) / 2 - v.y) * STRAIGHTEN;
+      // Inland: across the coast here, towards the land.
+      nx = -(q.y - p.y);
+      ny = q.x - p.x;
+      if (nx * lx + ny * ly < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+    }
+    const len = Math.hypot(nx, ny) || 1;
+    const f = (INSET + INSET_SPREAD * (2 * hash(Math.round((v.x / size) * 4), Math.round((v.y / size) * 4) + 1013) - 1)) * size;
+    v.shore = [v.x + mx + (nx / len) * f, v.y + my + (ny / len) * f];
+  }
 
-/** Deterministic number in [0, 1) for a map corner, the same from every tile that shares it. */
-function cornerHash(x: number, y: number, size: number): number {
-  return hash(Math.round((x / size) * 4), Math.round((y / size) * 4) + 1013);
+  return found.map(({ tile, dir, water: w, a, b, ka, kb, hex, c }) => ({
+    tile,
+    dir,
+    water: w,
+    ...edgeStrip(hex, ka, kb, a.shore, b.shore, tile, dir, ruggedness(map, tile, tileSizeKm), c.x, c.y),
+  }));
 }
 
 /** The edge from corner a to b and its shoreline from ia to ib, with jagged points between. */
@@ -145,7 +190,7 @@ function edgeStrip(
   rug: number,
   cx: number,
   cy: number,
-): { outer: number[]; inner: number[]; base: number[]; rank: number[] } {
+): Omit<ShoreEdge, 'tile' | 'dir' | 'water'> {
   const ax = corners[2 * a]!;
   const ay = corners[2 * a + 1]!;
   const bx = corners[2 * b]!;
@@ -156,9 +201,8 @@ function edgeStrip(
   const apothem = Math.hypot(cx - mx, cy - my);
   const nx = (cx - mx) / apothem;
   const ny = (cy - my) / apothem;
-  const base = INSET * apothem;
-  const between = 1 + Math.round(3 * rug);
-  const jag = (0.25 + 0.75 * rug) * base;
+  const between = Math.round(MAX_JAGS * rug);
+  const jag = (JAG_SMOOTH + (JAG_RUGGED - JAG_SMOOTH) * rug) * apothem;
   const outer = [ax, ay];
   const inner = [ia[0], ia[1]];
   const straight = [ia[0], ia[1]];
@@ -169,9 +213,9 @@ function edgeStrip(
     const oy = ay + (by - ay) * t;
     const px = ia[0] + (ib[0] - ia[0]) * t;
     const py = ia[1] + (ib[1] - ia[1]) * t;
-    // Depth of the base line here, then jagged in or out, kept off the edge and short of the middle.
+    // Depth of the straight shore here, then jagged in or out, kept near the edge.
     const baseDepth = (px - ox) * nx + (py - oy) * ny;
-    const depth = Math.min(MAX_DEPTH * apothem, Math.max(MIN_DEPTH * base, baseDepth + jag * (2 * hash(seed, 2 * k + 1) - 1)));
+    const depth = Math.min(MAX_DEPTH * apothem, Math.max(MIN_DEPTH * apothem, baseDepth + jag * (2 * hash(seed, 2 * k + 1) - 1)));
     outer.push(ox, oy);
     inner.push(ox + nx * depth, oy + ny * depth);
     straight.push(px, py);
@@ -183,7 +227,7 @@ function edgeStrip(
   const order = Array.from({ length: between }, (_, k) => k).sort((p, q) => hash(seed, 100 + p) - hash(seed, 100 + q));
   const rank = new Array<number>(between + 2).fill(-1);
   order.forEach((k, r) => (rank[k + 1] = r));
-  return { outer, inner, base: straight, rank };
+  return { outer, inner, base: straight, rank, normal: { x: nx, y: ny } };
 }
 
 function smoothstep(a: number, b: number, x: number): number {

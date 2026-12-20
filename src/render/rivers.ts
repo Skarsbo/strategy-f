@@ -46,6 +46,10 @@ const BEND_RUGGED = 0.18;
  * tile size), in full detail. The end stays there at every zoom.
  */
 const BAY_MIN = 0.005;
+/** Bays further along the shore than this from where the river meets it are not used (share of the hex size). */
+const BAY_REACH = 0.6;
+/** Sharpest turn a river makes into its bay (radians). */
+const MAX_TURN = (75 * Math.PI) / 180;
 
 interface Vec {
   x: number;
@@ -108,20 +112,12 @@ export class Rivers {
     this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
     this.paths = layout(map, size, tileSizeKm, this.layoutMinFlow, shores);
     this.flowNow = map.flow;
-    this.normals = shores.map((e) => {
-      // Perpendicular to the tile edge, turned towards the shoreline.
-      const n = e.outer.length;
-      const tx = e.outer[n - 2]! - e.outer[0]!;
-      const ty = e.outer[n - 1]! - e.outer[1]!;
-      const len = Math.hypot(tx, ty) || 1;
-      const side = Math.sign((e.base[0]! + e.base[n - 2]! - e.outer[0]! - e.outer[n - 2]!) * -ty + (e.base[1]! + e.base[n - 1]! - e.outer[1]! - e.outer[n - 1]!) * tx) || 1;
-      return { x: (-ty / len) * side, y: (tx / len) * side };
-    });
+    this.normals = shores.map((e) => e.normal);
     // Mouths are placed once, on the shore in full detail, so a river's course doesn't change with the zoom.
     const min = BAY_MIN * size;
     for (const p of this.paths) {
-      if (p.startShore >= 0) p.startMouth = placeMouth(reversePath(p.raw), shores[p.startShore]!.inner, this.normals[p.startShore]!, min);
-      if (p.endShore >= 0) p.endMouth = placeMouth(p.raw, shores[p.endShore]!.inner, this.normals[p.endShore]!, min);
+      if (p.startShore >= 0) p.startMouth = placeMouth(reversePath(p.raw), shores[p.startShore]!, min, size);
+      if (p.endShore >= 0) p.endMouth = placeMouth(p.raw, shores[p.endShore]!, min, size);
     }
   }
 
@@ -230,18 +226,32 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
       const pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
       // Out of a lake: from its shore.
       const startShore = map.isWater(i) ? (shoreline.get(j * 6 + dirTo(j, i)) ?? -1) : -1;
-      paths.push({ pts, raw: pts, startShore, endShore: -1, startMouth: null, endMouth: null, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
+      const raw = startShore >= 0 ? reversePath(reach(reversePath(pts), size)) : pts;
+      paths.push({ pts: raw, raw, startShore, endShore: -1, startMouth: null, endMouth: null, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
     const k = map.downstream[j]!;
     if (k < 0) continue;
     const pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
     // Into the sea or a lake: to its shore.
     const endShore = map.isWater(k) ? (shoreline.get(j * 6 + dirTo(j, k)) ?? -1) : -1;
-    paths.push({ pts, raw: pts, startShore: -1, endShore, startMouth: null, endMouth: null, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
+    const raw = endShore >= 0 ? reach(pts, size) : pts;
+    paths.push({ pts: raw, raw, startShore: -1, endShore, startMouth: null, endMouth: null, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
   }
 
   paths.sort((a, b) => a.flow - b.flow);
   return paths;
+}
+
+/** How far a river reaching the water runs on past the tile edge, to meet a shore that cuts into the water tile (share of the hex size). */
+const PAST_EDGE = 0.35;
+
+/** A path run on straight past its end, into the water tile. */
+function reach(pts: number[], size: number): number[] {
+  const n = pts.length;
+  const dx = pts[n - 2]! - pts[n - 4]!;
+  const dy = pts[n - 1]! - pts[n - 3]!;
+  const len = Math.hypot(dx, dy) || 1;
+  return [...pts, pts[n - 2]! + (dx / len) * PAST_EDGE * size, pts[n - 1]! + (dy / len) * PAST_EDGE * size];
 }
 
 /** Straight segments from a to b with a few bends to the side, fixed by `seed`. */
@@ -327,7 +337,9 @@ function bayDepth(line: number[], k: number, n: Vec): number {
  * many of the path's points to keep so its last segment reaches it without
  * crossing the shore.
  */
-function placeMouth(raw: number[], line: number[], n: Vec, min: number): Mouth | null {
+function placeMouth(raw: number[], shore: ShoreEdge, min: number, size: number): Mouth | null {
+  const line = shore.inner;
+  const n = shore.normal;
   const cut = clipEnd(raw, line);
   if (cut === raw) return null;
   const x = cut[cut.length - 2]!;
@@ -337,7 +349,7 @@ function placeMouth(raw: number[], line: number[], n: Vec, min: number): Mouth |
   let vertex = -1;
   let nearest = Infinity;
   for (let k = 1; k < cum.length - 1; k++) {
-    if (bayDepth(line, k, n) >= min && Math.abs(cum[k]! - sCut) < nearest) {
+    if (bayDepth(line, k, n) >= min && Math.abs(cum[k]! - sCut) < Math.min(nearest, BAY_REACH * size)) {
       nearest = Math.abs(cum[k]! - sCut);
       vertex = k;
     }
@@ -346,9 +358,22 @@ function placeMouth(raw: number[], line: number[], n: Vec, min: number): Mouth |
   const ex = line[2 * vertex]!;
   const ey = line[2 * vertex + 1]!;
   let keep = cut.length / 2 - 1;
+  // Drop points the river would have to come back from: past the tile edge, behind a sharp turn, or across the shore.
+  const depth = (k: number) => (raw[2 * k]! - shore.outer[0]!) * n.x + (raw[2 * k + 1]! - shore.outer[1]!) * n.y;
   while (keep > 1) {
-    const t = firstCrossing(raw[2 * keep - 2]!, raw[2 * keep - 1]!, ex, ey, line);
-    if (t < 0 || t > 0.999) break;
+    const bx = raw[2 * keep - 2]!;
+    const by = raw[2 * keep - 1]!;
+    const t = firstCrossing(bx, by, ex, ey, line);
+    const crosses = t >= 0 && t <= 0.999;
+    let sharp = false;
+    if (keep >= 2) {
+      const ux = bx - raw[2 * keep - 4]!;
+      const uy = by - raw[2 * keep - 3]!;
+      const vx = ex - bx;
+      const vy = ey - by;
+      sharp = ux * vx + uy * vy < Math.cos(MAX_TURN) * Math.hypot(ux, uy) * Math.hypot(vx, vy);
+    }
+    if (!crosses && !sharp && depth(keep - 1) > 0.02 * size) break;
     keep--;
   }
   return { x: ex, y: ey, keep };

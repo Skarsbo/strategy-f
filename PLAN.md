@@ -27,19 +27,21 @@
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
 - **Shores and rivers are drawn in a flat vector style** (`core/coastGeometry.ts`, `render/coast.ts`): a tile is
-  land or water, but the water's edge lies a little inside the land tile (16 % ± 6 % of the hex size in from each
-  edge facing water), so a boat pulled up on the shore is on a land tile. The strips are patches of the terrain
-  mesh in their water tile's colour (seasons and map modes follow). Shores are straight segments with 1–4 jagged
-  points per edge by ruggedness (soil: rock and moraine rough, clay and sand smooth; and the rise from the water).
-  Where two land tiles meet the water at a corner both shores reach their shared edge at the same point; where a
-  land tile's corner has water on both sides the shore cuts across it. Detail follows the zoom (`render/coast.ts`):
-  while a tile is < 24 px wide on screen the shore is the tile edge; by 64 px it has moved fully in, and the jagged
-  points come in one at a time (in a shuffled order) as tiles grow from ~50 to ~240 px. The strips are moved by
-  rewriting the patch vertices; rivers are cut again at the shore as drawn. Rivers are straight segments too: edge
-  crossing → 1–3 bends → junction near the centre → bends → next edge, more winding on rugged ground, and they end
-  and start in the nearest bay of the shore in full detail (a shore vertex deeper inland than its neighbours),
-  never on a point. That mouth is fixed at every zoom; while the shore is drawn further out, a short stub runs
-  straight out to it.
+  land or water, but the water's edge is a straightened version of the zig-zag hex boundary: each boundary corner
+  moves 40 % of the way towards the midpoint of its two neighbours along the coast, then 11 % ± 4 % of the hex size
+  inland. So the shore mostly lies just inside the land tiles (a boat pulled up on the shore is on a land tile) but
+  cuts a little into the water tile at the coast's inward corners. The ground between tile edge and shore is
+  patches of the terrain mesh in the water or land tile's colour (seasons and map modes follow). Shores are
+  straight segments with 0–2 jagged points per edge by ruggedness (soil: rock and moraine rough, clay and sand
+  smooth; and the rise from the water). Every boundary corner is shared by exactly two shore edges, so the line
+  runs on unbroken. Detail follows the zoom (`render/coast.ts`): while a tile is < 24 px wide on screen the shore is
+  the tile edge; by 64 px it is fully straightened, and the jagged points come in one at a time as tiles grow from
+  ~50 to ~120 px. The patches are moved (and collapsed when not needed) by rewriting their vertices; rivers are cut
+  again at the shore as drawn. Rivers are straight segments too: edge crossing → 1–3 bends → junction near the
+  centre → bends → next edge, more winding on rugged ground. Rivers into water run on past the tile edge and end
+  in the nearest bay of the shore in full detail (a shore vertex deeper inland than its neighbours, within 0.6 hex
+  sizes), never on a point. That mouth is fixed at every zoom; while the shore is drawn further out, a short stub
+  runs straight out to it.
 - **Land colours:** hypsometric tint by altitude (`palette.ts`), with Lambertian hill shading (`shading.ts`, toggle: H).
   The slope is a least-squares plane through all six neighbours in metres per metre, so a hillside shades the same at
   any tile size; sun from the north-west at 45°, ×3 vertical exaggeration. Relief reads well at 2 km tiles; at 10 km

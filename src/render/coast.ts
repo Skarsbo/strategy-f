@@ -15,9 +15,9 @@ const RESHAPE = 1.04;
 
 /**
  * The drawn shores at the current zoom: zoomed out they are the tile edges;
- * zooming in, the water's edge moves into the land tiles and the jagged points
- * come in one by one. The water strips are patches of the terrain mesh in their
- * water tile's colour.
+ * zooming in, the water's edge straightens out (mostly into the land tiles) and
+ * the jagged points come in one by one. The ground between tile edge and shore
+ * is patches of the terrain mesh in the colour of the water or land tile it now belongs to.
  */
 export class Shores {
   /** The shoreline of each edge as now drawn (flat x,y pairs). */
@@ -53,23 +53,46 @@ export class Shores {
     this.lines = this.edges.map((e) => shoreLine(e, inset, jag));
   }
 
-  /** Two triangles per stretch of shore, between the tile edge and the shoreline. */
+  /**
+   * The ground between the tile edges and the shorelines: per stretch of shore,
+   * two triangles in the water tile's colour where the shore lies inside the
+   * land tile and two in the land tile's colour where it cuts into the water
+   * tile. The count is fixed; triangles not needed at this zoom are collapsed.
+   */
   patches(): TilePatches {
     const positions: number[] = [];
     const tiles: number[] = [];
+    const none = [0, 0, 0, 0, 0, 0];
     this.edges.forEach((e, n) => {
       const o = this.outer[n]!;
       const s = this.lines[n]!;
+      const { x: nx, y: ny } = e.normal;
       for (let k = 0; k + 3 < o.length; k += 2) {
         const [o0x, o0y, o1x, o1y] = [o[k]!, o[k + 1]!, o[k + 2]!, o[k + 3]!];
         const [i0x, i0y, i1x, i1y] = [s[k]!, s[k + 1]!, s[k + 2]!, s[k + 3]!];
-        // Split the quad along whichever diagonal keeps both triangles the right way round.
-        if (cross(o0x, o0y, o1x, o1y, i1x, i1y) * cross(o0x, o0y, i1x, i1y, i0x, i0y) > 0) {
-          positions.push(o0x, o0y, o1x, o1y, i1x, i1y, o0x, o0y, i1x, i1y, i0x, i0y);
+        // How far each shore point lies into the land tile.
+        const d0 = (i0x - o0x) * nx + (i0y - o0y) * ny;
+        const d1 = (i1x - o0x) * nx + (i1y - o0y) * ny;
+        let wet: number[];
+        let dry: number[];
+        if (d0 >= 0 && d1 >= 0) {
+          wet = quad(o0x, o0y, o1x, o1y, i1x, i1y, i0x, i0y);
+          dry = [...none, ...none];
+        } else if (d0 <= 0 && d1 <= 0) {
+          dry = quad(o0x, o0y, o1x, o1y, i1x, i1y, i0x, i0y);
+          wet = [...none, ...none];
         } else {
-          positions.push(o0x, o0y, o1x, o1y, i0x, i0y, o1x, o1y, i1x, i1y, i0x, i0y);
+          // The shore crosses the tile edge at x: a triangle on either side.
+          const t = d0 / (d0 - d1);
+          const xx = i0x + (i1x - i0x) * t;
+          const xy = i0y + (i1y - i0y) * t;
+          const first = [o0x, o0y, xx, xy, i0x, i0y];
+          const second = [xx, xy, o1x, o1y, i1x, i1y];
+          wet = d0 > 0 ? [...first, ...none] : [...second, ...none];
+          dry = d0 > 0 ? [...second, ...none] : [...first, ...none];
         }
-        tiles.push(e.water, e.water);
+        positions.push(...wet, ...dry);
+        tiles.push(e.water, e.water, e.tile, e.tile);
       }
     });
     return { positions, tiles };
@@ -82,6 +105,12 @@ export class Shores {
       for (let k = 2; k < s.length; k += 2) g.lineTo(s[k]!, s[k + 1]!);
     }
   }
+}
+
+/** Two triangles filling the quad a-b-c-d, split along whichever diagonal keeps both the right way round. */
+function quad(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): number[] {
+  if (cross(ax, ay, bx, by, cx, cy) * cross(ax, ay, cx, cy, dx, dy) > 0) return [ax, ay, bx, by, cx, cy, ax, ay, cx, cy, dx, dy];
+  return [ax, ay, bx, by, dx, dy, bx, by, cx, cy, dx, dy];
 }
 
 function cross(ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number {
