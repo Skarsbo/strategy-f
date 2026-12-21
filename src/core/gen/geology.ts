@@ -5,6 +5,7 @@ import { makeFbm, makeRidged } from '../noise';
 import type { Rng } from '../rng';
 import { Soil } from './soil';
 import type { IslandSeed, TerrainFields } from './terrain';
+import { smoothstep } from '../math';
 
 /** Bedrock types. */
 export const Rock = {
@@ -227,7 +228,3 @@ function assignParentMaterial(map: HexMap, tileSizeKm: number): void {
   }
 }
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}

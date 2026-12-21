@@ -1,5 +1,6 @@
 import { MinHeap } from '../heap';
 import { DRY, FIRST_LAKE, HexMap, OCEAN } from '../map';
+import { SECONDS_PER_YEAR } from '../math';
 
 export interface HydrologyParams {
   /** Closed basins become lakes only if at least this deep (m)… */
@@ -36,7 +37,49 @@ export interface HydrologyResult {
 const GLACIAL_BASIN_MIN_CARVE = 100;
 
 const EPS = 1e-3;
-const SECONDS_PER_YEAR = 365.25 * 24 * 3600;
+
+/** The result of a priority flood: see priorityFlood. */
+export interface Flood {
+  /** The lowest level water at each tile would have to rise to before it could drain away. */
+  level: Float32Array;
+  /** The tile each one was reached from (its way out); -1 for the seeds. */
+  parent: Int32Array;
+  /** Every non-ocean tile, in the order flooded: non-decreasing in level, so each tile's parent comes first. */
+  order: number[];
+}
+
+/**
+ * Priority flood over `height` from the sea (at `seaLevel`) and from land on the
+ * map edge (which drains off the map).
+ */
+export function priorityFlood(map: HexMap, height: ArrayLike<number>, seaLevel = 0): Flood {
+  const { count, neighbors, waterBody } = map;
+  const level = new Float32Array(count);
+  const parent = new Int32Array(count).fill(-1);
+  const done = new Uint8Array(count);
+  const order: number[] = [];
+  const heap = new MinHeap();
+  for (let i = 0; i < count; i++) {
+    if (waterBody[i] === OCEAN) level[i] = seaLevel;
+    else if (map.isEdge(i)) level[i] = height[i]!;
+    else continue;
+    done[i] = 1;
+    heap.push(i, level[i]!);
+  }
+  while (heap.size > 0) {
+    const i = heap.pop()!;
+    if (waterBody[i] !== OCEAN) order.push(i);
+    for (let d = 0; d < 6; d++) {
+      const n = neighbors[i * 6 + d]!;
+      if (n < 0 || done[n]) continue;
+      done[n] = 1;
+      parent[n] = i;
+      level[n] = Math.max(height[n]!, level[i]!);
+      heap.push(n, level[n]!);
+    }
+  }
+  return { level, parent, order };
+}
 
 /**
  * Everything about water on the map:
@@ -87,33 +130,8 @@ export function applyHydrology(
   }
   for (let i = 0; i < count; i++) if (waterBody[i] === OCEAN) water[i] = seaLevel;
 
-  // 2. Priority-flood. Seeds: the ocean, plus land on the map edge (drains off the map).
-  // `parent` is the tile each one was reached from; `order` lists non-ocean tiles
-  // in the order processed, which is non-decreasing in spill level.
-  const level = new Float32Array(count);
-  const parent = new Int32Array(count).fill(-1);
-  const done = new Uint8Array(count);
-  const order: number[] = [];
-  const heap = new MinHeap();
-  for (let i = 0; i < count; i++) {
-    if (waterBody[i] === OCEAN) level[i] = seaLevel;
-    else if (map.isEdge(i)) level[i] = ground[i]!;
-    else continue;
-    done[i] = 1;
-    heap.push(i, level[i]!);
-  }
-  while (heap.size > 0) {
-    const i = heap.pop()!;
-    if (waterBody[i] !== OCEAN) order.push(i);
-    for (let d = 0; d < 6; d++) {
-      const n = neighbors[i * 6 + d]!;
-      if (n < 0 || done[n]) continue;
-      done[n] = 1;
-      parent[n] = i;
-      level[n] = Math.max(ground[n]!, level[i]!);
-      heap.push(n, level[n]!);
-    }
-  }
+  // 2. Priority-flood from the sea and the map edge.
+  const { level, parent, order } = priorityFlood(map, ground, seaLevel);
 
   // 3. Basins: connected tiles where the spill level is above the ground.
   const inBasin = (i: number) => waterBody[i] === DRY && level[i]! > ground[i]! + EPS;

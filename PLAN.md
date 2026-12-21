@@ -62,6 +62,11 @@ scripts/       tooling (headless screenshots)
 
 `core` must never import from `render` or `ui`.
 
+Shared helpers: `core/math.ts` (clamp, smoothstep), `core/neighbourhood.ts` (blurs, gradients, step distances),
+`core/squareGrid.ts` (a square node grid over the tiles with bilinear reads and separable blurs: wide smoothing,
+weather noise, animal ranges), `priorityFlood` in `gen/hydrology.ts` (also used for glacier routing), and on
+`HexMap` the tile tests `isWater`, `isLake`, `hasNeighbour`, `directionTo`.
+
 **HUD layout:** settings panel top left (collapsible); time bar top right (along the bottom on phones); below it
 (top right on phones) toggle buttons Terrain / Water / Climate / Wildlife, keys 1–4, each opening a small box about
 the hovered or tapped tile (`ui/tileInfo.ts`). One box at a time: opening one closes the other; pressing the open one
@@ -191,7 +196,7 @@ old shorelines → soil → geology → biomes.
 
 Ice pushed the crust down; when it melted the sea flooded the land before it rose again.
 - Depression = 917/3300 × ice thickness at the maximum, smoothed over 35 km (Gaussian σ; the crust bends under
-  the load, `smoothWide` in `neighbourhood.ts` bins into cells for wide kernels).
+  the load, `smoothWide` in `neighbourhood.ts` blurs on a coarse `SquareGrid` for wide kernels).
 - Highest shoreline (`marineLimit`, today's altitude) = 0.6 × depression (the share left when the sea came in) − 20 m
   (sea level then). Tuned so ~1 km of ice gives a 20–40 m shoreline, as in Scotland.
 - The sea reached (`postglacialSea`) everything below that line connected to today's sea (flood fill through the

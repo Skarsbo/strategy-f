@@ -2,6 +2,7 @@ import type { Graphics } from 'pixi.js';
 import { firstCrossing, ruggedness, type ShoreEdge } from '../core/coastGeometry';
 import { hash, riverCrossing, riverJunction } from '../core/riverGeometry';
 import { DRY, HexMap } from '../core/map';
+import { smoothstep } from '../core/math';
 
 /** Placid rivers: dark, like water seen from the air. */
 const RIVER_COLOR = 0x1f3a5a;
@@ -30,7 +31,7 @@ const RUNOFF_M3S_PER_KM2 = 0.02;
 /** Streams need a catchment of at least this many tiles; smaller ones are below the map's resolution. */
 const MIN_CATCHMENT_TILES = 3;
 /** And are never smaller than this (m³/s). */
-const MIN_STREAM_FLOW = 0.05;
+export const MIN_STREAM_FLOW = 0.05;
 /** Physical channel width ≈ 4.5 m × √(flow in m³/s) (downstream hydraulic geometry). */
 const WIDTH_M_PER_SQRT_FLOW = 4.5;
 /** Share of each segment next to the fall's edge drawn as white water. */
@@ -63,17 +64,21 @@ interface Mouth {
   keep: number;
 }
 
+/** Where a stretch meets the shore: out of a lake at its start, or into water at its end. */
+interface ShoreEnd {
+  /** The shore edge (index into the shores). */
+  edge: number;
+  atStart: boolean;
+  /** Where it meets the shore in full detail; fixed at every zoom. Null if it never reaches it. */
+  mouth: Mouth | null;
+}
+
 interface Path {
   /** The line as drawn now (cut at the shore), flat x,y pairs. */
   pts: number[];
-  /** The whole line, from edge to edge. */
+  /** The whole line, from edge to edge (run on past the edge into the water at a shore end). */
   raw: number[];
-  /** Shore edges (indices into the shores) where the path starts out of a lake or ends in water; -1 if none. */
-  startShore: number;
-  endShore: number;
-  /** Where each shore end meets the shore in full detail; fixed at every zoom. */
-  startMouth: Mouth | null;
-  endMouth: Mouth | null;
+  shore: ShoreEnd | null;
   /** Tile whose outflow this stretch carries. */
   tile: number;
   /** Its yearly mean flow (m³/s), for drawing order. */
@@ -105,20 +110,16 @@ export class Rivers {
   private flowNow: ArrayLike<number>;
 
   private readonly layoutMinFlow: number;
-  /** Inward (landward) unit normal of each shore edge. */
-  private readonly normals: Vec[];
 
-  constructor(map: HexMap, size: number, tileSizeKm: number, shores: ShoreEdge[] = []) {
+  constructor(
+    map: HexMap,
+    size: number,
+    tileSizeKm: number,
+    private readonly shores: ShoreEdge[] = [],
+  ) {
     this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
     this.paths = layout(map, size, tileSizeKm, this.layoutMinFlow, shores);
     this.flowNow = map.flow;
-    this.normals = shores.map((e) => e.normal);
-    // Mouths are placed once, on the shore in full detail, so a river's course doesn't change with the zoom.
-    const min = BAY_MIN * size;
-    for (const p of this.paths) {
-      if (p.startShore >= 0) p.startMouth = placeMouth(reversePath(p.raw), shores[p.startShore]!, min, size);
-      if (p.endShore >= 0) p.endMouth = placeMouth(p.raw, shores[p.endShore]!, min, size);
-    }
   }
 
   /**
@@ -128,46 +129,58 @@ export class Rivers {
    */
   setShores(lines: number[][]): void {
     for (const p of this.paths) {
-      let pts = p.raw;
-      if (p.startShore >= 0) pts = reversePath(toShore(reversePath(pts), lines[p.startShore]!, this.normals[p.startShore]!, p.startMouth));
-      if (p.endShore >= 0) pts = toShore(pts, lines[p.endShore]!, this.normals[p.endShore]!, p.endMouth);
-      p.pts = pts;
+      const e = p.shore;
+      if (!e) continue;
+      const seaward = e.atStart ? reversePath(p.raw) : p.raw;
+      const cut = toShore(seaward, lines[e.edge]!, this.shores[e.edge]!.normal, e.mouth);
+      p.pts = e.atStart ? reversePath(cut) : cut;
     }
   }
 
-  /** Number of laid-out stretches (rivers and streams). */
-  get count(): number {
-    return this.paths.length;
+  /** Where the drawn rivers meet the shore now, with their fixed mouths. */
+  shoreEnds(): { edge: number; x: number; y: number; mouth: Mouth | null }[] {
+    return this.paths.flatMap((p) => {
+      if (!p.shore) return [];
+      const k = p.shore.atStart ? 0 : p.pts.length - 2;
+      return [{ edge: p.shore.edge, x: p.pts[k]!, y: p.pts[k + 1]!, mouth: p.shore.mouth }];
+    });
   }
 
-  /**
-   * Restroke if `scale` (screen px per km) differs noticeably from the last draw,
-   * or always with `force`. Widths follow `flow` (m³/s per tile), by default the yearly mean.
-   */
-  draw(g: Graphics, scale: number, flow?: ArrayLike<number>, force = false): void {
-    if (!force && this.drawnScale > 0 && Math.abs(Math.log(scale / this.drawnScale)) < 0.04) return;
+  /** Widths follow this flow (m³/s per tile) from the next draw on; the yearly mean until set. */
+  setFlow(flow: ArrayLike<number>): void {
+    this.flowNow = flow;
+    this.drawnScale = 0;
+  }
+
+  /** Restroke if `scale` (screen px per km) differs noticeably from the last draw, or always with `force`. */
+  draw(g: Graphics, scale: number, force = false): void {
+    if (!force && !rescaled(scale, this.drawnScale)) return;
     this.drawnScale = scale;
-    if (flow) this.flowNow = flow;
     const now = this.flowNow;
     g.clear();
-    const look = (flow: number) => riverStroke(flow, scale, this.layoutMinFlow);
     // Paths are sorted small to large so larger rivers are drawn on top at confluences.
-    for (const p of this.paths) {
-      const { width, alpha } = look(now[p.tile]!);
-      if (alpha < MIN_ALPHA) continue;
-      polyline(g, p.pts, 0, p.pts.length / 2);
-      g.stroke({ width, color: RIVER_COLOR, alpha, cap: 'round', join: 'round' });
-    }
+    for (const p of this.paths) strokeRiver(g, p.pts, now[p.tile]!, scale, this.layoutMinFlow);
     // Waterfalls: the stretch either side of the drop, in white water.
     for (const p of this.paths) {
       if (!p.fall) continue;
-      const { width, alpha } = look(now[p.tile]!);
-      if (alpha < MIN_ALPHA) continue;
       const part = p.fall === 'end' ? subPath(p.pts, 1 - FALL_SHARE, 1) : subPath(p.pts, 0, FALL_SHARE);
-      polyline(g, part, 0, part.length / 2);
-      g.stroke({ width, color: FALL_COLOR, alpha, cap: 'round', join: 'round' });
+      strokeRiver(g, part, now[p.tile]!, scale, this.layoutMinFlow, FALL_COLOR);
     }
   }
+}
+
+/** Whether the zoom (screen px per km) moved far enough from the last stroke's (0 if none) to stroke again. */
+export function rescaled(scale: number, drawnScale: number): boolean {
+  return drawnScale <= 0 || Math.abs(Math.log(scale / drawnScale)) >= 0.04;
+}
+
+/** Stroke a polyline (flat x,y pairs) as a river of this flow at this zoom, unless too faint to see. */
+export function strokeRiver(g: Graphics, pts: number[], flow: number, scale: number, minFlow: number, color = RIVER_COLOR): void {
+  const { width, alpha } = riverStroke(flow, scale, minFlow);
+  if (alpha < MIN_ALPHA) return;
+  g.moveTo(pts[0]!, pts[1]!);
+  for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k]!, pts[k + 1]!);
+  g.stroke({ width, color, alpha, cap: 'round', join: 'round' });
 }
 
 /**
@@ -184,28 +197,12 @@ export function riverStroke(flow: number, scale: number, minFlow: number): { wid
   return { width: Math.max(Math.max(1, px) / scale, physicalKm), alpha: fade * Math.min(1, px) };
 }
 
-/** Faintest river line worth drawing (opacity). */
-export const MIN_RIVER_ALPHA = MIN_ALPHA;
-export { RIVER_COLOR, MIN_STREAM_FLOW };
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
-
-function polyline(g: Graphics, pts: number[], from: number, to: number): void {
-  g.moveTo(pts[2 * from]!, pts[2 * from + 1]!);
-  for (let i = from + 1; i < to; i++) g.lineTo(pts[2 * i]!, pts[2 * i + 1]!);
-}
 
 function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, shores: ShoreEdge[]): Path[] {
   const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
   const shoreline = new Map<number, number>();
   shores.forEach((e, n) => shoreline.set(e.tile * 6 + e.dir, n));
-  const dirTo = (i: number, j: number) => {
-    for (let d = 0; d < 6; d++) if (map.neighbors[i * 6 + d] === j) return d;
-    return -1;
-  };
 
   // Upstream river tiles (dry or lake) feeding each tile; the largest is the main stem.
   const inflows = new Map<number, number[]>();
@@ -225,21 +222,32 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
     for (const i of inflows.get(j) ?? []) {
       const pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
       // Out of a lake: from its shore.
-      const startShore = map.isWater(i) ? (shoreline.get(j * 6 + dirTo(j, i)) ?? -1) : -1;
-      const raw = startShore >= 0 ? reversePath(reach(reversePath(pts), size)) : pts;
-      paths.push({ pts: raw, raw, startShore, endShore: -1, startMouth: null, endMouth: null, tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
+      const edge = map.isWater(i) ? (shoreline.get(j * 6 + map.directionTo(j, i)) ?? -1) : -1;
+      paths.push({ ...meetShore(pts, edge, true), tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
     const k = map.downstream[j]!;
     if (k < 0) continue;
     const pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
     // Into the sea or a lake: to its shore.
-    const endShore = map.isWater(k) ? (shoreline.get(j * 6 + dirTo(j, k)) ?? -1) : -1;
-    const raw = endShore >= 0 ? reach(pts, size) : pts;
-    paths.push({ pts: raw, raw, startShore: -1, endShore, startMouth: null, endMouth: null, tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
+    const edge = map.isWater(k) ? (shoreline.get(j * 6 + map.directionTo(j, k)) ?? -1) : -1;
+    paths.push({ ...meetShore(pts, edge, false), tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
   }
 
   paths.sort((a, b) => a.flow - b.flow);
   return paths;
+
+  /**
+   * A stretch's line, and where it meets shore edge `edge` (if ≥ 0) at its start
+   * or end: run on into the water, with its mouth placed once on the shore in
+   * full detail, so its course doesn't change with the zoom.
+   */
+  function meetShore(pts: number[], edge: number, atStart: boolean): Pick<Path, 'pts' | 'raw' | 'shore'> {
+    if (edge < 0) return { pts, raw: pts, shore: null };
+    const seaward = reach(atStart ? reversePath(pts) : pts, size);
+    const raw = atStart ? reversePath(seaward) : seaward;
+    const mouth = placeMouth(seaward, shores[edge]!, BAY_MIN * size, size);
+    return { pts: raw, raw, shore: { edge, atStart, mouth } };
+  }
 }
 
 /** How far a river reaching the water runs on past the tile edge, to meet a shore that cuts into the water tile (share of the hex size). */

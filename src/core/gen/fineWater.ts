@@ -1,9 +1,10 @@
 import { sizeForWidth, hexToPixel } from '../hex';
 import { MinHeap, TypedMinHeap } from '../heap';
-import { DRY, OCEAN, type HexMap } from '../map';
+import { DRY, type HexMap } from '../map';
 import { riverCrossing, riverJunction } from '../riverGeometry';
 import { potentialEvaporation } from './climate';
-import { buildFineTerrain, FineKind, type FineParams, type FineTerrain } from './fineTerrain';
+import { buildFineTerrain, FineKind, isWaterKind, type FineParams, type FineTerrain } from './fineTerrain';
+import { SECONDS_PER_YEAR } from '../math';
 
 /**
  * Water on the fine heightmap.
@@ -45,7 +46,6 @@ const CHANNEL_PRIORITY_M = 1e5;
 export const STREAM_FLOW = 0.05;
 /** Lowest a cut may go (m): land stays above the sea. */
 const MIN_LAND_M = 0.5;
-const SECONDS_PER_YEAR = 365.25 * 86400;
 
 export interface FineWaterStats {
   channelCells: number;
@@ -59,8 +59,6 @@ export interface FineWaterStats {
 const DX = [1, -1, 0, 0, 1, 1, -1, -1];
 const DY = [0, 0, 1, -1, 1, -1, 1, -1];
 const STEP = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
-
-const isWaterKind = (k: number) => k === FineKind.SEA || k === FineKind.LAKE || k === FineKind.POND || k === FineKind.SEASONAL;
 
 export interface FineWaterParams {
   tileSizeKm: number;
@@ -171,7 +169,6 @@ function carveChannels(f: FineTerrain, map: HexMap, p: FineWaterParams, stats: F
   const size = sizeForWidth(p.tileSizeKm);
   const W = f.width;
   const major = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= p.riverMinFlow;
-  const isLake = (i: number) => map.waterBody[i] !== DRY && map.waterBody[i] !== OCEAN;
 
   // Scratch for the path searches.
   const cost = new Float32Array(f.ground.length).fill(Infinity);
@@ -255,7 +252,7 @@ function carveChannels(f: FineTerrain, map: HexMap, p: FineWaterParams, stats: F
     let lakeIn = -1;
     for (let k = 0; k < 6; k++) {
       const u = map.neighbors[i * 6 + k]!;
-      if (u >= 0 && map.downstream[u] === i && isLake(u) && (lakeIn < 0 || map.flow[u]! > map.flow[lakeIn]!)) lakeIn = u;
+      if (u >= 0 && map.downstream[u] === i && map.isLake(u) && (lakeIn < 0 || map.flow[u]! > map.flow[lakeIn]!)) lakeIn = u;
     }
     for (let k = 0; k < 6; k++) {
       const u = map.neighbors[i * 6 + k]!;

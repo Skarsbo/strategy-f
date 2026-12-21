@@ -3,6 +3,7 @@ import type { HexMap } from '../map';
 import { makeFbm, makeRidged } from '../noise';
 import type { MapParams } from '../params';
 import type { Rng } from '../rng';
+import { smoothstep } from '../math';
 
 /** An outlying island, in world km relative to the map centre. */
 export interface IslandSeed {
@@ -215,7 +216,3 @@ function inscribedRadiusKm(radius: number, tileSizeKm: number): number {
   return radius * tileSizeKm * (Math.sqrt(3) / 2);
 }
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}

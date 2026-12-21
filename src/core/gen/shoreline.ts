@@ -37,16 +37,7 @@ export function applyShorelines(map: HexMap, p: ShorelineParams): void {
   postglacialSea.fill(0);
   const below = (i: number) => map.surface(i) < marineLimit[i]!;
   const queue: number[] = [];
-  for (let i = 0; i < count; i++) {
-    if (map.waterBody[i] !== OCEAN) continue;
-    for (let d = 0; d < 6; d++) {
-      const n = neighbors[i * 6 + d]!;
-      if (n >= 0 && map.waterBody[n] !== OCEAN && !postglacialSea[n] && below(n)) {
-        postglacialSea[n] = 1;
-        queue.push(n);
-      }
-    }
-  }
+  for (let i = 0; i < count; i++) if (map.waterBody[i] === OCEAN) queue.push(i);
   for (let k = 0; k < queue.length; k++) {
     const i = queue[k]!;
     for (let d = 0; d < 6; d++) {

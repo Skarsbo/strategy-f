@@ -1,6 +1,7 @@
 import type { Graphics } from 'pixi.js';
 import { shoreLine, type ShoreEdge } from '../core/coastGeometry';
 import type { TilePatches } from './terrainMesh';
+import { smoothstep } from '../core/math';
 
 /** Land tiles are drawn this much oversized (see TerrainMesh); the water strips cover that too. */
 const OVERSIZE = 0.01;
@@ -123,7 +124,3 @@ function cross(ax: number, ay: number, bx: number, by: number, cx: number, cy: n
   return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
 }
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}

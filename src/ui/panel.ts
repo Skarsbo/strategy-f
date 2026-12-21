@@ -220,15 +220,6 @@ export class Panel {
   }
 }
 
-
-
-
-
-
-
-
-
-
 /** The preset with exactly these values, or 'custom'. */
 function presetName(c: Climate): string {
   for (const [name, p] of Object.entries(CLIMATES)) {

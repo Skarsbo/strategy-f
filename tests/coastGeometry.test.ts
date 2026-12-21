@@ -72,12 +72,10 @@ describe('shorelines', () => {
     }
   });
 
-  it('starts and ends rivers at the shore, not the tile edge', () => {
+  it('starts and ends rivers at the shore, in a bay where there is one', () => {
     const rivers = new Rivers(map, size, tileKm, edges);
     const lines = edges.map((e) => shoreLine(e, 1, () => 1));
     rivers.setShores(lines);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const paths = (rivers as any).paths as { pts: number[]; raw: number[]; startShore: number; endShore: number }[];
     const onLine = (x: number, y: number, line: number[]) => {
       for (let k = 0; k + 3 < line.length; k += 2) {
         const [ax, ay, bx, by] = [line[k]!, line[k + 1]!, line[k + 2]!, line[k + 3]!];
@@ -86,62 +84,36 @@ describe('shorelines', () => {
       }
       return false;
     };
-    let starts = 0;
-    let ends = 0;
-    for (const p of paths) {
-      if (p.startShore >= 0) {
-        starts++;
-        expect(onLine(p.pts[0]!, p.pts[1]!, lines[p.startShore]!)).toBe(true);
-        expect(p.pts[0]).not.toBe(p.raw[0]);
-      }
-      if (p.endShore >= 0) {
-        ends++;
-        const n = p.pts.length;
-        expect(onLine(p.pts[n - 2]!, p.pts[n - 1]!, lines[p.endShore]!)).toBe(true);
-      }
-    }
-    expect(starts).toBeGreaterThan(0);
-    expect(ends).toBeGreaterThan(10);
+    const ends = rivers.shoreEnds();
+    for (const e of ends) expect(onLine(e.x, e.y, lines[e.edge]!)).toBe(true);
+    expect(ends.length).toBeGreaterThan(10);
     // Most rivers reaching a jagged shore end in a bay: a shore vertex deeper inland than its neighbours.
     let inBay = 0;
-    for (const p of paths) {
-      if (p.endShore < 0) continue;
-      const line = lines[p.endShore]!;
-      const [x, y] = p.pts.slice(-2) as [number, number];
+    for (const { edge, x, y } of ends) {
+      const line = lines[edge]!;
       if (line.some((v, k) => k % 2 === 0 && k > 0 && k < line.length - 2 && Math.hypot(v - x, line[k + 1]! - y) < 1e-9)) inBay++;
     }
-    expect(inBay / ends).toBeGreaterThan(0.4);
+    expect(inBay / ends.length).toBeGreaterThan(0.4);
   });
 
   it('keeps river mouths in place as the zoom changes', () => {
     const rivers = new Rivers(map, size, tileKm, edges);
     const shores = new Shores(edges, (i) => hexToPixel(map.q[i]!, map.r[i]!, size));
-    type M = { x: number; y: number } | null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const paths = (rivers as any).paths as { pts: number[]; startShore: number; endShore: number; endMouth: M; startMouth: M }[];
-    const has = (pts: number[], m: { x: number; y: number }) => pts.some((v, k) => k % 2 === 0 && Math.hypot(v - m.x, pts[k + 1]! - m.y) < 1e-9);
-    const ends = () => paths.flatMap((p) => [...(p.startShore >= 0 ? p.pts.slice(0, 2) : []), ...(p.endShore >= 0 ? p.pts.slice(-2) : [])]);
-    let prev: number[] | null = null;
+    let prev: { x: number; y: number }[] | null = null;
     let worst = 0;
     for (let px = 20; px < 600; px *= 1.05) {
       if (!shores.update(px)) continue;
       rivers.setShores(shores.lines);
-      const now = ends();
-      if (prev) for (let k = 0; k < now.length; k += 2) worst = Math.max(worst, Math.hypot(now[k]! - prev[k]!, now[k + 1]! - prev[k + 1]!));
+      const now = rivers.shoreEnds();
+      if (prev) now.forEach((e, k) => (worst = Math.max(worst, Math.hypot(e.x - prev![k]!.x, e.y - prev![k]!.y))));
       prev = now;
     }
     // Ends only move straight in or out with the shore, a little at each step…
     expect(worst / size).toBeLessThan(0.08);
-    // …and in full detail every river runs through its mouth.
-    let n = 0;
-    for (const p of paths) {
-      for (const m of [p.startMouth, p.endMouth]) {
-        if (!m) continue;
-        n++;
-        expect(has(p.pts, m)).toBe(true);
-      }
-    }
-    expect(n).toBeGreaterThan(20);
+    // …and in full detail every river ends at its mouth.
+    const mouths = rivers.shoreEnds().filter((e) => e.mouth);
+    for (const e of mouths) expect(Math.hypot(e.x - e.mouth!.x, e.y - e.mouth!.y)).toBeLessThan(1e-6);
+    expect(mouths.length).toBeGreaterThan(20);
   });
 
   it('finds where a line crosses a polyline', () => {

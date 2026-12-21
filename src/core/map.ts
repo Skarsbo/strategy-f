@@ -162,6 +162,25 @@ export class HexMap {
     return this.waterBody[i] !== DRY;
   }
 
+  isLake(i: number): boolean {
+    return this.waterBody[i]! >= FIRST_LAKE;
+  }
+
+  /** Direction (DIRECTIONS order) from tile i to its neighbour j, or -1 if they aren't neighbours. */
+  directionTo(i: number, j: number): number {
+    for (let d = 0; d < 6; d++) if (this.neighbors[i * 6 + d] === j) return d;
+    return -1;
+  }
+
+  /** Whether any neighbour of tile i passes `test`. */
+  hasNeighbour(i: number, test: (j: number) => boolean): boolean {
+    for (let d = 0; d < 6; d++) {
+      const j = this.neighbors[i * 6 + d]!;
+      if (j >= 0 && test(j)) return true;
+    }
+    return false;
+  }
+
   /** Water depth (m); 0 for dry land. */
   depth(i: number): number {
     return this.isWater(i) ? this.water[i]! - this.ground[i]! : 0;

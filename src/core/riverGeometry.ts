@@ -28,8 +28,7 @@ export function riverJunction(map: HexMap, i: number, size: number): Point {
 
 /** Where the river from tile i to its neighbour j crosses their shared edge (30–70 % along it). */
 export function riverCrossing(map: HexMap, i: number, j: number, size: number): Point {
-  let d = -1;
-  for (let k = 0; k < 6; k++) if (map.neighbors[i * 6 + k] === j) d = k;
+  const d = map.directionTo(i, j);
   if (d < 0) throw new Error(`tiles ${i} and ${j} are not neighbours`);
   const ci = hexToPixel(map.q[i]!, map.r[i]!, size);
   const corners = hexCorners(ci.x, ci.y, size);

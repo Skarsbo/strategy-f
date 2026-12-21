@@ -2,6 +2,7 @@ import { DRY, type HexMap } from '../map';
 import { potentialEvaporation } from './climate';
 import { SUN_WARMING_C } from './insolation';
 import { Soil } from './soil';
+import { smoothstep } from '../math';
 
 /** Biomes. 0 is reserved for water. */
 export const Biome = {
@@ -73,10 +74,6 @@ const DOMINANT = 0.55;
 /** Soils poorer than this in lime and nutrients (soilBase) favour pine. */
 const POOR_BASE = 0.2;
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * Vegetation for each land tile: tree cover and its make-up (broadleaf,

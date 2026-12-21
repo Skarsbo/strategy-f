@@ -1,7 +1,7 @@
 import { Container, Graphics, type Sprite } from 'pixi.js';
 import type { FineTerrain } from '../core/gen/fineTerrain';
 import { shoreEdges } from '../core/coastGeometry';
-import { hexCorners, hexToPixel, sizeForWidth } from '../core/hex';
+import { hexCorners, hexToPixel, mapHalfExtent, SQRT3, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
 import type { ResourceId, Resources } from '../core/resources';
@@ -38,14 +38,16 @@ export interface Bounds {
   maxY: number;
 }
 
+/** Grid line width as a share of the tile's width (flat side to flat side). */
+const GRID_WIDTH = 0.015;
+/** The grid is hidden when tiles are narrower than this on screen (px). */
+const GRID_MIN_PX = 7;
+
 /**
  * Draws a HexMap. World units are kilometres; the map centre is at (0, 0).
  * Geometry is built once per map and then only transformed by the camera; tile
  * colours can change cheaply (map modes, seasons).
  */
-/** Grid line width as a share of the tile's width (flat side to flat side). */
-const GRID_WIDTH = 0.015;
-
 export class MapView {
   readonly root = new Container();
   private terrain = new Container();
@@ -111,11 +113,16 @@ export class MapView {
    */
   setScale(scale: number): void {
     this.scale = scale;
-    if (this.shores?.update(this.size * Math.sqrt(3) * scale)) this.reshapeShores();
+    if (this.shores?.update(this.tilePx)) this.reshapeShores();
     this.riverPaths?.draw(this.rivers, scale);
     if (this.fineRiverLines.visible) this.fineRivers?.draw(this.fineRiverLines, scale);
-    this.gridLegible = this.size * Math.sqrt(3) * scale >= 7;
+    this.gridLegible = this.tilePx >= GRID_MIN_PX;
     this.grid.visible = this.gridWanted && this.gridLegible;
+  }
+
+  /** A tile's width on screen (px) at the current zoom. */
+  private get tilePx(): number {
+    return this.size * SQRT3 * this.scale;
   }
 
   /** Show where the ice lay at the last glacial maximum. */
@@ -190,12 +197,8 @@ export class MapView {
   seasonChanged(): void {
     if (!this.map) return;
     this.drawTerrain();
-    this.riverPaths?.draw(this.rivers, this.scale, this.season?.flow ?? this.map.flow, true);
-  }
-
-  /** Number of laid-out river and stream stretches. */
-  get riverCount(): number {
-    return this.riverPaths?.count ?? 0;
+    this.riverPaths?.setFlow(this.season?.flow ?? this.map.flow);
+    this.riverPaths?.draw(this.rivers, this.scale);
   }
 
   /** Animals to show in the wildlife mode. */
@@ -241,11 +244,7 @@ export class MapView {
   }
 
   bounds(): Bounds {
-    const R = this.map?.radius ?? 0;
-    const s = this.size;
-    // Flat-top outline: widest left-right through the corner tiles.
-    const halfW = hexToPixel(R, 0, s).x + (s * Math.sqrt(3)) / 2;
-    const halfH = hexToPixel(0, R, s).y + s;
+    const { halfW, halfH } = mapHalfExtent(this.map?.radius ?? 0, this.size);
     return { minX: -halfW, minY: -halfH, maxX: halfW, maxY: halfH };
   }
 
@@ -264,7 +263,7 @@ export class MapView {
     this.terrainMesh?.setPatchPositions(shores.patches().positions);
     this.drawCoast();
     this.riverPaths?.setShores(shores.lines);
-    this.riverPaths?.draw(this.rivers, this.scale, undefined, true);
+    this.riverPaths?.draw(this.rivers, this.scale, true);
   }
 
   private drawCoast(): void {
@@ -373,7 +372,7 @@ export class MapView {
     // Shores lie a little inside the land tiles (when zoomed in): the water's edge is drawn over them.
     const edges = shoreEdges(map, s, this.tileKm);
     this.shores = new Shores(edges, (i) => hexToPixel(map.q[i]!, map.r[i]!, s));
-    this.shores.update(this.size * Math.sqrt(3) * this.scale);
+    this.shores.update(this.tilePx);
     this.terrainMesh?.destroy();
     this.terrainMesh = new TerrainMesh(map, s, this.shores.patches());
     this.terrain.addChild(this.terrainMesh.mesh);
@@ -387,7 +386,7 @@ export class MapView {
       this.grid.poly(hexCorners(x, y, s));
     }
     // A set share of the tile's width, so the grid is bold zoomed in and fades to hairlines zoomed out.
-    this.grid.stroke({ color: 0x000000, alpha: 1, width: GRID_WIDTH * s * Math.sqrt(3) });
+    this.grid.stroke({ color: 0x000000, alpha: 1, width: GRID_WIDTH * s * SQRT3 });
 
     this.drawCoast();
 

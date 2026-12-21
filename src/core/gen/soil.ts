@@ -1,5 +1,5 @@
 import { DRY, type HexMap } from '../map';
-import { gradient } from '../neighbourhood';
+import { gradient, stepDistance } from '../neighbourhood';
 
 /** Soil classes. 0 is reserved for water. */
 export const Soil = {
@@ -139,26 +139,7 @@ export function soilFertility(map: HexMap, i: number): number {
 
 /** For glaciated tiles: distance (km) in from the edge of the ice. 0 elsewhere. */
 function distanceInsideIce(map: HexMap, tileSizeKm: number): Float32Array {
-  const dist = new Float32Array(map.count).fill(Infinity);
-  const queue: number[] = [];
-  for (let i = 0; i < map.count; i++) {
-    if (map.iceFlux[i]! <= 0) {
-      dist[i] = 0;
-      queue.push(i);
-    }
-  }
-  for (let k = 0; k < queue.length; k++) {
-    const i = queue[k]!;
-    for (let d = 0; d < 6; d++) {
-      const n = map.neighbors[i * 6 + d]!;
-      if (n >= 0 && dist[n] === Infinity) {
-        dist[n] = dist[i]! + tileSizeKm;
-        queue.push(n);
-      }
-    }
-  }
-  for (let i = 0; i < map.count; i++) if (dist[i] === Infinity) dist[i] = 1e4;
-  return dist;
+  return stepDistance(map, tileSizeKm, (i) => map.iceFlux[i]! <= 0);
 }
 
 /** Ice-free land along the rivers leading away from the ice fronts. */

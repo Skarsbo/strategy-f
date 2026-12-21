@@ -3,6 +3,7 @@ import { HexMap, OCEAN } from '../map';
 import { blurField, forEachWithin } from '../neighbourhood';
 import { hexToPixel, sizeForWidth } from '../hex';
 import { LAPSE_RATE_C_PER_M, presentSnowline } from './climate';
+import { priorityFlood, type Flood } from './hydrology';
 
 export interface GlaciationParams {
   tileSizeKm: number;
@@ -173,7 +174,7 @@ function flowIce(
   map: HexMap,
   p: GlaciationParams,
   snowline: number,
-  route: ReturnType<typeof routingSurface>,
+  route: Flood,
   surface: Float32Array,
 ) {
   const { count, neighbors, iceFlux } = map;
@@ -350,35 +351,9 @@ function smoothIceSurface(map: HexMap, tileSizeKm: number): void {
  * flow on. Returns the filled level, the tile each was reached from, and the
  * non-ocean tiles in order of increasing level (receivers before givers).
  */
-function routingSurface(map: HexMap, tileSizeKm: number, surface: Float32Array, smoothingKm: number) {
-  const { count, neighbors } = map;
+function routingSurface(map: HexMap, tileSizeKm: number, surface: Float32Array, smoothingKm: number): Flood {
   const smooth = blurField(map, surface, smoothingKm, tileSizeKm, (i) => map.waterBody[i] !== OCEAN);
-
-  const level = new Float32Array(count);
-  const parent = new Int32Array(count).fill(-1);
-  const done = new Uint8Array(count);
-  const order: number[] = [];
-  const heap = new MinHeap();
-  for (let i = 0; i < count; i++) {
-    if (map.waterBody[i] === OCEAN) level[i] = 0;
-    else if (map.isEdge(i)) level[i] = smooth[i]!;
-    else continue;
-    done[i] = 1;
-    heap.push(i, level[i]!);
-  }
-  while (heap.size > 0) {
-    const i = heap.pop()!;
-    if (map.waterBody[i] !== OCEAN) order.push(i);
-    for (let d = 0; d < 6; d++) {
-      const n = neighbors[i * 6 + d]!;
-      if (n < 0 || done[n]) continue;
-      done[n] = 1;
-      parent[n] = i;
-      level[n] = Math.max(smooth[n]!, level[i]!);
-      heap.push(n, level[n]!);
-    }
-  }
-  return { level, parent, order };
+  return priorityFlood(map, smooth);
 }
 
 /** A river must drop at least this far (m) into its next tile to count as a waterfall… */
@@ -415,20 +390,15 @@ function neighbour(map: HexMap, t: number, d: number): number {
   return map.neighbors[t * 6 + (((d % 6) + 6) % 6)]!;
 }
 
-function directionTo(map: HexMap, from: number, to: number): number {
-  for (let d = 0; d < 6; d++) if (map.neighbors[from * 6 + d] === to) return d;
-  return -1;
-}
-
 /** The tile straight ahead when moving from `prev` into `t`, or -1. */
 function straightOn(map: HexMap, prev: number, t: number): number {
-  const d = directionTo(map, prev, t);
+  const d = map.directionTo(prev, t);
   return d < 0 ? -1 : neighbour(map, t, d);
 }
 
 /** Next tile for ice at sea: ahead or 60° either side, whichever is deepest; -1 if none is sea. */
 function nextSeaTile(map: HexMap, prev: number, t: number): number {
-  const d = directionTo(map, prev, t);
+  const d = map.directionTo(prev, t);
   if (d < 0) return -1;
   let best = -1;
   for (const dd of [d, d - 1, d + 1]) {

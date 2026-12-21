@@ -5,6 +5,7 @@ import { forEachWithin } from './neighbourhood';
 import { makeFbm } from './noise';
 import { hexToPixel, sizeForWidth } from './hex';
 import { createRng } from './rng';
+import { smoothstep } from './math';
 
 /**
  * Natural resources an iron-age society would value, other than game and fish
@@ -122,10 +123,6 @@ const SALT_OPEN_KM = 12;
 /** Rivers bigger than this (m³/s) freshen the sea at their mouths. */
 const SALT_RIVER_FLOW = 50;
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
 
 export interface ResourceParams {
   seed: string;
@@ -183,9 +180,7 @@ export class Resources {
         r.peat[i] = soil === Soil.PEAT ? 1 : 0;
 
         // Salt: on the coast, from the open sea, boiled with what fuel there is; summer sun helps.
-        let coast = false;
-        for (let d = 0; d < 6; d++) if (map.neighbors[i * 6 + d]! >= 0 && map.waterBody[map.neighbors[i * 6 + d]!] === OCEAN) coast = true;
-        if (coast) {
+        if (map.hasNeighbour(i, (j) => map.waterBody[j] === OCEAN)) {
           let sea = 0;
           let all = 0;
           forEachWithin(map, i, openRings, (j) => {

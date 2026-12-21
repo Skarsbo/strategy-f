@@ -1,6 +1,6 @@
 import { hexToPixel, sizeForWidth } from '../hex';
 import { type HexMap, OCEAN } from '../map';
-import { blurField, NEIGHBOUR_OFFSETS } from '../neighbourhood';
+import { blurField, NEIGHBOUR_OFFSETS, stepDistance } from '../neighbourhood';
 
 /**
  * Present-day climate: temperature, its seasonal swing, precipitation and runoff.
@@ -160,24 +160,5 @@ export function applyClimate(map: HexMap, p: ClimateParams): void {
 
 /** Distance (km) from each tile to the nearest ocean tile, along tile steps. */
 export function distanceToOcean(map: HexMap, tileSizeKm: number): Float32Array {
-  const dist = new Float32Array(map.count).fill(Infinity);
-  const queue: number[] = [];
-  for (let i = 0; i < map.count; i++) {
-    if (map.waterBody[i] === OCEAN) {
-      dist[i] = 0;
-      queue.push(i);
-    }
-  }
-  for (let k = 0; k < queue.length; k++) {
-    const i = queue[k]!;
-    for (let d = 0; d < 6; d++) {
-      const n = map.neighbors[i * 6 + d]!;
-      if (n >= 0 && dist[n] === Infinity) {
-        dist[n] = dist[i]! + tileSizeKm;
-        queue.push(n);
-      }
-    }
-  }
-  for (let i = 0; i < map.count; i++) if (dist[i] === Infinity) dist[i] = 1e4;
-  return dist;
+  return stepDistance(map, tileSizeKm, (i) => map.waterBody[i] === OCEAN);
 }

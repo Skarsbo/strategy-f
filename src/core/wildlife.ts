@@ -1,8 +1,9 @@
 import { Biome } from './gen/biome';
 import { potentialEvaporation } from './gen/climate';
 import { SUN_WARMING_C } from './gen/insolation';
-import { hexToPixel, sizeForWidth } from './hex';
 import { DRY, HexMap, OCEAN } from './map';
+import { SquareGrid, tileCentres, type TileCentres } from './squareGrid';
+import { smoothstep } from './math';
 
 /**
  * Wildlife: where animals can live (habitat) and how many there are (population).
@@ -169,10 +170,6 @@ export function abundanceLabel(relative: number): string {
   return 'absent';
 }
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
 
 /** How far a species is into its summer range or season in a week (0 = winter, 1 = summer). */
 export function summerShare(id: SpeciesId, week: number): number {
@@ -200,21 +197,12 @@ interface ClimateInput {
   riverMinFlow: number;
 }
 
-/** Tile centres (km) and their bounds. */
-interface TilePositions {
-  xs: Float32Array;
-  ys: Float32Array;
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
 
 /** Seasonal ranges of a species that moves between them. */
 interface Ranges {
   summer: Float32Array;
   winter: Float32Array;
-  layout: CellLayout;
+  spreader: Spreader;
 }
 
 export class Wildlife {
@@ -243,7 +231,7 @@ export class Wildlife {
     this.map = map;
     const n = map.count;
     const tileKm2 = HexMap.tileAreaM2(p.tileSizeKm) / 1e6;
-    const pos = tilePositions(map, p.tileSizeKm);
+    const pos = tileCentres(map, p.tileSizeKm);
     const h = habitats(map, p);
     this.habitat = h.habitat;
     this.salmonNear = h.salmonNear;
@@ -261,7 +249,7 @@ export class Wildlife {
         const annual = new Float32Array(n);
         for (let i = 0; i < n; i++) annual[i] = 0.5 * (summer[i]! + winter[i]!);
         this.habitat[s.id] = annual;
-        this.ranges[s.id] = { summer, winter, layout: new CellLayout(pos, Math.max(m.distanceKm! / 2, p.tileSizeKm)) };
+        this.ranges[s.id] = { summer, winter, spreader: new Spreader(cellGrid(pos, Math.max(m.distanceKm! / 2, p.tileSizeKm))) };
       } else if (m?.kind === 'away') {
         this.stay[s.id] = h.stay[s.id] ?? new Float32Array(n);
       }
@@ -270,8 +258,8 @@ export class Wildlife {
     this.pops = {} as Record<SpeciesId, PopulationGrid>;
     this.density = {} as Record<SpeciesId, Float32Array>;
     for (const s of SPECIES) {
-      const layout = new CellLayout(pos, Math.max(s.rangeKm, p.tileSizeKm));
-      this.pops[s.id] = new PopulationGrid(layout, this.habitat[s.id], tileKm2);
+      const grid = cellGrid(pos, Math.max(s.rangeKm, p.tileSizeKm));
+      this.pops[s.id] = new PopulationGrid(grid, this.habitat[s.id], tileKm2);
       this.density[s.id] = new Float32Array(n);
       if (s.migration) {
         this.summerDensity[s.id] = new Float32Array(n);
@@ -351,8 +339,8 @@ export class Wildlife {
     const ranges = this.ranges[id];
     if (ranges) {
       // Spread the animals within the migration distance over each seasonal range.
-      ranges.layout.spread(year, ranges.summer, this.summerDensity[id]!);
-      ranges.layout.spread(year, ranges.winter, this.winterDensity[id]!);
+      ranges.spreader.spread(year, ranges.summer, this.summerDensity[id]!);
+      ranges.spreader.spread(year, ranges.winter, this.winterDensity[id]!);
       return;
     }
     const stay = this.stay[id];
@@ -403,132 +391,49 @@ export class Wildlife {
   }
 }
 
-function tilePositions(map: HexMap, tileSizeKm: number): TilePositions {
-  const size = sizeForWidth(tileSizeKm);
-  const n = map.count;
-  const xs = new Float32Array(n);
-  const ys = new Float32Array(n);
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (let i = 0; i < n; i++) {
-    const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
-    xs[i] = x;
-    ys[i] = y;
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  return { xs, ys, minX, minY, maxX, maxY };
+/**
+ * A square grid of cells over the tiles, about one home range (or migration
+ * distance) across: the tiles nearest each cell's centre belong to it.
+ */
+function cellGrid(pos: TileCentres, cellKm: number): SquareGrid {
+  // Half a cell before the first tile so each cell's tiles lie around its node, and spare cells all round.
+  return new SquareGrid(pos, cellKm, 0.5, 3);
 }
 
 /**
- * A square grid of cells laid over the tiles, with each tile's cell and its
- * bilinear weights between the four nearest cell centres.
+ * Move the animals of `density` onto the habitat `target` nearby: each cell's
+ * animals go to the target capacity within reach (a smooth kernel over the
+ * cells around), in proportion to it. Animals with no target within reach are
+ * shared out over the rest, so the total stays the same.
  */
-class CellLayout {
-  readonly cols: number;
-  readonly rows: number;
-  readonly cellOf: Int32Array;
-  /** Top-left of the four cells around each tile, and the weights towards the others. */
-  private readonly corner: Int32Array;
-  private readonly fx: Float32Array;
-  private readonly fy: Float32Array;
+class Spreader {
   private readonly num: Float64Array;
   private readonly den: Float64Array;
-  private readonly tmp: Float64Array;
 
-  constructor(pos: TilePositions, cellKm: number) {
-    const n = pos.xs.length;
-    // One spare cell on every side so interpolation never leaves the grid.
-    this.cols = Math.ceil((pos.maxX - pos.minX) / cellKm) + 3;
-    this.rows = Math.ceil((pos.maxY - pos.minY) / cellKm) + 3;
-    const x0 = pos.minX - cellKm;
-    const y0 = pos.minY - cellKm;
-    this.cellOf = new Int32Array(n);
-    this.corner = new Int32Array(n);
-    this.fx = new Float32Array(n);
-    this.fy = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      const gx = (pos.xs[i]! - x0) / cellKm;
-      const gy = (pos.ys[i]! - y0) / cellKm;
-      this.cellOf[i] = Math.floor(gy) * this.cols + Math.floor(gx);
-      // Cell centres are at integer + 0.5.
-      const cx = Math.floor(gx - 0.5);
-      const cy = Math.floor(gy - 0.5);
-      this.corner[i] = cy * this.cols + cx;
-      this.fx[i] = gx - 0.5 - cx;
-      this.fy[i] = gy - 0.5 - cy;
-    }
-    this.num = new Float64Array(this.cells);
-    this.den = new Float64Array(this.cells);
-    this.tmp = new Float64Array(this.cells);
+  constructor(readonly grid: SquareGrid) {
+    this.num = new Float64Array(grid.nodes);
+    this.den = new Float64Array(grid.nodes);
   }
 
-  get cells(): number {
-    return this.cols * this.rows;
-  }
-
-  /** The four cells around a tile with their weights. */
-  corners(i: number): [number, number][] {
-    const k = this.corner[i]!;
-    const fx = this.fx[i]!;
-    const fy = this.fy[i]!;
-    return [
-      [k, (1 - fx) * (1 - fy)],
-      [k + 1, fx * (1 - fy)],
-      [k + this.cols, (1 - fx) * fy],
-      [k + this.cols + 1, fx * fy],
-    ];
-  }
-
-  /** Interpolated num/den at a tile, over the cells around it that have any den. */
-  ratioAt(i: number, num: Float64Array, den: Float64Array): number {
-    const k = this.corner[i]!;
-    const fx = this.fx[i]!;
-    const fy = this.fy[i]!;
-    let sum = 0;
-    let weight = 0;
-    const add = (c: number, w: number) => {
-      const d = den[c]!;
-      if (d <= 1e-9 || w <= 0) return;
-      sum += (w * num[c]!) / d;
-      weight += w;
-    };
-    add(k, (1 - fx) * (1 - fy));
-    add(k + 1, fx * (1 - fy));
-    add(k + this.cols, (1 - fx) * fy);
-    add(k + this.cols + 1, fx * fy);
-    return weight > 0 ? sum / weight : 0;
-  }
-
-  /**
-   * Move the animals of `density` onto the habitat `target` nearby: each cell's
-   * animals go to the target capacity within reach (a smooth kernel over the
-   * cells around), in proportion to it. Animals with no target within reach are
-   * shared out over the rest, so the total stays the same.
-   */
   spread(density: Float32Array, target: Float32Array, out: Float32Array): void {
-    const { num, den, cellOf } = this;
+    const { num, den, grid } = this;
     num.fill(0);
     den.fill(0);
     let before = 0;
     for (let i = 0; i < density.length; i++) {
-      const c = cellOf[i]!;
+      const c = grid.nearest[i]!;
       num[c] = num[c]! + density[i]!;
       den[c] = den[c]! + target[i]!;
       before += density[i]!;
     }
     // Target capacity within reach of each cell, then animals per unit of it…
-    this.blur(den);
+    grid.blur(den, SPREAD_KERNEL);
     for (let c = 0; c < num.length; c++) num[c] = den[c]! > 1e-12 ? num[c]! / den[c]! : 0;
     // …gathered back from every cell in reach (the kernel is symmetric, so this keeps the number).
-    this.blur(num);
+    grid.blur(num, SPREAD_KERNEL);
     let after = 0;
     for (let i = 0; i < out.length; i++) {
-      out[i] = target[i]! > 0 ? target[i]! * this.interpolate(i, num) : 0;
+      out[i] = target[i]! > 0 ? target[i]! * grid.at(num, i) : 0;
       after += out[i]!;
     }
     if (after > 0) {
@@ -536,44 +441,10 @@ class CellLayout {
       for (let i = 0; i < out.length; i++) out[i] = out[i]! * k;
     }
   }
-
-  /** Cell values interpolated at a tile. */
-  private interpolate(i: number, v: Float64Array): number {
-    const k = this.corner[i]!;
-    const fx = this.fx[i]!;
-    const fy = this.fy[i]!;
-    return (
-      (1 - fy) * ((1 - fx) * v[k]! + fx * v[k + 1]!) + fy * ((1 - fx) * v[k + this.cols]! + fx * v[k + this.cols + 1]!)
-    );
-  }
-
-  /** Smooth over two cells each way ([1 2 3 2 1] in x and in y), in place. */
-  private blur(v: Float64Array): void {
-    const { cols, rows, tmp } = this;
-    const w = [1, 2, 3, 2, 1];
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        let sum = 0;
-        for (let d = -2; d <= 2; d++) {
-          const cc = c + d;
-          if (cc >= 0 && cc < cols) sum += w[d + 2]! * v[r * cols + cc]!;
-        }
-        tmp[r * cols + c] = sum;
-      }
-    }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        let sum = 0;
-        for (let d = -2; d <= 2; d++) {
-          const rr = r + d;
-          if (rr >= 0 && rr < rows) sum += w[d + 2]! * tmp[rr * cols + c]!;
-        }
-        v[r * cols + c] = sum;
-      }
-    }
-  }
-
 }
+
+/** Reach of a seasonal move: two cells each way. */
+const SPREAD_KERNEL = [1, 2, 3, 2, 1];
 
 /**
  * A population on a square grid of cells about one home range across. Cells
@@ -586,13 +457,13 @@ class PopulationGrid {
   private habitat: Float32Array;
 
   constructor(
-    private readonly layout: CellLayout,
+    private readonly grid: SquareGrid,
     habitat: Float32Array,
     private readonly tileKm2: number,
   ) {
-    this.capacity = new Float64Array(layout.cells);
-    this.count = new Float64Array(layout.cells);
-    this.delta = new Float64Array(layout.cells);
+    this.capacity = new Float64Array(grid.nodes);
+    this.count = new Float64Array(grid.nodes);
+    this.delta = new Float64Array(grid.nodes);
     this.habitat = habitat;
     this.setCapacity(habitat);
     this.count.set(this.capacity);
@@ -601,9 +472,9 @@ class PopulationGrid {
   setCapacity(habitat: Float32Array): void {
     this.habitat = habitat;
     this.capacity.fill(0);
-    const cellOf = this.layout.cellOf;
+    const nearest = this.grid.nearest;
     for (let i = 0; i < habitat.length; i++) {
-      const c = cellOf[i]!;
+      const c = nearest[i]!;
       this.capacity[c] = this.capacity[c]! + habitat[i]! * this.tileKm2;
     }
   }
@@ -614,7 +485,7 @@ class PopulationGrid {
 
   step(growth: number): void {
     const { capacity, count, delta } = this;
-    const { cols, rows } = this.layout;
+    const { cols, rows } = this.grid;
     // Growth towards capacity; cells without habitat empty out.
     for (let c = 0; c < count.length; c++) {
       const k = capacity[c]!;
@@ -644,24 +515,37 @@ class PopulationGrid {
    * what they hold; returns what was taken.
    */
   take(tile: number, amount: number, limit = 1): number {
-    const cells = this.layout.corners(tile);
     let available = 0;
-    for (const [c, w] of cells) available += w * this.count[c]!;
+    this.grid.around(tile, (c, w) => (available += w * this.count[c]!));
     const share = available > 0 ? Math.min(limit, amount / available) : 0;
     let taken = 0;
-    for (const [c, w] of cells) {
+    this.grid.around(tile, (c, w) => {
       const t = this.count[c]! * w * share;
       this.count[c] = this.count[c]! - t;
       taken += t;
-    }
+    });
     return taken;
   }
 
   /** Density per tile (per km²) into `out`: habitat × interpolated fill of the cells around it. */
   densities(out: Float32Array): void {
+    const { count, capacity } = this;
     for (let i = 0; i < out.length; i++) {
       const h = this.habitat[i]!;
-      out[i] = h > 0 ? h * this.layout.ratioAt(i, this.count, this.capacity) : 0;
+      if (h <= 0) {
+        out[i] = 0;
+        continue;
+      }
+      // Fill of the cells around, over those with any capacity.
+      let sum = 0;
+      let weight = 0;
+      this.grid.around(i, (c, w) => {
+        const k = capacity[c]!;
+        if (k <= 1e-9 || w <= 0) return;
+        sum += (w * count[c]!) / k;
+        weight += w;
+      });
+      out[i] = h * (weight > 0 ? sum / weight : 0);
     }
   }
 
@@ -851,8 +735,8 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
       const ground = openGround(map, i, scratchOpen);
       const suit = (id: SpeciesId) => coverSuit(map, i, COVER[id], ground);
       const trees = map.treeCover[i]!;
-      const nearLake = hasNeighbour(map, i, (j) => map.waterBody[j]! > OCEAN);
-      const nearSea = hasNeighbour(map, i, (j) => map.waterBody[j] === OCEAN);
+      const nearLake = map.hasNeighbour(i, (j) => map.isLake(j));
+      const nearSea = map.hasNeighbour(i, (j) => map.waterBody[j] === OCEAN);
 
       out.hare[i] = suit('hare') * (0.4 + 0.6 * productivity);
       // Deer: forest all year, open high pasture in summer; deep snow drives them down.
@@ -914,7 +798,7 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
       const shelf = 1 - smoothstep(150, 400, depth);
       const cold = 0.6 + 0.4 * (1 - smoothstep(8, 16, t));
       out.seaFish[i] = shelf * cold * (0.5 + 0.5 * smoothstep(5, 40, depth));
-      const coast = hasNeighbour(map, i, (j) => map.waterBody[j] !== OCEAN);
+      const coast = map.hasNeighbour(i, (j) => map.waterBody[j] !== OCEAN);
       const shallow = 1 - smoothstep(10, 40, depth);
       out.shellfish[i] = coast ? 1 - smoothstep(20, 60, depth) : 0;
       // Seals haul out on coasts and ice; most where the water is cold. The fish share is added each year.
@@ -923,7 +807,7 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
       const coldSea = 0.5 + 0.5 * (1 - smoothstep(8, 15, summer));
       out.eider[i] = (coast ? 1 : 0.2) * shallow * coldSea;
       stayEider[i] = smoothstep(-14, -6, winter);
-      const cliff = hasNeighbour(map, i, (j) => map.waterBody[j] === DRY && map.ground[j]! >= BIRD_CLIFF_M);
+      const cliff = map.hasNeighbour(i, (j) => map.waterBody[j] === DRY && map.ground[j]! >= BIRD_CLIFF_M);
       out.seabird[i] = shelf * coldSea * (cliff ? 1 : coast ? 0.3 : 0.1);
       out.duck[i] = coast ? 0.2 * shallow : 0;
       stayDuck[i] = smoothstep(-10, -2, winter);
@@ -938,13 +822,6 @@ function habitats(map: HexMap, p: ClimateInput): HabitatResult {
   return { habitat: out, winter: winterRange, stay: { duck: stayDuck, goose: stayGoose, eider: stayEider }, salmonNear };
 }
 
-function hasNeighbour(map: HexMap, i: number, test: (j: number) => boolean): boolean {
-  for (let d = 0; d < 6; d++) {
-    const j = map.neighbors[i * 6 + d]!;
-    if (j >= 0 && test(j)) return true;
-  }
-  return false;
-}
 
 /**
  * Rivers and lakes salmon can reach from the sea: follow each tile downstream

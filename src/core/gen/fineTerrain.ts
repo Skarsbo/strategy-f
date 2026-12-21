@@ -1,4 +1,4 @@
-import { hexLength, hexRound, hexToPixel, SQRT3, sizeForWidth } from '../hex';
+import { hexLength, hexRound, hexToPixel, mapHalfExtent, SQRT3, sizeForWidth } from '../hex';
 import { DRY, OCEAN, type HexMap } from '../map';
 import { makeFbm, makeRidged } from '../noise';
 import { createRng } from '../rng';
@@ -64,6 +64,11 @@ const WATER_ROUGHNESS = 0.4;
  */
 export const FineKind = { LAND: 0, SEA: 1, LAKE: 2, BOG: 3, POND: 4, SEASONAL: 5, OFF: 255 } as const;
 
+/** Whether a FineKind is open water (with a surface at `level`). */
+export function isWaterKind(k: number): boolean {
+  return k === FineKind.SEA || k === FineKind.LAKE || k === FineKind.POND || k === FineKind.SEASONAL;
+}
+
 export interface FineTerrain {
   cellKm: number;
   width: number;
@@ -106,9 +111,7 @@ export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_
   const n = map.count;
   const size = sizeForWidth(p.tileSizeKm);
   const spacing = p.tileSizeKm;
-  const R = map.radius;
-  const halfW = hexToPixel(R, 0, size).x + (size * SQRT3) / 2;
-  const halfH = hexToPixel(0, R, size).y + size;
+  const { halfW, halfH } = mapHalfExtent(map.radius, size);
   cellKm = Math.max(cellKm, (2 * Math.max(halfW, halfH)) / MAX_CELLS_ACROSS);
   const width = Math.ceil((2 * halfW) / cellKm);
   const height = Math.ceil((2 * halfH) / cellKm);
@@ -149,8 +152,7 @@ export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_
   // Per tile: water level of water tiles, heights as seen from land (water at its level),
   // relief and roughness.
   const isSea = (i: number) => map.waterBody[i] === OCEAN;
-  const isLake = (i: number) => map.waterBody[i] !== DRY && map.waterBody[i] !== OCEAN;
-  const level = (i: number) => (isLake(i) ? map.water[i]! : 0);
+  const level = (i: number) => (map.isLake(i) ? map.water[i]! : 0);
   const landSide = (i: number) => (map.waterBody[i] === DRY ? map.ground[i]! : level(i));
   const relief = new Float32Array(n);
   const rough = new Float32Array(n);

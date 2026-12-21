@@ -2,6 +2,7 @@ import { Soil } from './gen/soil';
 import { edgeCornerIndices, hexCorners, hexToPixel, pixelToHex } from './hex';
 import type { HexMap } from './map';
 import { hash } from './riverGeometry';
+import { smoothstep } from './math';
 
 /**
  * Drawn shorelines. A tile is land or water, but the water's edge is drawn as a
@@ -130,9 +131,7 @@ export function shoreEdges(map: HexMap, size: number, tileSizeKm: number): Shore
   const found: { tile: number; dir: number; water: number; a: Corner; b: Corner; ka: number; kb: number; hex: number[]; c: { x: number; y: number } }[] = [];
   for (let i = 0; i < map.count; i++) {
     if (map.isWater(i)) continue;
-    let any = false;
-    for (let d = 0; d < 6; d++) any ||= water(map.neighbors[i * 6 + d]!);
-    if (!any) continue;
+    if (!map.hasNeighbour(i, water)) continue;
     const c = hexToPixel(map.q[i]!, map.r[i]!, size);
     const hex = hexCorners(c.x, c.y, size);
     for (let d = 0; d < 6; d++) {
@@ -236,11 +235,6 @@ function edgeStrip(
   const rank = new Array<number>(between + 2).fill(-1);
   order.forEach((k, r) => (rank[k + 1] = r));
   return { outer, inner, base: straight, rank, normal: { x: nx, y: ny } };
-}
-
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
 }
 
 /**

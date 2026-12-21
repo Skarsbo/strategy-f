@@ -87,6 +87,18 @@ export function sizeForWidth(width: number): number {
   return width / SQRT3;
 }
 
+/**
+ * Half the width and height (world units) of a hexagon-shaped map of this
+ * radius, including its outer tiles: the map's flat-top outline is widest
+ * through its left and right corner tiles.
+ */
+export function mapHalfExtent(radius: number, size: number): { halfW: number; halfH: number } {
+  return {
+    halfW: hexToPixel(radius, 0, size).x + (size * SQRT3) / 2,
+    halfH: hexToPixel(0, radius, size).y + size,
+  };
+}
+
 /** Map radius for a requested number of tiles across (rounded down to an odd count). */
 export function radiusForTilesAcross(tilesAcross: number): number {
   return Math.max(0, Math.floor((tilesAcross - 1) / 2));

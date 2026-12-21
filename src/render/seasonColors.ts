@@ -2,6 +2,7 @@ import { Biome } from '../core/gen/biome';
 import type { HexMap } from '../core/map';
 import type { SeasonSim } from '../core/season';
 import { BIOME_COLORS, lerpColor, shade } from './palette';
+import { smoothstep } from '../core/math';
 
 /** Fresh snow on open ground. */
 const SNOW = 0xf2f5f8;
@@ -25,10 +26,6 @@ const DORMANT_STEPPE = 0xbeae7c;
 /** Tundra, heath and bog outside the growing season. */
 const DORMANT_LOW = 0x7a6d56;
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * The vegetation's colour from the air: the open ground (grass, tundra, heath,

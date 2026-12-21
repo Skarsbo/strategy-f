@@ -1,6 +1,7 @@
 import { Application } from 'pixi.js';
 import { generateMap, type GeneratedMap } from './core/gen';
 import { pixelToHex } from './core/hex';
+import { clamp } from './core/math';
 import {
   DEFAULT_PARAMS,
   MAX_TILE_SIZE_KM,
@@ -160,16 +161,11 @@ async function main() {
   });
 
   const generate = (settings: GeneratorSettings) => {
-    const s: GeneratorSettings = {
-      seed: settings.seed,
-      tilesAcross: clampOdd(settings.tilesAcross),
-      tileSizeKm: clamp(settings.tileSizeKm, MIN_TILE_SIZE_KM, MAX_TILE_SIZE_KM),
-      iceAgeCoolingC: clamp(settings.iceAgeCoolingC, 0, 15),
-      iceAgeDurationKyr: clamp(settings.iceAgeDurationKyr, 0, 1000),
-      seaLevelTempC: clamp(settings.seaLevelTempC, -20, 25),
-      seasonalSwingC: clamp(settings.seasonalSwingC, 0, 25),
-      precipitationMm: clamp(settings.precipitationMm, 100, 5000),
-    };
+    const s: GeneratorSettings = { ...settings };
+    for (const { key, min, max } of NUMERIC_SETTINGS) s[key] = clamp(settings[key], min, max);
+    // An odd number across, so the map has a centre tile.
+    s.tilesAcross = Math.round(s.tilesAcross);
+    if (s.tilesAcross % 2 === 0) s.tilesAcross -= 1;
     const params = { ...DEFAULT_PARAMS, ...s };
     current = generateMap(params);
     wildlife = new Wildlife(current.map, params);
@@ -188,31 +184,16 @@ async function main() {
     panel.setInputs(s);
     panel.showStats(current.stats, s.tilesAcross, s.tileSizeKm);
     updateHover();
-    const url = new URL(location.href);
-    url.searchParams.set('seed', s.seed);
-    url.searchParams.set('size', String(s.tilesAcross));
-    url.searchParams.set('tile', String(s.tileSizeKm));
-    url.searchParams.set('cool', String(s.iceAgeCoolingC));
-    url.searchParams.set('kyr', String(s.iceAgeDurationKyr));
-    url.searchParams.set('temp', String(s.seaLevelTempC));
-    url.searchParams.set('swing', String(s.seasonalSwingC));
-    url.searchParams.set('rain', String(s.precipitationMm));
-    history.replaceState(null, '', url);
+    setParam('seed', s.seed);
+    for (const { key, param } of NUMERIC_SETTINGS) setParam(param, String(s[key]));
   };
 
   /** The current settings, with a new seed. */
   const settings = (seed: string): GeneratorSettings => {
     const p = current?.params ?? DEFAULT_PARAMS;
-    return {
-      seed,
-      tilesAcross: p.tilesAcross,
-      tileSizeKm: p.tileSizeKm,
-      iceAgeCoolingC: p.iceAgeCoolingC,
-      iceAgeDurationKyr: p.iceAgeDurationKyr,
-      seaLevelTempC: p.seaLevelTempC,
-      seasonalSwingC: p.seasonalSwingC,
-      precipitationMm: p.precipitationMm,
-    };
+    const s = { seed } as GeneratorSettings;
+    for (const { key } of NUMERIC_SETTINGS) s[key] = p[key];
+    return s;
   };
 
   const panel = new Panel({
@@ -220,7 +201,7 @@ async function main() {
     onRandomSeed: () => generate(settings(randomSeed())),
     onModeChange: (mode) => {
       showMode(mode as MapMode);
-      setModeParam(mode);
+      setParam('mode', mode);
     },
     onSpeciesChange: (id) => {
       view.setSpecies(id as SpeciesId);
@@ -261,9 +242,8 @@ async function main() {
   window.addEventListener('keydown', (e) => {
     const t = e.target;
     if ((t instanceof HTMLInputElement && t.type !== 'range') || t instanceof HTMLSelectElement) return;
-    switch (e.key) {
+    switch (e.key.length === 1 ? e.key.toLowerCase() : e.key) {
       case 'g':
-      case 'G':
         view.setGridVisible(!view.gridVisible);
         panel.setGridChecked(view.gridVisible);
         break;
@@ -277,30 +257,25 @@ async function main() {
       case '.':
         stepWeek(1);
         break;
-      case 'm':
-      case 'M': {
+      case 'm': {
         const next = MAP_MODES[(MAP_MODES.indexOf(view.currentMode) + 1) % MAP_MODES.length]!;
         showMode(next);
         panel.setMode(next);
-        setModeParam(next);
+        setParam('mode', next);
         break;
       }
       case 'h':
-      case 'H':
         view.setShadingVisible(!view.shadingVisible);
         panel.setShadingChecked(view.shadingVisible);
         break;
       case 'r':
-      case 'R':
         view.setRiversVisible(!view.riversVisible);
         break;
       case 'i':
-      case 'I':
         view.setIceVisible(!view.iceVisible);
         panel.setIceChecked(view.iceVisible);
         break;
       case 'f':
-      case 'F':
         if (document.fullscreenElement) void document.exitFullscreen();
         else void document.documentElement.requestFullscreen();
         break;
@@ -323,14 +298,11 @@ async function main() {
     const v = q.get(key);
     return v !== null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : fallback;
   };
-  generate({
-    seed: q.get('seed') || randomSeed(),
-    tilesAcross: num('size', DEFAULT_PARAMS.tilesAcross),
-    tileSizeKm: num('tile', DEFAULT_PARAMS.tileSizeKm),
-    iceAgeCoolingC: num('cool', DEFAULT_PARAMS.iceAgeCoolingC),
-    iceAgeDurationKyr: num('kyr', DEFAULT_PARAMS.iceAgeDurationKyr),
-    ...climateFromUrl(q, num),
-  });
+  // A climate preset (`climate=boreal`) sets the defaults that single values (`temp`, `swing`, `rain`) override.
+  const defaults = { ...DEFAULT_PARAMS, ...CLIMATES[q.get('climate') ?? ''] };
+  const initial = { seed: q.get('seed') || randomSeed() } as GeneratorSettings;
+  for (const { key, param } of NUMERIC_SETTINGS) initial[key] = num(param, defaults[key]);
+  generate(initial);
   const week = q.get('week');
   if (week !== null && Number.isFinite(Number(week))) {
     startSeasons().goToWeek(Number(week));
@@ -377,37 +349,25 @@ async function main() {
   document.body.dataset.ready = 'true';
 }
 
-/** Climate from the address: a preset (`climate=boreal`) and/or single values (`temp`, `swing`, `rain`). */
-function climateFromUrl(q: URLSearchParams, num: (key: string, fallback: number) => number) {
-  const preset = CLIMATES[q.get('climate') ?? ''] ?? DEFAULT_PARAMS;
-  return {
-    seaLevelTempC: num('temp', preset.seaLevelTempC),
-    seasonalSwingC: num('swing', preset.seasonalSwingC),
-    precipitationMm: num('rain', preset.precipitationMm),
-  };
-}
+/** Each numeric generator setting: its name in the address and its allowed range. */
+const NUMERIC_SETTINGS: { key: Exclude<keyof GeneratorSettings, 'seed'>; param: string; min: number; max: number }[] = [
+  { key: 'tilesAcross', param: 'size', min: MIN_TILES_ACROSS, max: MAX_TILES_ACROSS },
+  { key: 'tileSizeKm', param: 'tile', min: MIN_TILE_SIZE_KM, max: MAX_TILE_SIZE_KM },
+  { key: 'iceAgeCoolingC', param: 'cool', min: 0, max: 15 },
+  { key: 'iceAgeDurationKyr', param: 'kyr', min: 0, max: 1000 },
+  { key: 'seaLevelTempC', param: 'temp', min: -20, max: 25 },
+  { key: 'seasonalSwingC', param: 'swing', min: 0, max: 25 },
+  { key: 'precipitationMm', param: 'rain', min: 100, max: 5000 },
+];
 
 /** The typical-summer view corresponds to about this week (mid-July). */
 const SUMMER_WEEK = 28;
 
-/** Remember the map mode in the address. */
-function setModeParam(mode: string): void {
-  setParam('mode', mode);
-}
-
+/** Remember a setting in the address. */
 function setParam(key: string, value: string): void {
   const url = new URL(location.href);
   url.searchParams.set(key, value);
   history.replaceState(null, '', url);
-}
-
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, n));
-}
-
-function clampOdd(n: number): number {
-  const c = Math.min(MAX_TILES_ACROSS, Math.max(MIN_TILES_ACROSS, Math.round(n)));
-  return c % 2 === 0 ? c - 1 : c;
 }
 
 void main();

@@ -1,7 +1,7 @@
 import { BufferImageSource, type Graphics, Sprite, Texture } from 'pixi.js';
-import { FineKind, type FineTerrain } from '../core/gen/fineTerrain';
+import { FineKind, isWaterKind, type FineTerrain } from '../core/gen/fineTerrain';
 import { lakeColor, landColor, lerpColor, shade, waterColor } from './palette';
-import { MIN_RIVER_ALPHA, MIN_STREAM_FLOW, RIVER_COLOR, riverStroke } from './rivers';
+import { MIN_STREAM_FLOW, rescaled, strokeRiver } from './rivers';
 import { lightFromGradient } from './shading';
 
 /** Peat bog: olive brown, over the altitude tint. */
@@ -16,7 +16,7 @@ const MUD_COLOR = 0x9a8f72;
 export function fineReliefSprite(f: FineTerrain, shading: boolean): Sprite {
   const { width: W, height: H, ground, level, kind } = f;
   const data = new Uint8Array(W * H * 4);
-  const surface = (c: number) => (isWater(kind[c]!) ? level[c]! : ground[c]!);
+  const surface = (c: number) => (isWaterKind(kind[c]!) ? level[c]! : ground[c]!);
   const metres = f.cellKm * 1000;
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -51,10 +51,6 @@ export function fineReliefSprite(f: FineTerrain, shading: boolean): Sprite {
   sprite.position.set(f.x0 - f.cellKm / 2, f.y0 - f.cellKm / 2);
   sprite.scale.set(f.cellKm);
   return sprite;
-}
-
-function isWater(k: number): boolean {
-  return k === FineKind.SEA || k === FineKind.LAKE || k === FineKind.POND || k === FineKind.SEASONAL;
 }
 
 /** A new stroke starts where the flow has grown by this factor, so width grows downstream. */
@@ -93,7 +89,7 @@ export class FineRivers {
       if (r < 0 || !shown(r)) continue;
       if (shown(c)) {
         if (main[r]! < 0 || show(c) > show(main[r]!)) main[r] = c;
-      } else if (isWater(kind[c]!) && (fromWater[r]! < 0 || flow[c]! > flow[fromWater[r]!]!)) {
+      } else if (isWaterKind(kind[c]!) && (fromWater[r]! < 0 || flow[c]! > flow[fromWater[r]!]!)) {
         fromWater[r] = c;
       }
     }
@@ -179,22 +175,12 @@ export class FineRivers {
     this.pieces.sort((a, b) => a.flow - b.flow);
   }
 
-  get count(): number {
-    return this.pieces.length;
-  }
-
   /** Restroke for this zoom (screen px per km), unless it hardly changed. */
   draw(g: Graphics, scale: number): void {
-    if (this.drawnScale > 0 && Math.abs(Math.log(scale / this.drawnScale)) < 0.04) return;
+    if (!rescaled(scale, this.drawnScale)) return;
     this.drawnScale = scale;
     g.clear();
-    for (const p of this.pieces) {
-      const { width, alpha } = riverStroke(p.flow, scale, MIN_STREAM_FLOW);
-      if (alpha < MIN_RIVER_ALPHA) continue;
-      g.moveTo(p.pts[0]!, p.pts[1]!);
-      for (let k = 2; k < p.pts.length; k += 2) g.lineTo(p.pts[k]!, p.pts[k + 1]!);
-      g.stroke({ width, color: RIVER_COLOR, alpha, cap: 'round', join: 'round' });
-    }
+    for (const p of this.pieces) strokeRiver(g, p.pts, p.flow, scale, MIN_STREAM_FLOW);
   }
 }
 

@@ -1,9 +1,10 @@
 import { createNoise3D, type NoiseFunction3D } from 'simplex-noise';
-import { hexToPixel, sizeForWidth } from './hex';
 import { DRY, HexMap, OCEAN } from './map';
 import type { ClimateParams } from './gen/climate';
 import { SUN_WARMING_C, sunDay, SunlightTable, surfaceGradients } from './gen/insolation';
 import { createRng } from './rng';
+import { SquareGrid, tileCentres } from './squareGrid';
+import { smoothstep, clamp01 } from './math';
 
 /**
  * Seasons and weather, one week at a time.
@@ -409,14 +410,7 @@ export function normalCdf(z: number): number {
   return z >= 0 ? 1 - tail : tail;
 }
 
-function clamp01(x: number): number {
-  return Math.min(1, Math.max(0, x));
-}
 
-function smoothstep(a: number, b: number, x: number): number {
-  const t = clamp01((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-}
 
 /** Non-ocean tiles ordered so every tile comes before its downstream tile. */
 function upstreamFirst(map: HexMap): Int32Array {
@@ -441,67 +435,23 @@ function upstreamFirst(map: HexMap): Int32Array {
  * and saves most of the noise evaluations.
  */
 class WeatherGrid {
-  private readonly cols: number;
-  private readonly rows: number;
-  private readonly x0: number;
-  private readonly y0: number;
-  private readonly cell: number;
+  private readonly grid: SquareGrid;
   private readonly fields: Float32Array[];
-  private readonly corner: Int32Array;
-  private readonly fx: Float32Array;
-  private readonly fy: Float32Array;
 
   constructor(map: HexMap, tileSizeKm: number) {
-    const size = sizeForWidth(tileSizeKm);
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    const xs = new Float32Array(map.count);
-    const ys = new Float32Array(map.count);
-    for (let i = 0; i < map.count; i++) {
-      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
-      xs[i] = x;
-      ys[i] = y;
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    }
-    this.cell = WEATHER_GRID_KM;
-    this.x0 = minX;
-    this.y0 = minY;
-    this.cols = Math.ceil((maxX - minX) / this.cell) + 2;
-    this.rows = Math.ceil((maxY - minY) / this.cell) + 2;
-    this.fields = [0, 1, 2].map(() => new Float32Array(this.cols * this.rows));
-    this.corner = new Int32Array(map.count);
-    this.fx = new Float32Array(map.count);
-    this.fy = new Float32Array(map.count);
-    for (let i = 0; i < map.count; i++) {
-      const gx = (xs[i]! - minX) / this.cell;
-      const gy = (ys[i]! - minY) / this.cell;
-      const cx = Math.floor(gx);
-      const cy = Math.floor(gy);
-      this.corner[i] = cy * this.cols + cx;
-      this.fx[i] = gx - cx;
-      this.fy[i] = gy - cy;
-    }
+    this.grid = new SquareGrid(tileCentres(map, tileSizeKm), WEATHER_GRID_KM, 0, 2);
+    this.fields = [0, 1, 2].map(() => new Float32Array(this.grid.nodes));
   }
 
   sample(field: number, fn: (xKm: number, yKm: number) => number): void {
     const f = this.fields[field]!;
-    for (let r = 0; r < this.rows; r++) {
-      for (let c = 0; c < this.cols; c++) f[r * this.cols + c] = fn(this.x0 + c * this.cell, this.y0 + r * this.cell);
+    const { cols, rows, x0, y0, cellKm } = this.grid;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) f[r * cols + c] = fn(x0 + c * cellKm, y0 + r * cellKm);
     }
   }
 
   at(field: number, i: number): number {
-    const f = this.fields[field]!;
-    const k = this.corner[i]!;
-    const fx = this.fx[i]!;
-    const fy = this.fy[i]!;
-    const top = f[k]! * (1 - fx) + f[k + 1]! * fx;
-    const bottom = f[k + this.cols]! * (1 - fx) + f[k + this.cols + 1]! * fx;
-    return top * (1 - fy) + bottom * fy;
+    return this.grid.at(this.fields[field]!, i);
   }
 }
