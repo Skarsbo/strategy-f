@@ -10,7 +10,7 @@ export interface MapParams {
    */
   tileSizeKm: number;
 
-  /** Altitude of the highest peak (m). */
+  /** Altitude the highest peaks approach (m); hills can add a little more. */
   maxElevationM: number;
   /** Depth of the deepest open ocean (m, positive). */
   maxDepthM: number;

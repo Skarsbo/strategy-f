@@ -29,6 +29,12 @@
   alone (2 px at 15 m³/s, ∝ flow^0.35, up to 6 px); lines under 1 px are drawn 1 px wide and fainter, but at least
   50 % opaque at mean flow (less as they dry up or freeze), and streams fade in near the zoom threshold.
   The fine layer's streams still fade in by flow (catchment ~18 px across at 0.02 m³/s per km²).
+- **Mountain ranges:** ridged noise at 160 km (4 octaves) with crests rounded (`round` 0.25) so ranges are broad
+  high ground, not one knife-edge; their height × massifs (fBm at 60 km: gaps and saddles down to 30 % of full
+  height) × peaks (ridged noise at 25 km, ±40 %), so ranges break into massifs with passes, side spurs and cross
+  valleys. The unrounded noise stays in `TerrainFields.ridge` for the geology. Heights scale with the 99th
+  percentile of land shape (→ 80 % of `maxElevationM`), the few tiles above eased towards the maximum, so one
+  lucky peak doesn't lower everything else. Default map: median land ~600 m, ~30 % above 1000 m.
 - **Small hills:** land gets fBm relief of 10, 5 and 2.5 km wavelength, ±(25 m + 15 % of altitude), fading out
   over the lowest 40 m so coastlines stay put; only octaves at least two tiles long are used. Without it slopes were
   planes at 1 km tiles and drained in parallel lines. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the

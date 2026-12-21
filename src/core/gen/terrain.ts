@@ -43,6 +43,10 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: Te
   const warpY = makeFbm(rng.fork('warp-y'), { octaves: 3 });
   const detail = makeFbm(rng.fork('detail'), { octaves: 5 });
   const ridges = makeRidged(rng.fork('ridges'), { octaves: 4 });
+  // The same ranges with rounded crests, for the heights: broad high ground rather than one knife-edge.
+  const ranges = makeRidged(rng.fork('ridges'), { octaves: 4, round: 0.25 });
+  const massifs = makeFbm(rng.fork('massifs'), { octaves: 2 });
+  const peaks = makeRidged(rng.fork('peaks'), { octaves: 3 });
   const seabed = makeFbm(rng.fork('seabed'), { octaves: 3 });
   const edgeNoise = makeFbm(rng.fork('edge'), { octaves: 3 });
   const rugged = makeFbm(rng.fork('rugged'), { octaves: 2 });
@@ -72,8 +76,18 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: Te
   // Distance from the centre to the middle of a map side (the inscribed circle).
   const insideKm = inscribedRadiusKm(R, p.tileSizeKm);
 
+  /**
+   * How high a range stands here, as a share of its full height: massifs tens of
+   * km long with lower saddles and gaps between them, and within them peaks and
+   * spurs on crests of their own, so a range isn't one even, unbroken ridge.
+   */
+  const relief = (x: number, y: number) => {
+    const massif = MASSIF_FLOOR + (1 - MASSIF_FLOOR) * smoothstep(-0.35, 0.35, massifs(x / MASSIF_KM, y / MASSIF_KM));
+    const peak = 1 - PEAK_SHARE + 2 * PEAK_SHARE * peaks(x / PEAK_KM + 4.1, y / PEAK_KM - 7.7);
+    return massif * peak;
+  };
+
   const shape = new Float32Array(map.count);
-  let maxShape = 0;
 
   for (let i = 0; i < map.count; i++) {
     const q = map.q[i]!;
@@ -129,7 +143,7 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: Te
       // Plus a slight continuing rise so interior plains still drain towards the coast.
       s = LOWLAND * (1 - Math.exp(-s / 0.15)) + 0.15 * s;
       // Mountain ranges, fading in from the coast so they don't make sea cliffs everywhere.
-      s += Math.max(0, ridge - 0.25) * inland * p.mountainStrength;
+      s += Math.max(0, ranges(wx * ridgeFreq, wy * ridgeFreq) - 0.25) * relief(x, y) * inland * p.mountainStrength;
     }
 
     // Fade to open ocean towards the map edge. The fade follows a noisy circle
@@ -141,15 +155,24 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: Te
     if (hexLength(q, r) === R) s = Math.min(s, -0.3);
 
     shape[i] = s;
-    if (s > maxShape) maxShape = s;
   }
 
-  // Shape → metres.
+  // Shape → metres. Heights scale with the high ground as a whole (a high
+  // percentile of the land), not with the one highest point, and the few tiles
+  // above it are eased in towards the highest altitude.
+  const landShapes = shape.filter((v) => v > 0).sort();
+  const refShape = landShapes[Math.floor(HIGH_PERCENTILE * (landShapes.length - 1))] ?? 1;
+  const altitude = (s: number) => {
+    const v = Math.pow(s / refShape, 1.5);
+    if (v <= 1) return p.maxElevationM * HIGH_SHARE * v;
+    const k = HIGH_SHARE / (1 - HIGH_SHARE);
+    return p.maxElevationM * (HIGH_SHARE + (1 - HIGH_SHARE) * (1 - Math.exp(-k * (v - 1))));
+  };
   const shelfShape = 0.12; // shape units of continental shelf beyond the coast
   for (let i = 0; i < map.count; i++) {
     const s = shape[i]!;
     if (s >= 0) {
-      const h = p.maxElevationM * Math.pow(s / maxShape, 1.5);
+      const h = altitude(s);
       // Hills and hollows a few km across, so slopes aren't planes and streams gather into valleys.
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
       const amp = (HILL_M + HILL_SHARE * h) * smoothstep(0, HILL_COAST_M, h);
@@ -220,6 +243,17 @@ const HILL_M = 25;
 const HILL_SHARE = 0.15;
 /** It fades in over this much altitude above the sea, so coastlines stay where they are. */
 const HILL_COAST_M = 40;
+
+/** The land at this percentile of height stands at this share of the highest altitude. */
+const HIGH_PERCENTILE = 0.99;
+const HIGH_SHARE = 0.8;
+
+/** Mountain massifs: their size (km), and the height of the gaps between them (share of full height). */
+const MASSIF_KM = 60;
+const MASSIF_FLOOR = 0.3;
+/** Peaks and spurs within the ranges: their spacing (km), and how much they raise or lower the ground (share of its height). */
+const PEAK_KM = 25;
+const PEAK_SHARE = 0.4;
 
 /** How far island outlines are pushed around, as a fraction of their radius. */
 const ISLAND_WARP = 0.45;
