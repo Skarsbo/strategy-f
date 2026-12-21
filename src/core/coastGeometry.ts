@@ -1,5 +1,5 @@
 import { Soil } from './gen/soil';
-import { edgeCornerIndices, hexCorners, hexToPixel } from './hex';
+import { edgeCornerIndices, hexCorners, hexToPixel, pixelToHex } from './hex';
 import type { HexMap } from './map';
 import { hash } from './riverGeometry';
 
@@ -62,6 +62,8 @@ export interface ShoreEdge {
   base: number[];
   /** Unit normal of the tile edge, pointing into the land tile. */
   normal: { x: number; y: number };
+  /** Whether each end of the shoreline lies in a water tile (the shore cuts into the water there). */
+  seaward: [boolean, boolean];
   /** Order in which each point's jag appears as detail grows (0 first); -1 for the two ends. */
   rank: number[];
 }
@@ -170,11 +172,17 @@ export function shoreEdges(map: HexMap, size: number, tileSizeKm: number): Shore
     v.shore = [v.x + mx + (nx / len) * f, v.y + my + (ny / len) * f];
   }
 
+  const inWater = ([x, y]: [number, number]) => {
+    const h = pixelToHex(x, y, size);
+    const i = map.indexOf(h.q, h.r);
+    return i >= 0 && map.isWater(i);
+  };
   return found.map(({ tile, dir, water: w, a, b, ka, kb, hex, c }) => ({
     tile,
     dir,
     water: w,
     ...edgeStrip(hex, ka, kb, a.shore, b.shore, tile, dir, ruggedness(map, tile, tileSizeKm), c.x, c.y),
+    seaward: [inWater(a.shore), inWater(b.shore)] as [boolean, boolean],
   }));
 }
 
@@ -190,7 +198,7 @@ function edgeStrip(
   rug: number,
   cx: number,
   cy: number,
-): Omit<ShoreEdge, 'tile' | 'dir' | 'water'> {
+): Omit<ShoreEdge, 'tile' | 'dir' | 'water' | 'seaward'> {
   const ax = corners[2 * a]!;
   const ay = corners[2 * a + 1]!;
   const bx = corners[2 * b]!;

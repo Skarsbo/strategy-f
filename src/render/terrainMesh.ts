@@ -44,8 +44,16 @@ export class TerrainMesh {
         uvs[i * 12 + 2 * k] = u;
         uvs[i * 12 + 2 * k + 1] = v;
       }
-      const b = i * 6;
-      indices.set([b, b + 1, b + 2, b, b + 2, b + 3, b, b + 3, b + 4, b, b + 4, b + 5], i * 12);
+    }
+    // Water tiles first, so the land tiles' oversize covers theirs along the coast (the shore patches then cover the land's).
+    let at = 0;
+    for (const water of [true, false]) {
+      for (let i = 0; i < n; i++) {
+        if (map.isWater(i) !== water) continue;
+        const b = i * 6;
+        indices.set([b, b + 1, b + 2, b, b + 2, b + 3, b, b + 3, b + 4, b, b + 4, b + 5], at);
+        at += 12;
+      }
     }
     positions.set(patches.positions, n * 12);
     for (let k = 0; k < extra; k++) {
