@@ -6,7 +6,7 @@ import { iceAgeSubdivision } from '../src/core/gen/iceAge';
 import { Soil, soilFertility } from '../src/core/gen/soil';
 import { hexToPixel } from '../src/core/hex';
 import { DRY, HexMap, OCEAN } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { TEST_PARAMS } from './testParams';
 
 /**
  * A mountain range in the west sloping down to the sea in the east, with a broad
@@ -28,7 +28,8 @@ function axis(map: HexMap): number[] {
 }
 
 describe('glaciation', () => {
-  const p = DEFAULT_PARAMS;
+  // The synthetic valley has 10 km tiles.
+  const p = { ...TEST_PARAMS, tileSizeKm: 10 };
   const map = valleyToSea();
   const preGround = Float32Array.from(map.ground);
   applyHydrology(map, p);
@@ -129,9 +130,9 @@ describe('ice age at coarse tiles', () => {
     expect(iceAgeSubdivision(150, 20)).toBe(2);
   });
 
-  it('carves, glaciates and makes soils alike at 10 km and 2 km', () => {
+  it('carves, glaciates and makes soils alike at 5 km and 1 km', () => {
     const summary = (tilesAcross: number, tileSizeKm: number) => {
-      const { map, stats } = generateMap({ ...DEFAULT_PARAMS, tilesAcross, tileSizeKm });
+      const { map, stats } = generateMap({ ...TEST_PARAMS, tilesAcross, tileSizeKm });
       const area = (Math.sqrt(3) / 2) * tileSizeKm * tileSizeKm;
       let land = 0;
       let iced = 0;
@@ -157,8 +158,8 @@ describe('ice age at coarse tiles', () => {
         soils: soils.map((s) => s / land),
       };
     };
-    const coarse = summary(55, 10);
-    const fine = summary(275, 2);
+    const coarse = summary(55, 5);
+    const fine = summary(275, 1);
     expect(coarse.landKm2 / fine.landKm2).toBeCloseTo(1, 1);
     expect(Math.abs(coarse.iced - fine.iced)).toBeLessThan(0.05);
     expect(coarse.carvedM / fine.carvedM).toBeGreaterThan(0.8);

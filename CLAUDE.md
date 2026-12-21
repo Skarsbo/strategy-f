@@ -9,7 +9,7 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm test`: Vitest unit tests
 - `npm run typecheck`: TypeScript strict check
 - `npm run build`: typecheck + production build
-- `npm run shot -- [--seed S] [--size N] [--tile KM] [--cool C] [--kyr K] [--mode M] [--week W] [--climate C] [--species S] [--resource R] [--ice] [--zoom] [--view X,Y,SCALE] [--river|--fall] [--touch]`: headless screenshot(s)
+- `npm run shot -- [--seed S] [--size N] [--cool C] [--kyr K] [--mode M] [--week W] [--climate C] [--species S] [--resource R] [--ice] [--zoom] [--view X,Y,SCALE] [--river|--fall] [--touch]`: headless screenshot(s)
   into `shots/` using system Chromium. `--ice` shows the ice-age overlay; `--cool`/`--kyr` set ice-age cooling and duration;
   `--mode` picks the map mode (natural, relief, fine, temperature, rain, soil, geology, sun, wildlife, resources); `--week` shows that week (0–51) of year 1;
   `--climate` picks a preset (warm, maritime, cool, boreal, subarctic, arctic); `--species` the animal shown in
@@ -32,8 +32,10 @@ then check the workflow run succeeded. Docs-only or tooling-only changes can wai
   Never use `Math.random` in core, except `randomSeed()`.
 - Hex tiles are pointy-top with axial (q, r) coordinates; see `src/core/hex.ts`.
   World units in rendering are kilometres.
-- Tile size is a setting. Express generator parameters in km, m, km² or m³/s, never in tiles, so changing
-  the resolution doesn't change the world. Check changes at 2 km too (`--size 275 --tile 2`).
+- Tiles are 1 km apart, centre to centre (`TILE_SIZE_KM`; 0.87 km² each), fixed for the game. The default map is
+  275 tiles (km) across. Still express generator parameters in km, m, km² or m³/s, never in tiles: tests run
+  on coarser tiles over the same world for speed (`tests/testParams.ts`), and that only works if the
+  resolution doesn't change the world.
 - Map data lives in flat typed arrays on `HexMap`, indexed by tile.
   Altitudes are in metres. `waterBody` is DRY, OCEAN or a lake id. `water` is the water surface for
   water tiles and the water table for land. Use `map.isWater(i)` / `map.surface(i)`; never test `water` for NaN.

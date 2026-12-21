@@ -7,10 +7,15 @@
   Vitest for unit tests, Playwright (system Chromium) for headless screenshots.
   The desktop wrapper (Electron or Tauri) and the mobile wrapper (Tauri 2 mobile or Capacitor) are chosen later.
   Measure WebGL performance in Tauri's WebKitGTK on Linux before picking a wrapper.
-- **Map:** pointy-top hex tiles in one big flat-top hexagon. Tiles across (default 55) and tile size (default 10 km)
-  are settings. Generation is written in km and m, not tiles, so the tile size only changes the resolution:
-  2 km tiles × 275 across give the same 550 km world in much finer detail.
-  Use `?size=275&tile=2` in the address.
+- **Map:** pointy-top hex tiles in one big flat-top hexagon. **Tiles are 1 km apart, centre to centre**
+  (`TILE_SIZE_KM`; 0.87 km² each), fixed for the game, so path lengths in tiles are km. Chosen over 2 km tiles for
+  detail (fjords, valleys and small lakes are several tiles wide), accepting a smaller world: 275 tiles across by
+  default (275 km, ~49,000 km², ~13,000 km² of land; settings allow 11–301). Expected consequences, to tune for
+  later: room for a handful of chiefdoms rather than a kingdom (~10–40k people as Iron Age farmers), one weather
+  for the whole map, no really big rivers, fewer rock provinces (some maps lack basalt), small ice caps and so a
+  low old shoreline (~30 m after a cold ice age; little marine clay), and parallel stream lines on even slopes.
+  Generation is still written in km and m, not tiles, so tests run the same world on 5 km tiles
+  (`tests/testParams.ts`).
 - **Altitude:** metres relative to sea level. Every tile has a ground altitude (the seabed or lakebed under water)
   and a water level. For the ocean the water level is the sea surface (0 m); for lakes it is the spill level.
   For land it is the water table.
@@ -370,7 +375,7 @@ trade goods from outside the map, amber on some coasts.
 
 ## Fine heightmap (`src/core/gen/fineTerrain.ts`, `render/fineLayer.ts`)
 
-Planned play tiles are 1–2 km; the fine heightmap gives rivers and routes sub-tile precision and the map a
+Play tiles are 1 km; the fine heightmap gives rivers and routes sub-tile precision and the map a
 natural look. A square grid of 250 m cells over the whole map (capped at 4096 across), built after generation
 and only when needed (now: the "Fine relief (test)" map mode). About 1.4 s for 4.2M cells on desktop.
 - **Interpolation:** tile values hold at tile centres and are spread with a compact smooth kernel

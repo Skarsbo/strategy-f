@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { generateMap } from '../src/core/gen';
 import { hexDistance } from '../src/core/hex';
 import { DRY, HexMap } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { TEST_PARAMS } from './testParams';
 import { SPECIES, type SpeciesId, summerShare, Wildlife } from '../src/core/wildlife';
 
-const params = { ...DEFAULT_PARAMS, seed: 'gamma' };
+const params = { ...TEST_PARAMS, seed: 'gamma' };
 const { map } = generateMap(params);
 const km2 = HexMap.tileAreaM2(params.tileSizeKm) / 1e6;
 

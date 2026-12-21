@@ -3,7 +3,7 @@ import { generateMap } from '../src/core/gen';
 import { Rock, ROCK_COUNT, type RockType } from '../src/core/gen/geology';
 import { Soil, soilFertility } from '../src/core/gen/soil';
 import { DRY, type HexMap } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { GAME_PARAMS, TEST_PARAMS } from './testParams';
 
 function landShares(map: HexMap): { share: number[]; meanAlt: number[] } {
   const n = new Array<number>(ROCK_COUNT).fill(0);
@@ -19,10 +19,10 @@ function landShares(map: HexMap): { share: number[]; meanAlt: number[] } {
 }
 
 describe('geology', () => {
-  const { map } = generateMap(DEFAULT_PARAMS);
+  const { map } = generateMap(TEST_PARAMS);
 
   it('is deterministic', () => {
-    const again = generateMap(DEFAULT_PARAMS).map;
+    const again = generateMap(TEST_PARAMS).map;
     expect(again.bedrock).toEqual(map.bedrock);
     expect(again.parentRock).toEqual(map.parentRock);
   });
@@ -34,7 +34,10 @@ describe('geology', () => {
     const cover = share[Rock.SANDSTONE]! + share[Rock.SHALE]! + share[Rock.LIMESTONE]! + share[Rock.CHALK]!;
     expect(cover).toBeGreaterThan(0.15);
     expect(cover).toBeLessThan(0.5);
-    for (const r of [Rock.GREENSTONE, Rock.LIMESTONE, Rock.CHALK, Rock.BASALT] as RockType[]) expect(share[r]!).toBeGreaterThan(0);
+    for (const r of [Rock.GREENSTONE, Rock.LIMESTONE, Rock.CHALK] as RockType[]) expect(share[r]!).toBeGreaterThan(0);
+    // Basalt provinces are rarer: not every map has one, but most do.
+    const basalt = ['alpha', 'beta', 'gamma', 'delta'].map((seed) => landShares(generateMap({ ...TEST_PARAMS, seed }).map).share[Rock.BASALT]!);
+    expect(basalt.every((b) => b > 0)).toBe(true);
     // Mountain belts stand high, the youngest sediments lie lowest.
     expect(meanAlt[Rock.SCHIST]!).toBeGreaterThan(2 * meanAlt[Rock.LIMESTONE]!);
     expect(meanAlt[Rock.CHALK]!).toBeLessThan(meanAlt[Rock.GNEISS]!);
@@ -60,8 +63,8 @@ describe('geology', () => {
     expect(carried / till).toBeLessThan(0.6);
   });
 
-  it('looks the same at 2 km tiles', () => {
-    const fine = generateMap({ ...DEFAULT_PARAMS, tilesAcross: 275, tileSizeKm: 2 }).map;
+  it('looks the same at 1 km tiles', () => {
+    const fine = generateMap(GAME_PARAMS).map;
     const a = landShares(map).share;
     const b = landShares(fine).share;
     for (let k = 0; k < ROCK_COUNT; k++) expect(Math.abs(a[k]! - b[k]!)).toBeLessThan(0.06);

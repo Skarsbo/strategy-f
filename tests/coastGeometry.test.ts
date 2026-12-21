@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { firstCrossing, ruggedness, shoreEdges, shoreLine } from '../src/core/coastGeometry';
 import { generateMap } from '../src/core/gen';
 import { hexToPixel, sizeForWidth } from '../src/core/hex';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { TEST_PARAMS } from './testParams';
 import { Shores } from '../src/render/coast';
 import { Rivers } from '../src/render/rivers';
 
 describe('shorelines', () => {
-  const tileKm = 10;
-  const { map } = generateMap({ ...DEFAULT_PARAMS, seed: 'coast' });
+  const tileKm = TEST_PARAMS.tileSizeKm;
+  const { map } = generateMap({ ...TEST_PARAMS, seed: 'coast' });
   const size = sizeForWidth(tileKm);
   const edges = shoreEdges(map, size, tileKm);
 

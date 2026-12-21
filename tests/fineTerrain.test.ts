@@ -3,7 +3,7 @@ import { generateMap } from '../src/core/gen';
 import { buildFineTerrain, FineKind, type FineTerrain } from '../src/core/gen/fineTerrain';
 import { hexToPixel, sizeForWidth } from '../src/core/hex';
 import { DRY, OCEAN, type HexMap } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { GAME_PARAMS } from './testParams';
 
 /** The cell at a tile's centre. */
 function centreCell(f: FineTerrain, map: HexMap, i: number, tileKm: number): number {
@@ -12,7 +12,7 @@ function centreCell(f: FineTerrain, map: HexMap, i: number, tileKm: number): num
 }
 
 describe('fine terrain', () => {
-  const params = { ...DEFAULT_PARAMS, tilesAcross: 275, tileSizeKm: 2 };
+  const params = GAME_PARAMS;
   const { map } = generateMap(params);
   const t0 = performance.now();
   const fine = buildFineTerrain(map, params);
@@ -21,8 +21,8 @@ describe('fine terrain', () => {
   it('covers the map at 250 m', () => {
     console.log(`fine terrain ${fine.width}×${fine.height} in ${Math.round(ms)} ms`);
     expect(fine.cellKm).toBe(0.25);
-    expect(fine.width).toBeGreaterThan(2000);
-    for (let i = 0; i < map.count; i += 97) expect(fine.tile[centreCell(fine, map, i, 2)]).toBe(i);
+    expect(fine.width).toBeGreaterThan(1000);
+    for (let i = 0; i < map.count; i += 97) expect(fine.tile[centreCell(fine, map, i, params.tileSizeKm)]).toBe(i);
   });
 
   it('is deterministic', () => {
@@ -49,7 +49,7 @@ describe('fine terrain', () => {
     let same = 0;
     const err: number[] = [];
     for (let i = 0; i < map.count; i++) {
-      const c = centreCell(fine, map, i, 2);
+      const c = centreCell(fine, map, i, params.tileSizeKm);
       const k = fine.kind[c];
       const want = map.waterBody[i] === DRY ? FineKind.LAND : map.waterBody[i] === OCEAN ? FineKind.SEA : FineKind.LAKE;
       if (k === want) same++;

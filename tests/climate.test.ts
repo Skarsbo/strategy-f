@@ -7,7 +7,7 @@ import { Soil } from '../src/core/gen/soil';
 import { SUN_WARMING_C } from '../src/core/gen/insolation';
 import { hexToPixel } from '../src/core/hex';
 import { DRY, HexMap } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { TEST_PARAMS } from './testParams';
 
 /** An island with a north–south mountain ridge down the middle. Tiles are 10 km. */
 function ridgeIsland(): HexMap {
@@ -21,7 +21,7 @@ function ridgeIsland(): HexMap {
 }
 
 describe('climate', () => {
-  const p = { ...DEFAULT_PARAMS, windFromDeg: 270 };
+  const p = { ...TEST_PARAMS, tileSizeKm: 10, windFromDeg: 270 };
   const map = ridgeIsland();
   applyHydrology(map, p);
   applyClimate(map, p);
@@ -67,13 +67,13 @@ describe('climate', () => {
   });
 
   it('puts the present-day snowline where summers average 0 °C', () => {
-    const s = presentSnowline(DEFAULT_PARAMS);
-    expect(DEFAULT_PARAMS.seaLevelTempC + DEFAULT_PARAMS.seasonalSwingC - LAPSE_RATE_C_PER_M * s).toBeCloseTo(0, 6);
+    const s = presentSnowline(TEST_PARAMS);
+    expect(TEST_PARAMS.seaLevelTempC + TEST_PARAMS.seasonalSwingC - LAPSE_RATE_C_PER_M * s).toBeCloseTo(0, 6);
   });
 });
 
 describe('soil and biomes', () => {
-  const { map } = generateMap({ ...DEFAULT_PARAMS, seed: 'gamma' });
+  const { map } = generateMap({ ...TEST_PARAMS, seed: 'gamma' });
 
   it('gives every land tile a soil and a biome, and water none', () => {
     for (let i = 0; i < map.count; i++) {

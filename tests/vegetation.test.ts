@@ -3,10 +3,10 @@ import { generateMap } from '../src/core/gen';
 import { Biome } from '../src/core/gen/biome';
 import { SUN_WARMING_C } from '../src/core/gen/insolation';
 import { DRY } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { GAME_PARAMS } from './testParams';
 
 describe('vegetation', () => {
-  const { map } = generateMap({ ...DEFAULT_PARAMS, tilesAcross: 275, tileSizeKm: 2 });
+  const { map } = generateMap(GAME_PARAMS);
   // The plants' summer: sunny slopes count warmer.
   const summer = (i: number) => map.temperature[i]! + map.seasonality[i]! + SUN_WARMING_C * (map.insolation[i]! - 1);
 

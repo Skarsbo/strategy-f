@@ -9,7 +9,6 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 export interface GeneratorSettings {
   seed: string;
   tilesAcross: number;
-  tileSizeKm: number;
   iceAgeCoolingC: number;
   iceAgeDurationKyr: number;
   seaLevelTempC: number;
@@ -45,7 +44,6 @@ export interface PanelCallbacks {
 export class Panel {
   private seed = $<HTMLInputElement>('seed');
   private size = $<HTMLInputElement>('size');
-  private tileSize = $<HTMLInputElement>('tile-size');
   private iceCooling = $<HTMLInputElement>('ice-cooling');
   private iceDuration = $<HTMLInputElement>('ice-duration');
   private climate = $<HTMLSelectElement>('climate');
@@ -69,8 +67,7 @@ export class Panel {
       e.preventDefault();
       cb.onGenerate({
         seed: this.seed.value.trim() || 'strategy',
-        tilesAcross: Number(this.size.value) || 55,
-        tileSizeKm: Number(this.tileSize.value) || 10,
+        tilesAcross: Number(this.size.value) || 275,
         iceAgeCoolingC: numberOr(this.iceCooling.value, 8),
         iceAgeDurationKyr: numberOr(this.iceDuration.value, 100),
         seaLevelTempC: numberOr(this.seaTemp.value, 8),
@@ -139,7 +136,6 @@ export class Panel {
   setInputs(s: GeneratorSettings): void {
     this.seed.value = s.seed;
     this.size.value = String(s.tilesAcross);
-    this.tileSize.value = String(s.tileSizeKm);
     this.iceCooling.value = String(s.iceAgeCoolingC);
     this.iceDuration.value = String(s.iceAgeDurationKyr);
     this.setClimate(s);

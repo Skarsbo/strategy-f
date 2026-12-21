@@ -2,13 +2,7 @@ import { Application } from 'pixi.js';
 import { generateMap, type GeneratedMap } from './core/gen';
 import { pixelToHex } from './core/hex';
 import { clamp } from './core/math';
-import {
-  DEFAULT_PARAMS,
-  MAX_TILE_SIZE_KM,
-  MAX_TILES_ACROSS,
-  MIN_TILE_SIZE_KM,
-  MIN_TILES_ACROSS,
-} from './core/params';
+import { DEFAULT_PARAMS, MAX_TILES_ACROSS, MIN_TILES_ACROSS } from './core/params';
 import { randomSeed } from './core/rng';
 import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
 import type { FineTerrain } from './core/gen/fineTerrain';
@@ -182,7 +176,7 @@ async function main() {
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(s);
-    panel.showStats(current.stats, s.tilesAcross, s.tileSizeKm);
+    panel.showStats(current.stats, s.tilesAcross, params.tileSizeKm);
     updateHover();
     setParam('seed', s.seed);
     for (const { key, param } of NUMERIC_SETTINGS) setParam(param, String(s[key]));
@@ -352,7 +346,6 @@ async function main() {
 /** Each numeric generator setting: its name in the address and its allowed range. */
 const NUMERIC_SETTINGS: { key: Exclude<keyof GeneratorSettings, 'seed'>; param: string; min: number; max: number }[] = [
   { key: 'tilesAcross', param: 'size', min: MIN_TILES_ACROSS, max: MAX_TILES_ACROSS },
-  { key: 'tileSizeKm', param: 'tile', min: MIN_TILE_SIZE_KM, max: MAX_TILE_SIZE_KM },
   { key: 'iceAgeCoolingC', param: 'cool', min: 0, max: 15 },
   { key: 'iceAgeDurationKyr', param: 'kyr', min: 0, max: 1000 },
   { key: 'seaLevelTempC', param: 'temp', min: -20, max: 25 },

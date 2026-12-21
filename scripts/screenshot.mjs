@@ -1,6 +1,6 @@
 // Renders the app headless and saves screenshots to shots/.
 //
-//   npm run shot -- [--seed S] [--size N] [--tile KM] [--ice] [--zoom] [--view X,Y,SCALE] [--river] [--touch]
+//   npm run shot -- [--seed S] [--size N] [--ice] [--zoom] [--view X,Y,SCALE] [--river] [--touch]
 //
 // --ice turns on the ice-age glacier overlay.
 //
@@ -22,8 +22,7 @@ const opt = (name, dflt) => {
   return i >= 0 ? args[i + 1] : dflt;
 };
 const seed = opt('seed', 'strategy');
-const size = opt('size', '55');
-const tile = opt('tile', '10');
+const size = opt('size', '275');
 const cool = opt('cool', null);
 const kyr = opt('kyr', null);
 const mode = opt('mode', null);
@@ -58,10 +57,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}&tile=${tile}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${tile !== '10' ? `-${tile}km` : ''}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${climate !== null ? `-${climate}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${climate !== null ? `-${climate}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 

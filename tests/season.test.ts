@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { generateMap } from '../src/core/gen';
 import { DRY, OCEAN } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { TEST_PARAMS } from './testParams';
 import { normalCdf, SeasonSim, WEEKS_PER_YEAR, weekLabel } from '../src/core/season';
 
-const params = { ...DEFAULT_PARAMS, seed: 'gamma' };
+const params = { ...TEST_PARAMS, seed: 'gamma' };
 const { map } = generateMap(params);
 const land = [...Array(map.count).keys()].filter((i) => map.waterBody[i] === DRY);
 const highest = land.reduce((a, b) => (map.ground[b]! > map.ground[a]! ? b : a));

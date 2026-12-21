@@ -4,11 +4,11 @@ import { FineKind } from '../src/core/gen/fineTerrain';
 import { buildFineMap, STREAM_FLOW } from '../src/core/gen/fineWater';
 import { sizeForWidth } from '../src/core/hex';
 import { DRY } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { GAME_PARAMS } from './testParams';
 import { riverJunction } from '../src/core/riverGeometry';
 
 describe('fine water', () => {
-  const params = { ...DEFAULT_PARAMS, tilesAcross: 275, tileSizeKm: 2 };
+  const params = GAME_PARAMS;
   const { map } = generateMap(params);
   const { fine: f, stats } = buildFineMap(map, params);
   const isWater = (k: number) => k === FineKind.SEA || k === FineKind.LAKE || k === FineKind.POND || k === FineKind.SEASONAL;

@@ -4,7 +4,7 @@ import { applyShorelines } from '../src/core/gen/shoreline';
 import { Soil } from '../src/core/gen/soil';
 import { hexToPixel } from '../src/core/hex';
 import { DRY, HexMap, OCEAN } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { TEST_PARAMS } from './testParams';
 
 /** A low island 200 km across under a 1.5 km ice cap, in a sea; 5 km tiles. */
 function icedIsland(): HexMap {
@@ -41,7 +41,8 @@ describe('old shorelines', () => {
   });
 
   it('leaves marine clay and old beaches below the old shoreline after a cold ice age', () => {
-    const { map } = generateMap({ ...DEFAULT_PARAMS, iceAgeCoolingC: 14 });
+    // The 275 km world's ice caps are small, so the old shoreline is low (~30 m) and marine clay is rare.
+    const { map } = generateMap({ ...TEST_PARAMS, seed: 'beta', iceAgeCoolingC: 14 });
     let clay = 0;
     let beach = 0;
     for (let i = 0; i < map.count; i++) {

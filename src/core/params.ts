@@ -3,7 +3,11 @@ export interface MapParams {
   seed: string;
   /** Tiles across the map, corner to corner through the centre (rounded down to odd). */
   tilesAcross: number;
-  /** Tile width, flat side to flat side (km). */
+  /**
+   * Tile width, flat side to flat side, which is also the distance between
+   * neighbouring tile centres (km). Always TILE_SIZE_KM in the game; tests use
+   * coarser tiles for speed, which the generator allows because it works in km.
+   */
   tileSizeKm: number;
 
   /** Altitude of the highest peak (m). */
@@ -84,10 +88,13 @@ export interface MapParams {
   moraineHeightM: number;
 }
 
+/** The game's tile size: 1 km between neighbouring tile centres (0.87 km² per tile). */
+export const TILE_SIZE_KM = 1;
+
 export const DEFAULT_PARAMS: MapParams = {
   seed: 'strategy',
-  tilesAcross: 55,
-  tileSizeKm: 10,
+  tilesAcross: 275,
+  tileSizeKm: TILE_SIZE_KM,
 
   maxElevationM: 3000,
   maxDepthM: 4000,
@@ -123,9 +130,6 @@ export const DEFAULT_PARAMS: MapParams = {
   glacialMaxCarveM: 1500,
   moraineHeightM: 60,
 };
-
-export const MIN_TILE_SIZE_KM = 1;
-export const MAX_TILE_SIZE_KM = 20;
 
 export const MIN_TILES_ACROSS = 11;
 export const MAX_TILES_ACROSS = 301;

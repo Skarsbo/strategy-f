@@ -21,10 +21,9 @@
         <button type="button" id="panel-toggle" aria-controls="panel-body" aria-label="Show or hide settings">☰</button>
       </div>
       <div id="panel-body">
-      <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
       <div class="row">
-        <label>Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
-        <label>Tile size, km <input id="tile-size" type="number" min="1" max="20" step="1" /></label>
+        <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
+        <label title="Tiles corner to corner through the centre; tiles are 1 km apart, so this is also the width in km">Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
       </div>
       <div class="row">
         <label title="Ice age: how much colder the glacial maximum was than today. Sets how much land the ice covered">Cooling, °C <input id="ice-cooling" type="number" min="0" max="15" step="0.5" /></label>

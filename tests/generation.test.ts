@@ -3,7 +3,7 @@ import { generateMap } from '../src/core/gen';
 import { applyHydrology } from '../src/core/gen/hydrology';
 import { MinHeap } from '../src/core/heap';
 import { DRY, FIRST_LAKE, HexMap, OCEAN } from '../src/core/map';
-import { DEFAULT_PARAMS } from '../src/core/params';
+import { GAME_PARAMS, TEST_PARAMS } from './testParams';
 import { createRng } from '../src/core/rng';
 import { hexLength } from '../src/core/hex';
 
@@ -45,7 +45,7 @@ describe('hydrology', () => {
     map.ground[deep] = 40; // 60 m below its rim
     map.ground[shallow] = 95; // 5 m below its rim
 
-    const res = applyHydrology(map, { ...DEFAULT_PARAMS, minLakeDepthM: 20, maxLakeAreaKm2: 800 });
+    const res = applyHydrology(map, { ...TEST_PARAMS, minLakeDepthM: 20, maxLakeAreaKm2: 800 });
     expect(res.lakeCount).toBe(1);
     expect(map.waterBody[deep]).toBe(FIRST_LAKE);
     expect(map.water[deep]).toBe(100);
@@ -62,32 +62,32 @@ describe('generateMap', () => {
   const seeds = ['strategy', 'alpha', 'beta', 'gamma', '12345'];
 
   it('is deterministic', () => {
-    const a = generateMap({ ...DEFAULT_PARAMS, seed: 'det' });
-    const b = generateMap({ ...DEFAULT_PARAMS, seed: 'det' });
+    const a = generateMap({ ...TEST_PARAMS, seed: 'det' });
+    const b = generateMap({ ...TEST_PARAMS, seed: 'det' });
     expect(Array.from(b.map.ground)).toEqual(Array.from(a.map.ground));
     expect(Array.from(b.map.waterBody)).toEqual(Array.from(a.map.waterBody));
   });
 
   it('respects the size setting', () => {
-    expect(generateMap({ ...DEFAULT_PARAMS, tilesAcross: 55 }).map.radius).toBe(27);
-    expect(generateMap({ ...DEFAULT_PARAMS, tilesAcross: 101 }).map.radius).toBe(50);
+    expect(generateMap({ ...TEST_PARAMS, tilesAcross: 55 }).map.radius).toBe(27);
+    expect(generateMap({ ...TEST_PARAMS, tilesAcross: 101 }).map.radius).toBe(50);
   });
 
   it('carves fjords on some maps', () => {
-    const fjords = seeds.map((seed) => generateMap({ ...DEFAULT_PARAMS, seed }).stats.fjordTiles);
+    const fjords = seeds.map((seed) => generateMap({ ...TEST_PARAMS, seed }).stats.fjordTiles);
     expect(fjords.filter((n) => n > 0).length).toBeGreaterThanOrEqual(3);
   });
 
-  it('works at 2 km resolution', () => {
-    const { map, stats } = generateMap({ ...DEFAULT_PARAMS, seed: 'fine', tilesAcross: 151, tileSizeKm: 2 });
+  it("works at the game's 1 km tiles", () => {
+    const { map, stats } = generateMap({ ...GAME_PARAMS, seed: 'fine' });
     expect(stats.landTiles).toBeGreaterThan(0);
     for (let i = 0; i < map.count; i++) if (map.isEdge(i)) expect(map.waterBody[i]).toBe(OCEAN);
-    checkDrainage(map, 2);
-  });
+    checkDrainage(map, GAME_PARAMS.tileSizeKm);
+  }, 30000);
 
   for (const seed of seeds) {
     it(`produces a valid island world (seed "${seed}")`, () => {
-      const { map, stats } = generateMap({ ...DEFAULT_PARAMS, seed });
+      const { map, stats } = generateMap({ ...TEST_PARAMS, seed });
 
       // The rim is open ocean; the centre is mostly land (a fjord may cut through it).
       for (let i = 0; i < map.count; i++) if (map.isEdge(i)) expect(map.waterBody[i]).toBe(OCEAN);
@@ -103,11 +103,11 @@ describe('generateMap', () => {
       // The ice age left its mark: glaciers on the mountains.
       expect(stats.glaciatedTiles).toBeGreaterThan(0);
 
-      // A large central island plus several smaller ones.
+      // A large central island plus smaller ones (at 5 km tiles the smallest islands are only a few tiles, or none).
       const landShare = stats.landTiles / stats.tiles;
       expect(landShare).toBeGreaterThan(0.12);
       expect(landShare).toBeLessThan(0.55);
-      expect(stats.landmasses).toBeGreaterThanOrEqual(4);
+      expect(stats.landmasses).toBeGreaterThanOrEqual(2);
 
       for (let i = 0; i < map.count; i++) {
         const g = map.ground[i]!;
@@ -117,7 +117,7 @@ describe('generateMap', () => {
           expect(g).toBeGreaterThanOrEqual(0);
           // Water table: below or at the ground, at the ground along rivers.
           expect(map.water[i]!).toBeLessThanOrEqual(g);
-          if (map.flow[i]! >= DEFAULT_PARAMS.riverMinFlow) expect(map.water[i]).toBe(g);
+          if (map.flow[i]! >= TEST_PARAMS.riverMinFlow) expect(map.water[i]).toBe(g);
         } else {
           expect(map.water[i]!).toBeGreaterThan(g);
           if (wb === OCEAN) expect(map.water[i]).toBe(0);
@@ -125,11 +125,11 @@ describe('generateMap', () => {
         }
       }
 
-      checkDrainage(map, DEFAULT_PARAMS.tileSizeKm);
+      checkDrainage(map, TEST_PARAMS.tileSizeKm);
 
       // Every dry tile drains to the sea: re-running hydrology finds no new basins.
       const before = Array.from(map.waterBody);
-      const again = applyHydrology(map, DEFAULT_PARAMS);
+      const again = applyHydrology(map, TEST_PARAMS);
       expect(again.filledBasins).toBe(0);
       expect(again.lakeCount).toBe(stats.lakeCount);
       expect(Array.from(map.waterBody).map((v) => (v === DRY ? 0 : 1))).toEqual(
