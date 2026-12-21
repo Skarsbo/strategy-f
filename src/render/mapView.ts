@@ -43,6 +43,9 @@ export interface Bounds {
  * Geometry is built once per map and then only transformed by the camera; tile
  * colours can change cheaply (map modes, seasons).
  */
+/** Grid line width as a share of the tile's width (flat side to flat side). */
+const GRID_WIDTH = 0.015;
+
 export class MapView {
   readonly root = new Container();
   private terrain = new Container();
@@ -80,7 +83,7 @@ export class MapView {
   private mode: MapMode = 'natural';
 
   constructor() {
-    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.highlight);
+    this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.fineRiverLines, this.ice, this.highlight);
     this.ice.visible = false;
   }
 
@@ -383,7 +386,8 @@ export class MapView {
       const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, s);
       this.grid.poly(hexCorners(x, y, s));
     }
-    this.grid.stroke({ color: 0x000000, alpha: 0.16, pixelLine: true });
+    // A set share of the tile's width, so the grid is bold zoomed in and fades to hairlines zoomed out.
+    this.grid.stroke({ color: 0x000000, alpha: 1, width: GRID_WIDTH * s * Math.sqrt(3) });
 
     this.drawCoast();
 
