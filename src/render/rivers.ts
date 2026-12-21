@@ -32,11 +32,14 @@ const STREAM_SPACING_PX = 18;
  * Streams are shown once streams like them lie about this many screen pixels
  * apart (their catchment's area over its length; see spreadShown).
  */
-const STREAM_GAP_PX = 10;
+const STREAM_GAP_PX = 12;
 /** Typical runoff per catchment area (m³/s per km², ≈ 630 mm/yr), to turn catchments into flow. */
 const RUNOFF_M3S_PER_KM2 = 0.02;
-/** Streams need a catchment of at least this many tiles; smaller ones are below the map's resolution. */
-const MIN_CATCHMENT_TILES = 3;
+/**
+ * Streams need a catchment of at least this much (km²) to be drawn at all, so
+ * that even zoomed in only one tile in several has one.
+ */
+const MIN_CATCHMENT_KM2 = 8;
 /** And are never smaller than this (m³/s). */
 export const MIN_STREAM_FLOW = 0.05;
 /** Physical channel width ≈ 4.5 m × √(flow in m³/s) (downstream hydraulic geometry). */
@@ -102,7 +105,7 @@ interface Path {
  * physical width is wider on screen.
  *
  * Every dry tile whose outflow is at least `minFlow` (m³/s) carries a river; smaller
- * streams, down to a few tiles' catchment, are laid out too and fade in as the zoom
+ * streams, down to a catchment of MIN_CATCHMENT_KM2, are laid out too and fade in as the zoom
  * makes them legible.
  * Rivers are cut where they meet the drawn shore (`setShores`).
  *
@@ -118,16 +121,13 @@ export class Rivers {
   private drawnScale = 0;
   private flowNow: ArrayLike<number>;
 
-  private readonly layoutMinFlow: number;
-
   constructor(
     map: HexMap,
     size: number,
     tileSizeKm: number,
     private readonly shores: ShoreEdge[] = [],
   ) {
-    this.layoutMinFlow = Math.max(MIN_STREAM_FLOW, MIN_CATCHMENT_TILES * HexMap.tileAreaM2(tileSizeKm) * 1e-6 * RUNOFF_M3S_PER_KM2);
-    this.paths = layout(map, size, tileSizeKm, this.layoutMinFlow, shores);
+    this.paths = layout(map, size, tileSizeKm, MIN_STREAM_FLOW, shores);
     this.flowNow = map.flow;
   }
 
@@ -229,8 +229,8 @@ function spreadShown(spreadKm: number, scale: number): number {
   return smoothstep(0.7, 1.3, (spreadKm * scale) / STREAM_GAP_PX);
 }
 
-/** For each tile: its catchment's area over the length of the longest flow path through it (km). */
-function catchmentSpread(map: HexMap, tileSizeKm: number): Float32Array {
+/** For each tile: its catchment's area (km²), and that over the length of the longest flow path through it (km). */
+function catchments(map: HexMap, tileSizeKm: number): { areaKm2: Float32Array; spreadKm: Float32Array } {
   const n = map.count;
   const areaKm2 = new Float32Array(n);
   const lengthKm = new Float32Array(n);
@@ -250,13 +250,15 @@ function catchmentSpread(map: HexMap, tileSizeKm: number): Float32Array {
     lengthKm[j] = Math.max(lengthKm[j]!, lengthKm[i]!);
     if (--pending[j] === 0) queue.push(j);
   }
-  const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = areaKm2[i]! / lengthKm[i]!;
-  return out;
+  const spreadKm = new Float32Array(n);
+  for (let i = 0; i < n; i++) spreadKm[i] = areaKm2[i]! / lengthKm[i]!;
+  return { areaKm2, spreadKm };
 }
 
 function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, shores: ShoreEdge[]): Path[] {
-  const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
+  const { areaKm2, spreadKm: spread } = catchments(map, tileSizeKm);
+  const big = (i: number) => map.flow[i]! >= minFlow && areaKm2[i]! >= MIN_CATCHMENT_KM2;
+  const isRiver = (i: number) => map.waterBody[i] === DRY && big(i);
   const shoreline = new Map<number, number>();
   shores.forEach((e, n) => shoreline.set(e.tile * 6 + e.dir, n));
 
@@ -264,13 +266,12 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
   const inflows = new Map<number, number[]>();
   for (let i = 0; i < map.count; i++) {
     const j = map.downstream[i]!;
-    if (j < 0 || map.flow[i]! < minFlow || !isRiver(j)) continue;
+    if (j < 0 || !big(i) || !isRiver(j)) continue;
     let list = inflows.get(j);
     if (!list) inflows.set(j, (list = []));
     list.push(i);
   }
 
-  const spread = catchmentSpread(map, tileSizeKm);
   const paths: Path[] = [];
   for (let j = 0; j < map.count; j++) {
     if (!isRiver(j)) continue;

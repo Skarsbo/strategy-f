@@ -22,9 +22,9 @@
 - **Water:** each land tile drains to its lowest neighbour. On flats and in lakes, water follows the priority-flood path to the outlet.
   Runoff (precipitation minus evaporation, from the climate model) accumulates downstream.
   Flow of at least 5 m³/s counts as a river (`riverMinFlow`: an obstacle, floodplains, waterfalls, water table).
-  Smaller streams are drawn too, down to a catchment of 3 tiles, but only once the zoom makes them legible: a
+  Smaller streams are drawn too, down to a catchment of 8 km² (so even zoomed in only some tiles have one), but only once the zoom makes them legible: a
   stretch comes in when its catchment's area over the length of its longest stream (≈ how far apart streams like
-  it lie) is 10 screen pixels, so the network keeps a similar density on screen at every zoom, and long narrow
+  it lie) is 12 screen pixels, so the network keeps a similar density on screen at every zoom, and long narrow
   catchments (parallel brooks down an even slope) don't hatch the map. Lines are dark blue with a width set by flow
   alone (2 px at 15 m³/s, ∝ flow^0.35, up to 6 px); lines under 1 px are drawn 1 px wide and fainter, but at least
   50 % opaque at mean flow (less as they dry up or freeze), and streams fade in near the zoom threshold.
