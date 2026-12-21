@@ -18,6 +18,8 @@ const REF_FLOW = 15;
 const REF_PX = 2;
 const WIDTH_EXPONENT = 0.35;
 const MAX_PX = 6;
+/** Opacity of the thinnest streams, at their yearly mean flow. */
+const STREAM_ALPHA = 0.5;
 /** Faintest line worth drawing (opacity). */
 const MIN_ALPHA = 0.06;
 /**
@@ -26,6 +28,11 @@ const MIN_ALPHA = 0.06;
  * zoom: zoomed out only rivers, zoomed in brooks too.
  */
 const STREAM_SPACING_PX = 18;
+/**
+ * Streams are shown once streams like them lie about this many screen pixels
+ * apart (their catchment's area over its length; see spreadShown).
+ */
+const STREAM_GAP_PX = 10;
 /** Typical runoff per catchment area (m³/s per km², ≈ 630 mm/yr), to turn catchments into flow. */
 const RUNOFF_M3S_PER_KM2 = 0.02;
 /** Streams need a catchment of at least this many tiles; smaller ones are below the map's resolution. */
@@ -83,6 +90,8 @@ interface Path {
   tile: number;
   /** Its yearly mean flow (m³/s), for drawing order. */
   flow: number;
+  /** Its catchment's area over the length of its longest stream (km): roughly how far apart streams like it lie. */
+  spreadKm: number;
   /** Which end of the path, if any, meets a waterfall. */
   fall: 'start' | 'end' | null;
 }
@@ -159,12 +168,14 @@ export class Rivers {
     const now = this.flowNow;
     g.clear();
     // Paths are sorted small to large so larger rivers are drawn on top at confluences.
-    for (const p of this.paths) strokeRiver(g, p.pts, now[p.tile]!, scale, this.layoutMinFlow);
+    // Streams too thin for a pixel keep some opacity, less as they dry up or freeze.
+    const floor = (p: Path) => STREAM_ALPHA * Math.min(1, now[p.tile]! / p.flow);
+    for (const p of this.paths) strokeRiver(g, p.pts, now[p.tile]!, scale, spreadShown(p.spreadKm, scale), RIVER_COLOR, floor(p));
     // Waterfalls: the stretch either side of the drop, in white water.
     for (const p of this.paths) {
       if (!p.fall) continue;
       const part = p.fall === 'end' ? subPath(p.pts, 1 - FALL_SHARE, 1) : subPath(p.pts, 0, FALL_SHARE);
-      strokeRiver(g, part, now[p.tile]!, scale, this.layoutMinFlow, FALL_COLOR);
+      strokeRiver(g, part, now[p.tile]!, scale, spreadShown(p.spreadKm, scale), FALL_COLOR, floor(p));
     }
   }
 }
@@ -174,9 +185,12 @@ export function rescaled(scale: number, drawnScale: number): boolean {
   return drawnScale <= 0 || Math.abs(Math.log(scale / drawnScale)) >= 0.04;
 }
 
-/** Stroke a polyline (flat x,y pairs) as a river of this flow at this zoom, unless too faint to see. */
-export function strokeRiver(g: Graphics, pts: number[], flow: number, scale: number, minFlow: number, color = RIVER_COLOR): void {
-  const { width, alpha } = riverStroke(flow, scale, minFlow);
+/**
+ * Stroke a polyline (flat x,y pairs) as a river of this flow at this zoom, unless
+ * too faint to see. `shown` (0–1) fades it in as the zoom makes it legible.
+ */
+export function strokeRiver(g: Graphics, pts: number[], flow: number, scale: number, shown: number, color = RIVER_COLOR, minAlpha = 0): void {
+  const { width, alpha } = riverStroke(flow, scale, shown, minAlpha);
   if (alpha < MIN_ALPHA) return;
   g.moveTo(pts[0]!, pts[1]!);
   for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k]!, pts[k + 1]!);
@@ -185,19 +199,61 @@ export function strokeRiver(g: Graphics, pts: number[], flow: number, scale: num
 
 /**
  * Line width (world units) and opacity for a river of this flow at this zoom
- * (screen px per km). Streams down to `minFlow` fade in as the zoom makes their
- * catchment STREAM_SPACING_PX across on screen.
+ * (screen px per km), faded by `shown`. Lines under a pixel are drawn a pixel
+ * wide and correspondingly faint, but no fainter than `minAlpha`.
  */
-export function riverStroke(flow: number, scale: number, minFlow: number): { width: number; alpha: number } {
-  const spacingKm = STREAM_SPACING_PX / scale;
-  const visibleFlow = Math.max(minFlow, RUNOFF_M3S_PER_KM2 * spacingKm * spacingKm);
-  const fade = smoothstep(visibleFlow * 0.5, visibleFlow * 1.5, flow);
+export function riverStroke(flow: number, scale: number, shown: number, minAlpha = 0): { width: number; alpha: number } {
   const px = Math.min(MAX_PX, REF_PX * Math.pow(flow / REF_FLOW, WIDTH_EXPONENT));
   const physicalKm = (WIDTH_M_PER_SQRT_FLOW * Math.sqrt(flow)) / 1000;
-  return { width: Math.max(Math.max(1, px) / scale, physicalKm), alpha: fade * Math.min(1, px) };
+  return { width: Math.max(Math.max(1, px) / scale, physicalKm), alpha: shown * Math.max(minAlpha, Math.min(1, px)) };
 }
 
+/**
+ * How far (0–1) a stream of this flow is faded in at this zoom, judged by flow
+ * alone: streams down to `minFlow` come in as their catchment (at a typical
+ * runoff) grows to STREAM_SPACING_PX across on screen.
+ */
+export function flowShown(flow: number, scale: number, minFlow: number): number {
+  const spacingKm = STREAM_SPACING_PX / scale;
+  const visibleFlow = Math.max(minFlow, RUNOFF_M3S_PER_KM2 * spacingKm * spacingKm);
+  return smoothstep(visibleFlow * 0.5, visibleFlow * 1.5, flow);
+}
 
+/**
+ * How far (0–1) a stretch is faded in at this zoom, from the shape of its
+ * catchment: its area over the length of its longest stream is how far apart
+ * streams like it lie, so it comes in once that is STREAM_GAP_PX on screen. Long narrow catchments (parallel brooks down an even slope) need more
+ * zoom than their area alone suggests, so they don't hatch the map.
+ */
+function spreadShown(spreadKm: number, scale: number): number {
+  return smoothstep(0.7, 1.3, (spreadKm * scale) / STREAM_GAP_PX);
+}
+
+/** For each tile: its catchment's area over the length of the longest flow path through it (km). */
+function catchmentSpread(map: HexMap, tileSizeKm: number): Float32Array {
+  const n = map.count;
+  const areaKm2 = new Float32Array(n);
+  const lengthKm = new Float32Array(n);
+  // Sources first: tiles once everything flowing into them is counted.
+  const pending = new Int32Array(n);
+  for (let i = 0; i < n; i++) if (map.downstream[i]! >= 0) pending[map.downstream[i]!]++;
+  const queue: number[] = [];
+  for (let i = 0; i < n; i++) if (pending[i] === 0) queue.push(i);
+  const tileKm2 = HexMap.tileAreaM2(tileSizeKm) / 1e6;
+  for (let k = 0; k < queue.length; k++) {
+    const i = queue[k]!;
+    areaKm2[i] = areaKm2[i]! + tileKm2;
+    lengthKm[i] = lengthKm[i]! + tileSizeKm;
+    const j = map.downstream[i]!;
+    if (j < 0) continue;
+    areaKm2[j] = areaKm2[j]! + areaKm2[i]!;
+    lengthKm[j] = Math.max(lengthKm[j]!, lengthKm[i]!);
+    if (--pending[j] === 0) queue.push(j);
+  }
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = areaKm2[i]! / lengthKm[i]!;
+  return out;
+}
 
 function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, shores: ShoreEdge[]): Path[] {
   const isRiver = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= minFlow;
@@ -214,6 +270,7 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
     list.push(i);
   }
 
+  const spread = catchmentSpread(map, tileSizeKm);
   const paths: Path[] = [];
   for (let j = 0; j < map.count; j++) {
     if (!isRiver(j)) continue;
@@ -223,14 +280,14 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
       const pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
       // Out of a lake: from its shore.
       const edge = map.isWater(i) ? (shoreline.get(j * 6 + map.directionTo(j, i)) ?? -1) : -1;
-      paths.push({ ...meetShore(pts, edge, true), tile: i, flow: map.flow[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
+      paths.push({ ...meetShore(pts, edge, true), tile: i, flow: map.flow[i]!, spreadKm: spread[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
     const k = map.downstream[j]!;
     if (k < 0) continue;
     const pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
     // Into the sea or a lake: to its shore.
     const edge = map.isWater(k) ? (shoreline.get(j * 6 + map.directionTo(j, k)) ?? -1) : -1;
-    paths.push({ ...meetShore(pts, edge, false), tile: j, flow: map.flow[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
+    paths.push({ ...meetShore(pts, edge, false), tile: j, flow: map.flow[j]!, spreadKm: spread[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
   }
 
   paths.sort((a, b) => a.flow - b.flow);

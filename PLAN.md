@@ -22,11 +22,16 @@
 - **Water:** each land tile drains to its lowest neighbour. On flats and in lakes, water follows the priority-flood path to the outlet.
   Runoff (precipitation minus evaporation, from the climate model) accumulates downstream.
   Flow of at least 5 m³/s counts as a river (`riverMinFlow`: an obstacle, floodplains, waterfalls, water table).
-  Smaller streams are drawn too, down to a catchment of 3 tiles, but only once the zoom makes them legible: the
-  smallest stream shown has a catchment about 18 screen pixels across (at 0.02 m³/s per km²), so the network keeps
-  a similar density on screen at every zoom. Lines are dark blue with a width set by flow alone (2 px at 15 m³/s,
-  ∝ flow^0.35, up to 6 px); lines under 1 px are drawn 1 px wide and fainter, and streams fade in near the zoom
-  threshold. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the
+  Smaller streams are drawn too, down to a catchment of 3 tiles, but only once the zoom makes them legible: a
+  stretch comes in when its catchment's area over the length of its longest stream (≈ how far apart streams like
+  it lie) is 10 screen pixels, so the network keeps a similar density on screen at every zoom, and long narrow
+  catchments (parallel brooks down an even slope) don't hatch the map. Lines are dark blue with a width set by flow
+  alone (2 px at 15 m³/s, ∝ flow^0.35, up to 6 px); lines under 1 px are drawn 1 px wide and fainter, but at least
+  50 % opaque at mean flow (less as they dry up or freeze), and streams fade in near the zoom threshold.
+  The fine layer's streams still fade in by flow (catchment ~18 px across at 0.02 m³/s per km²).
+- **Small hills:** land gets fBm relief of 10, 5 and 2.5 km wavelength, ±(25 m + 15 % of altitude), fading out
+  over the lowest 40 m so coastlines stay put; only octaves at least two tiles long are used. Without it slopes were
+  planes at 1 km tiles and drained in parallel lines. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the
   same line in bright blue-grey. ~10k stretches at 2 km cost ~20 ms per restroke; culling off-screen ones or a
   mesh would help if it shows on phones.
   The water table is at the surface along rivers. Elsewhere its depth is

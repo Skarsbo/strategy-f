@@ -1,7 +1,7 @@
 import { BufferImageSource, type Graphics, Sprite, Texture } from 'pixi.js';
 import { FineKind, isWaterKind, type FineTerrain } from '../core/gen/fineTerrain';
 import { lakeColor, landColor, lerpColor, shade, waterColor } from './palette';
-import { MIN_STREAM_FLOW, rescaled, strokeRiver } from './rivers';
+import { flowShown, MIN_STREAM_FLOW, rescaled, strokeRiver } from './rivers';
 import { lightFromGradient } from './shading';
 
 /** Peat bog: olive brown, over the altitude tint. */
@@ -180,7 +180,7 @@ export class FineRivers {
     if (!rescaled(scale, this.drawnScale)) return;
     this.drawnScale = scale;
     g.clear();
-    for (const p of this.pieces) strokeRiver(g, p.pts, p.flow, scale, MIN_STREAM_FLOW);
+    for (const p of this.pieces) strokeRiver(g, p.pts, p.flow, scale, flowShown(p.flow, scale, MIN_STREAM_FLOW));
   }
 }
 

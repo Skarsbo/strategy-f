@@ -49,6 +49,11 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: Te
   const islandWarpX = makeFbm(rng.fork('island-warp-x'), { octaves: 4 });
   const islandWarpY = makeFbm(rng.fork('island-warp-y'), { octaves: 4 });
   const coastDetail = makeFbm(rng.fork('coast-detail'), { octaves: 3 });
+  // Only the octaves the tiles can resolve (wavelength ≥ two tiles), at the amplitude they have in the full sum.
+  const hillOctaves = Math.max(0, Math.min(HILL_OCTAVES, Math.floor(Math.log2(HILL_KM / (2 * p.tileSizeKm))) + 1));
+  const hillFbm = makeFbm(rng.fork('hills'), { octaves: Math.max(1, hillOctaves) });
+  const hillShare = (2 - 2 ** (1 - hillOctaves)) / (2 - 2 ** (1 - HILL_OCTAVES));
+  const hills = (x: number, y: number) => hillShare * hillFbm(x, y);
   const islands = placeIslands(rng.fork('islands'), p, R);
 
   // Noise frequencies in cycles per km, so features keep their real-world size
@@ -144,7 +149,11 @@ export function generateTerrain(map: HexMap, p: MapParams, rng: Rng, fields?: Te
   for (let i = 0; i < map.count; i++) {
     const s = shape[i]!;
     if (s >= 0) {
-      map.ground[i] = p.maxElevationM * Math.pow(s / maxShape, 1.5);
+      const h = p.maxElevationM * Math.pow(s / maxShape, 1.5);
+      // Hills and hollows a few km across, so slopes aren't planes and streams gather into valleys.
+      const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
+      const amp = (HILL_M + HILL_SHARE * h) * smoothstep(0, HILL_COAST_M, h);
+      map.ground[i] = Math.max(0.5, h + amp * hills(x / HILL_KM, y / HILL_KM));
     } else {
       const t = -s;
       let depth: number;
@@ -202,6 +211,15 @@ export function placeIslands(rng: Rng, p: MapParams, radius: number): IslandSeed
   }
   return out;
 }
+
+/** Small-scale relief on land: wavelength of the largest hills (km), and octaves of finer ones (each half as big). */
+const HILL_KM = 10;
+const HILL_OCTAVES = 3;
+/** Its amplitude (m): this much everywhere plus a share of the altitude, so mountains are rougher. */
+const HILL_M = 25;
+const HILL_SHARE = 0.15;
+/** It fades in over this much altitude above the sea, so coastlines stay where they are. */
+const HILL_COAST_M = 40;
 
 /** How far island outlines are pushed around, as a fraction of their radius. */
 const ISLAND_WARP = 0.45;
