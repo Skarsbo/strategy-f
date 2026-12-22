@@ -30,6 +30,8 @@ const week = opt('week', null);
 const climate = opt('climate', null);
 const species = opt('species', null);
 const resource = opt('resource', null);
+// --params K=V&K=V: further URL parameters (e.g. temp=6&swing=11).
+const extra = opt('params', null);
 const iceOverlay = args.includes('--ice');
 const zoom = args.includes('--zoom');
 // --view X,Y,SCALE: also a screenshot centred on (X, Y) km at SCALE pixels per km.
@@ -57,7 +59,7 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
   const base = `shots/${seed}-${size}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${climate !== null ? `-${climate}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
