@@ -21,7 +21,7 @@ describe('vegetation', () => {
 
   it('changes tree cover gradually with the climate; sharply only where the ground does', () => {
     // Sharp edges are real where the ground changes: bogs, heath and rock; a steep
-    // slope through the tree line (> 1 °C between neighbours); groundwater by a river.
+    // slope through the tree line (> 0.65 °C between neighbours, which alone moves the cover by half); groundwater by a river.
     const waterTable = (i: number) => map.ground[i]! - map.water[i]!;
     const gradual = new Set<number>([Biome.TUNDRA, Biome.BOREAL, Biome.PINE, Biome.BIRCH, Biome.MIXED, Biome.DECIDUOUS, Biome.GRASSLAND, Biome.STEPPE]);
     let pairs = 0;
@@ -31,12 +31,12 @@ describe('vegetation', () => {
       for (let d = 0; d < 3; d++) {
         const j = map.neighbors[i * 6 + d]!;
         if (j < 0 || map.waterBody[j] !== DRY || !gradual.has(map.biome[j]!)) continue;
-        if (Math.abs(summer(i) - summer(j)) > 1 || Math.abs(waterTable(i) - waterTable(j)) > 2) continue;
+        if (Math.abs(summer(i) - summer(j)) > 0.65 || Math.abs(waterTable(i) - waterTable(j)) > 2) continue;
         pairs++;
         if (Math.abs(map.treeCover[i]! - map.treeCover[j]!) > 0.5) jumps++;
       }
     }
-    expect(pairs).toBeGreaterThan(5000);
+    expect(pairs).toBeGreaterThan(3000);
     expect(jumps / pairs).toBeLessThan(0.01);
   });
 

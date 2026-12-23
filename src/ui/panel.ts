@@ -1,4 +1,5 @@
 import type { MapStats } from '../core/gen';
+import { DEFAULT_PARAMS } from '../core/params';
 import { RESOURCE_BY_ID, RESOURCE_GROUPS, RESOURCES, type ResourceId } from '../core/resources';
 import { SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId } from '../core/wildlife';
 import { cap, fmtM, plural } from './format';
@@ -9,24 +10,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 export interface GeneratorSettings {
   seed: string;
   tilesAcross: number;
-  iceAgeCoolingC: number;
-  iceAgeDurationKyr: number;
-  seaLevelTempC: number;
-  seasonalSwingC: number;
-  precipitationMm: number;
 }
-
-type Climate = Pick<GeneratorSettings, 'seaLevelTempC' | 'seasonalSwingC' | 'precipitationMm'>;
-
-/** Climate presets: sea-level mean temperature, seasonal swing (±) and precipitation. */
-export const CLIMATES: Record<string, Climate> = {
-  warm: { seaLevelTempC: 14, seasonalSwingC: 7, precipitationMm: 800 },
-  maritime: { seaLevelTempC: 8, seasonalSwingC: 7, precipitationMm: 1000 },
-  cool: { seaLevelTempC: 5, seasonalSwingC: 9, precipitationMm: 800 },
-  boreal: { seaLevelTempC: 2, seasonalSwingC: 12, precipitationMm: 650 },
-  subarctic: { seaLevelTempC: -2, seasonalSwingC: 12, precipitationMm: 500 },
-  arctic: { seaLevelTempC: -8, seasonalSwingC: 10, precipitationMm: 300 },
-};
 
 export interface PanelCallbacks {
   onGenerate(settings: GeneratorSettings): void;
@@ -44,12 +28,6 @@ export interface PanelCallbacks {
 export class Panel {
   private seed = $<HTMLInputElement>('seed');
   private size = $<HTMLInputElement>('size');
-  private iceCooling = $<HTMLInputElement>('ice-cooling');
-  private iceDuration = $<HTMLInputElement>('ice-duration');
-  private climate = $<HTMLSelectElement>('climate');
-  private seaTemp = $<HTMLInputElement>('sea-temp');
-  private swing = $<HTMLInputElement>('swing');
-  private rain = $<HTMLInputElement>('rain');
   private mode = $<HTMLSelectElement>('mode');
   private species = $<HTMLSelectElement>('species');
   private speciesLabel = $<HTMLLabelElement>('species-label');
@@ -67,21 +45,9 @@ export class Panel {
       e.preventDefault();
       cb.onGenerate({
         seed: this.seed.value.trim() || 'strategy',
-        tilesAcross: Number(this.size.value) || 275,
-        iceAgeCoolingC: numberOr(this.iceCooling.value, 8),
-        iceAgeDurationKyr: numberOr(this.iceDuration.value, 100),
-        seaLevelTempC: numberOr(this.seaTemp.value, 8),
-        seasonalSwingC: numberOr(this.swing.value, 7),
-        precipitationMm: numberOr(this.rain.value, 1000),
+        tilesAcross: Number(this.size.value) || DEFAULT_PARAMS.tilesAcross,
       });
     });
-    this.climate.addEventListener('change', () => {
-      const c = CLIMATES[this.climate.value];
-      if (c) this.setClimate(c);
-    });
-    for (const el of [this.seaTemp, this.swing, this.rain]) {
-      el.addEventListener('input', () => (this.climate.value = presetName(this.readClimate())));
-    }
     $<HTMLButtonElement>('random').addEventListener('click', () => cb.onRandomSeed());
     this.mode.addEventListener('change', () => {
       this.showModeOptions();
@@ -136,24 +102,6 @@ export class Panel {
   setInputs(s: GeneratorSettings): void {
     this.seed.value = s.seed;
     this.size.value = String(s.tilesAcross);
-    this.iceCooling.value = String(s.iceAgeCoolingC);
-    this.iceDuration.value = String(s.iceAgeDurationKyr);
-    this.setClimate(s);
-  }
-
-  private setClimate(c: Climate): void {
-    this.seaTemp.value = String(c.seaLevelTempC);
-    this.swing.value = String(c.seasonalSwingC);
-    this.rain.value = String(c.precipitationMm);
-    this.climate.value = presetName(c);
-  }
-
-  private readClimate(): Climate {
-    return {
-      seaLevelTempC: Number(this.seaTemp.value),
-      seasonalSwingC: Number(this.swing.value),
-      precipitationMm: Number(this.rain.value),
-    };
   }
 
   setIceChecked(on: boolean): void {
@@ -202,7 +150,8 @@ export class Panel {
     this.grid.checked = on;
   }
 
-  showStats(s: MapStats, tilesAcross: number, tileSizeKm: number): void {
+  /** `overrides`: generator settings changed from the game's own by the address, if any. */
+  showStats(s: MapStats, tilesAcross: number, tileSizeKm: number, overrides: string[]): void {
     const pct = (n: number) => `${Math.round((100 * n) / s.tiles)}%`;
     this.stats.textContent = [
       `${s.tiles.toLocaleString()} tiles · ${tilesAcross * tileSizeKm} km across`,
@@ -212,22 +161,7 @@ export class Panel {
         `${plural(s.fjordTiles, 'fjord tile')} · ${plural(s.waterfalls, 'waterfall')}`,
       `Highest ${fmtM(s.highestM)} · deepest ${fmtM(s.deepestM)}`,
       `Generated in ${s.generationMs.toFixed(0)} ms`,
+      ...(overrides.length ? [`Test settings from the address: ${overrides.join(', ')}`] : []),
     ].join('\n');
   }
-}
-
-/** The preset with exactly these values, or 'custom'. */
-function presetName(c: Climate): string {
-  for (const [name, p] of Object.entries(CLIMATES)) {
-    if (p.seaLevelTempC === c.seaLevelTempC && p.seasonalSwingC === c.seasonalSwingC && p.precipitationMm === c.precipitationMm) {
-      return name;
-    }
-  }
-  return 'custom';
-}
-
-/** The number in an input, or `fallback` if it is empty or not a number (0 is kept). */
-function numberOr(value: string, fallback: number): number {
-  const n = value.trim() === '' ? NaN : Number(value);
-  return Number.isFinite(n) ? n : fallback;
 }

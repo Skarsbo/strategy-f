@@ -112,8 +112,8 @@ export const DEFAULT_PARAMS: MapParams = {
   minLakeDepthM: 30,
   maxLakeAreaKm2: 1000,
 
-  seaLevelTempC: 8,
-  seasonalSwingC: 7,
+  seaLevelTempC: 7,
+  seasonalSwingC: 10,
   continentalityC: 5,
   northCoolingPer100Km: 0.7,
   windFromDeg: 250,
@@ -122,8 +122,8 @@ export const DEFAULT_PARAMS: MapParams = {
   riverMinFlow: 5,
   waterTableDepthFactor: 0.25,
 
-  iceAgeCoolingC: 8,
-  iceAgeDurationKyr: 100,
+  iceAgeCoolingC: 14,
+  iceAgeDurationKyr: 500,
   iceBalanceGradient: 0.007,
   iceMaxAccumulation: 2,
   glacialErosionM: 450,

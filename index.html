@@ -26,26 +26,6 @@
         <label title="Tiles corner to corner through the centre; tiles are 1 km apart, so this is also the width in km">Tiles across <input id="size" type="number" min="11" max="301" step="2" /></label>
       </div>
       <div class="row">
-        <label title="Ice age: how much colder the glacial maximum was than today. Sets how much land the ice covered">Cooling, °C <input id="ice-cooling" type="number" min="0" max="15" step="0.5" /></label>
-        <label title="Ice age: total time in thousands of years under ice, over all glacial cycles. Sets how deep the ice carved; 0 for no ice age">Ice age, kyr <input id="ice-duration" type="number" min="0" max="1000" step="10" /></label>
-      </div>
-      <label title="Today's climate. Presets fill in the numbers below; colder climates also bring a bigger ice age">Climate
-        <select id="climate">
-          <option value="warm">Warm temperate</option>
-          <option value="maritime">Mild maritime</option>
-          <option value="cool">Cool temperate</option>
-          <option value="boreal">Boreal</option>
-          <option value="subarctic">Subarctic</option>
-          <option value="arctic">Arctic</option>
-          <option value="custom">Custom</option>
-        </select>
-      </label>
-      <div class="row">
-        <label title="Yearly mean temperature at sea level in the middle of the map">Mean, °C <input id="sea-temp" type="number" min="-20" max="25" step="0.5" /></label>
-        <label title="Summer is this much warmer and winter this much colder than the mean, at the coast (more inland)">Swing ±°C <input id="swing" type="number" min="0" max="25" step="0.5" /></label>
-        <label title="Yearly precipitation on flat land near the coast, before mountains and rain shadow">Rain, mm <input id="rain" type="number" min="100" max="5000" step="50" /></label>
-      </div>
-      <div class="row">
         <button type="submit">Generate</button>
         <button type="button" id="random">New seed</button>
       </div>

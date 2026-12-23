@@ -34,7 +34,8 @@
   height) × peaks (ridged noise at 25 km, ±40 %), so ranges break into massifs with passes, side spurs and cross
   valleys. The unrounded noise stays in `TerrainFields.ridge` for the geology. Heights scale with the 99th
   percentile of land shape (→ 80 % of `maxElevationM`), the few tiles above eased towards the maximum, so one
-  lucky peak doesn't lower everything else. Default map: median land ~600 m, ~30 % above 1000 m.
+  lucky peak doesn't lower everything else. Default map: median land ~480 m, ~27 % above 1000 m
+  (after the ice age).
 - **Small hills:** land gets fBm relief of 10, 5 and 2.5 km wavelength, ±(25 m + 15 % of altitude), fading out
   over the lowest 40 m so coastlines stay put; only octaves at least two tiles long are used. Without it slopes were
   planes at 1 km tiles and drained in parallel lines. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the
@@ -135,10 +136,11 @@ settles water into the carved landscape.
   (highest ~2100 m instead of ~2900 m). Outwash and floodplains still cover more at 10 km: they follow the rivers,
   and a river tile is the whole valley.
 
-- **Settings:** `iceAgeCoolingC` (default 8 °C) lowers the present-day snowline (`snowlineM`, 2300 m) by
-  cooling / 6.5 °C per km, to ~1070 m; it sets how much land the ice covers. `iceAgeDurationKyr` (default 100,
+- **Settings:** `iceAgeCoolingC` (14 °C) lowers the present-day snowline (`snowlineM`, ~2600 m) by
+  cooling / 6.5 °C per km, to ~460 m; it sets how much land the ice covers (~90 %). `iceAgeDurationKyr` (500,
   total time under ice over all cycles) scales erosion linearly; 0 gives a world without an ice-age history.
-  Both are in the panel and the URL (`cool`, `kyr`).
+  Fixed in the game: ~3500–5000 fjord tiles and 30–90 lakes per map (six seeds), but no waterfalls. The URL can
+  change them for testing (`cool`, `kyr`).
 - **Mass balance:** ice gain or loss per year = 0.007 × (ice surface − ice-age snowline), capped at +2 m/yr.
   Taken at the ice surface, so thick ice gathers more snow.
 - **Ice flow:** ice runs down a pit-filled surface to all lower neighbours, weighted by slope^1.5. It spreads as a
@@ -171,9 +173,9 @@ settles water into the carved landscape.
 Pipeline: terrain → hydrology → glaciation → hydrology → climate → hydrology with the climate's runoff → waterfalls →
 old shorelines → soil → geology → biomes.
 
-- **Temperature:** mean = `seaLevelTempC` (8 °C) − 6.5 °C/km × altitude, 0.7 °C colder per 100 km north. Seasonal
-  swing ±7 °C on the coast, up to ±12 °C far inland (continentality over 120 km). Warmest month = mean + swing.
-- **Snowline:** where the warmest month averages 0 °C: (8 + 7) / 6.5 ≈ 2300 m. The ice age is the same model
+- **Temperature:** mean = `seaLevelTempC` (7 °C) − 6.5 °C/km × altitude, 0.7 °C colder per 100 km north. Seasonal
+  swing ±10 °C on the coast, up to ±15 °C far inland (continentality over 120 km). Warmest month = mean + swing.
+- **Snowline:** where the warmest month averages 0 °C: (7 + 10) / 6.5 ≈ 2600 m. The ice age is the same model
   `iceAgeCoolingC` colder; its snowline also drops to the north.
 - **Precipitation:** air comes in on the prevailing wind (`windFromDeg`, 250° = WSW) at `precipitationMm`
   (1000 mm/yr) and is followed tile by tile downwind. Rain × (1 + 40 × upslope), × (1 − 15 × downslope) in the lee,
@@ -200,8 +202,7 @@ old shorelines → soil → geology → biomes.
   - Biome names it: < 0 °C snow and ice, < 4 alpine rock, below the tree line tundra; peat → bog; tree cover < ½ from
     dryness → steppe (moisture < 0.5) or grassland; cool coastal rock → heath; else forest by its trees: birch ≥ 50%
     birch forest, broadleaf ≥ 55% deciduous, conifer ≥ 55% pine (poor ground) or boreal, otherwise mixed.
-  - Default world: ~70% of the land under trees, of which ~50% conifer, 30% birch, 17% broadleaf; the warm preset
-    ~50% broadleaf.
+  - Default world: ~67% of the land under trees, of which ~47% conifer, 30% broadleaf, 23% birch.
   - Natural colours (`vegetationColor`): open ground (grass, tundra, heath, bog) under the tree cover, the trees a
     mix of the three groups' colours, each with its own seasons (birch leafs out and yellows a little earlier than
     broadleaf; conifers are evergreen). The Terrain box lists tree cover and the shares ≥ 10%.
@@ -218,8 +219,8 @@ Ice pushed the crust down; when it melted the sea flooded the land before it ros
 - The sea reached (`postglacialSea`) everything below that line connected to today's sea (flood fill through the
   visible surface, so lakes below it were arms of the sea).
 - **Small on default worlds:** a 550 km island grows ice caps up to ~1.5 km thick, mostly inland; at the coasts
-  the ice was thin, so the old shoreline is at most a few tens of metres and seldom above the coast. With a cold ice
-  age (cooling 14 °C) it rises to ~90 m and leaves beach rims along the coasts and some marine clay. Scandinavia's
+  the ice was thin, so the old shoreline is at most a few tens of metres and seldom above the coast. With the game's
+  cold ice age (cooling 14 °C) it rises to ~90 m and leaves beach rims along the coasts and some marine clay. Scandinavia's
   200–300 m shorelines need a continental ice sheet 2–3 km thick, larger than the map.
 - Shown in the Terrain box (Ice age): "Old shoreline" and, for land the sea reached, how deep it was then.
 - **Possible later:** a "continental ice sheet" setting: the map under the edge of a sheet centred off the map,
@@ -285,11 +286,12 @@ bare ground, keeps the state at the start of the current year so the slider can 
 
 - **Sea ice:** degree-days below −1.8 °C; shallow water freezes first (80 °C·days at 10 m, up to 12× that in the
   deep sea), thick ice takes up to 300 °C·days more to undo, and it melts twice as fast as it forms.
-- **Climate settings:** a preset (warm temperate, mild maritime = default, cool temperate, boreal, subarctic,
-  arctic) fills in sea-level mean temperature, seasonal swing and precipitation, which can then be edited
-  (`?climate=boreal`, or `temp`, `swing`, `rain`). The ice age is relative to today's climate, so a colder climate
-  also gets more ice-age ice, more fjords and a changed coastline. Mild maritime has frozen lakes inland in
-  winter but no sea ice; boreal freezes the coastal shelf; subarctic most of the sea; arctic keeps pack ice into summer.
+- **Climate settings (locked):** 7 °C ± 10 °C at sea level, 1000 mm. The panel only has seed and size (later perhaps
+  small/medium/large); `?temp=`, `swing`, `rain`, `cool` and `kyr` still work for testing, and the panel lists them when used.
+  Chosen for snowy winters with hardly any sea ice: at the coast January ≈ −3 °C, July ≈ 17 °C, 6–8 weeks of snow
+  cover a year (12–14 at 150–400 m, ~30 above 800 m), lakes frozen ~13–18 weeks, sea ice under 1 % of the sea (six
+  seeds, five years). The ice age follows summer warmth (mean + swing), so moving warmth between the two
+  keeps the terrain identical. Weekly temperatures are day-and-night means.
 
 Later: snow depth and frozen lakes for movement; growing season for farming; a weather
 (cloud/rain) overlay; a chart of the hovered tile's year.

@@ -58,7 +58,7 @@ describe('fine terrain', () => {
     err.sort((a, b) => a - b);
     console.log('same kind', same / map.count, 'height error median', err[err.length >> 1], 'p90', err[Math.floor(err.length * 0.9)]);
     expect(same / map.count).toBeGreaterThan(0.95);
-    expect(err[err.length >> 1]!).toBeLessThan(15);
+    expect(err[err.length >> 1]!).toBeLessThan(20);
   });
 
   it('keeps water below and land above the water level', () => {

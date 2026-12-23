@@ -27,9 +27,15 @@ function axis(map: HexMap): number[] {
   return tiles;
 }
 
+/**
+ * A milder ice age than the game's, which carves many valleys to the depth limit
+ * and cuts fjords too narrow for coarse tiles.
+ */
+const MILD_ICE_AGE = { seaLevelTempC: 8, seasonalSwingC: 7, iceAgeCoolingC: 8, iceAgeDurationKyr: 100 };
+
 describe('glaciation', () => {
   // The synthetic valley has 10 km tiles.
-  const p = { ...TEST_PARAMS, tileSizeKm: 10 };
+  const p = { ...TEST_PARAMS, ...MILD_ICE_AGE, tileSizeKm: 10 };
   const map = valleyToSea();
   const preGround = Float32Array.from(map.ground);
   applyHydrology(map, p);
@@ -132,7 +138,7 @@ describe('ice age at coarse tiles', () => {
 
   it('carves, glaciates and makes soils alike at 5 km and 1 km', () => {
     const summary = (tilesAcross: number, tileSizeKm: number) => {
-      const { map, stats } = generateMap({ ...TEST_PARAMS, tilesAcross, tileSizeKm });
+      const { map, stats } = generateMap({ ...TEST_PARAMS, ...MILD_ICE_AGE, tilesAcross, tileSizeKm });
       const area = (Math.sqrt(3) / 2) * tileSizeKm * tileSizeKm;
       let land = 0;
       let iced = 0;

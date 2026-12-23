@@ -12,7 +12,7 @@ import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MAP_MODES, MapView, type MapMode } from './render/mapView';
-import { CLIMATES, Panel, type GeneratorSettings } from './ui/panel';
+import { Panel, type GeneratorSettings } from './ui/panel';
 import { INFO_BOXES, TileInfo } from './ui/tileInfo';
 import { TimeBar } from './ui/timeBar';
 
@@ -154,13 +154,14 @@ async function main() {
     onOff: seasonsOff,
   });
 
+  const q = new URLSearchParams(location.search);
+  const overrides = readOverrides(q);
+
   const generate = (settings: GeneratorSettings) => {
-    const s: GeneratorSettings = { ...settings };
-    for (const { key, min, max } of NUMERIC_SETTINGS) s[key] = clamp(settings[key], min, max);
     // An odd number across, so the map has a centre tile.
-    s.tilesAcross = Math.round(s.tilesAcross);
-    if (s.tilesAcross % 2 === 0) s.tilesAcross -= 1;
-    const params = { ...DEFAULT_PARAMS, ...s };
+    const across = Math.round(clamp(settings.tilesAcross, MIN_TILES_ACROSS, MAX_TILES_ACROSS));
+    const s: GeneratorSettings = { seed: settings.seed, tilesAcross: across - (across % 2 === 0 ? 1 : 0) };
+    const params = { ...DEFAULT_PARAMS, ...overrides, ...s };
     current = generateMap(params);
     wildlife = new Wildlife(current.map, params);
     resources = new Resources(current.map, params);
@@ -176,23 +177,20 @@ async function main() {
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(s);
-    panel.showStats(current.stats, s.tilesAcross, params.tileSizeKm);
+    panel.showStats(
+      current.stats,
+      s.tilesAcross,
+      params.tileSizeKm,
+      OVERRIDES.filter((o) => o.key in overrides).map((o) => `${o.param} ${overrides[o.key]}`),
+    );
     updateHover();
     setParam('seed', s.seed);
-    for (const { key, param } of NUMERIC_SETTINGS) setParam(param, String(s[key]));
-  };
-
-  /** The current settings, with a new seed. */
-  const settings = (seed: string): GeneratorSettings => {
-    const p = current?.params ?? DEFAULT_PARAMS;
-    const s = { seed } as GeneratorSettings;
-    for (const { key } of NUMERIC_SETTINGS) s[key] = p[key];
-    return s;
+    setParam('size', String(s.tilesAcross));
   };
 
   const panel = new Panel({
     onGenerate: generate,
-    onRandomSeed: () => generate(settings(randomSeed())),
+    onRandomSeed: () => generate({ seed: randomSeed(), tilesAcross: current?.params.tilesAcross ?? DEFAULT_PARAMS.tilesAcross }),
     onModeChange: (mode) => {
       showMode(mode as MapMode);
       setParam('mode', mode);
@@ -287,16 +285,7 @@ async function main() {
     }
   });
 
-  const q = new URLSearchParams(location.search);
-  const num = (key: string, fallback: number) => {
-    const v = q.get(key);
-    return v !== null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : fallback;
-  };
-  // A climate preset (`climate=boreal`) sets the defaults that single values (`temp`, `swing`, `rain`) override.
-  const defaults = { ...DEFAULT_PARAMS, ...CLIMATES[q.get('climate') ?? ''] };
-  const initial = { seed: q.get('seed') || randomSeed() } as GeneratorSettings;
-  for (const { key, param } of NUMERIC_SETTINGS) initial[key] = num(param, defaults[key]);
-  generate(initial);
+  generate({ seed: q.get('seed') || randomSeed(), tilesAcross: numberParam(q, 'size') ?? DEFAULT_PARAMS.tilesAcross });
   const week = q.get('week');
   if (week !== null && Number.isFinite(Number(week))) {
     startSeasons().goToWeek(Number(week));
@@ -343,15 +332,35 @@ async function main() {
   document.body.dataset.ready = 'true';
 }
 
-/** Each numeric generator setting: its name in the address and its allowed range. */
-const NUMERIC_SETTINGS: { key: Exclude<keyof GeneratorSettings, 'seed'>; param: string; min: number; max: number }[] = [
-  { key: 'tilesAcross', param: 'size', min: MIN_TILES_ACROSS, max: MAX_TILES_ACROSS },
+type OverrideKey = 'iceAgeCoolingC' | 'iceAgeDurationKyr' | 'seaLevelTempC' | 'seasonalSwingC' | 'precipitationMm';
+
+/**
+ * Generator settings that are fixed in the game but can be changed in the
+ * address for testing (`?temp=2&swing=12`): their names there and allowed ranges.
+ */
+const OVERRIDES: { key: OverrideKey; param: string; min: number; max: number }[] = [
   { key: 'iceAgeCoolingC', param: 'cool', min: 0, max: 15 },
   { key: 'iceAgeDurationKyr', param: 'kyr', min: 0, max: 1000 },
   { key: 'seaLevelTempC', param: 'temp', min: -20, max: 25 },
   { key: 'seasonalSwingC', param: 'swing', min: 0, max: 25 },
   { key: 'precipitationMm', param: 'rain', min: 100, max: 5000 },
 ];
+
+/** The overrides in the address that differ from the game's settings. */
+function readOverrides(q: URLSearchParams): Partial<Record<OverrideKey, number>> {
+  const out: Partial<Record<OverrideKey, number>> = {};
+  for (const { key, param, min, max } of OVERRIDES) {
+    const v = numberParam(q, param);
+    if (v !== null && v !== DEFAULT_PARAMS[key]) out[key] = clamp(v, min, max);
+  }
+  return out;
+}
+
+/** A number in the address, or null if missing or not a number. */
+function numberParam(q: URLSearchParams, key: string): number | null {
+  const v = q.get(key);
+  return v !== null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
+}
 
 /** The typical-summer view corresponds to about this week (mid-July). */
 const SUMMER_WEEK = 28;

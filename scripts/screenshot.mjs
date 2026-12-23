@@ -23,14 +23,12 @@ const opt = (name, dflt) => {
 };
 const seed = opt('seed', 'strategy');
 const size = opt('size', '275');
-const cool = opt('cool', null);
-const kyr = opt('kyr', null);
 const mode = opt('mode', null);
 const week = opt('week', null);
-const climate = opt('climate', null);
 const species = opt('species', null);
 const resource = opt('resource', null);
-// --params K=V&K=V: further URL parameters (e.g. temp=6&swing=11).
+// --params K=V&K=V: further URL parameters (e.g. temp=2&swing=12; temp, swing, rain, cool, kyr
+// change the game's fixed climate and ice age).
 const extra = opt('params', null);
 const iceOverlay = args.includes('--ice');
 const zoom = args.includes('--zoom');
@@ -59,10 +57,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${cool !== null ? `&cool=${cool}` : ''}${kyr !== null ? `&kyr=${kyr}` : ''}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${climate !== null ? `&climate=${climate}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${cool !== null ? `-${cool}C` : ''}${kyr !== null ? `-${kyr}kyr` : ''}${mode !== null ? `-${mode}` : ''}${climate !== null ? `-${climate}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 

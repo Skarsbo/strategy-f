@@ -42,7 +42,7 @@ describe('old shorelines', () => {
 
   it('leaves marine clay and old beaches below the old shoreline after a cold ice age', () => {
     // The 275 km world's ice caps are small, so the old shoreline is low (~30 m) and marine clay is rare.
-    const { map } = generateMap({ ...TEST_PARAMS, seed: 'beta', iceAgeCoolingC: 14 });
+    const { map } = generateMap({ ...TEST_PARAMS, seed: 'beta' });
     let clay = 0;
     let beach = 0;
     for (let i = 0; i < map.count; i++) {
