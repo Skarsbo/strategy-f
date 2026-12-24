@@ -40,8 +40,11 @@
 - **Small hills:** land gets fBm relief of 10, 5 and 2.5 km wavelength, ±(25 m + 15 % of altitude), fading out
   over the lowest 40 m so coastlines stay put; only octaves at least two tiles long are used. Without it slopes were
   planes at 1 km tiles and drained in parallel lines. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are
-  a short bar across the stream in its colour, as on topographic maps (USGS "falls, small"; two bars would be rapids),
-  halfway between junction and tile edge, once tiles are ≥ 17 px wide. The grid lies on top of everything else. ~10k stretches at 2 km cost ~20 ms per restroke; culling off-screen ones or a
+  a short bar across the stream in its own line (width, colour, opacity), as on topographic maps (USGS "falls, small"; two bars would be rapids),
+  halfway between junction and tile edge, once tiles are ≥ 17 px wide. The grid lies on top of everything else.
+  Dark ground: the darkest land is brightened (luminance < 95 of 255, `liftDark`; natural and relief modes), and
+  rivers on ground darker than ~110 are drawn darker and thin streams more opaque, following the tile's colour
+  as now shown (season, map mode). ~10k stretches at 2 km cost ~20 ms per restroke; culling off-screen ones or a
   mesh would help if it shows on phones.
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.

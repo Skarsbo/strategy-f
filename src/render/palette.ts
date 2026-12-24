@@ -165,6 +165,23 @@ export function shade(color: number, f: number): number {
   return (r << 16) | (g << 8) | b;
 }
 
+/** Perceived brightness of a colour (0–255). */
+export function luminance(color: number): number {
+  return 0.2126 * ((color >> 16) & 0xff) + 0.7152 * ((color >> 8) & 0xff) + 0.0722 * (color & 0xff);
+}
+
+/** Land darker than this (luminance, 0–255) is brightened… */
+const LIFT_BELOW = 95;
+/** …up to what would be black, to this. Darker land stays darker, just less so. */
+const LIFT_BLACK_TO = 40;
+
+/** Brighten the darkest land (forest on slopes facing away from the sun) so rivers and the grid show on it. */
+export function liftDark(color: number): number {
+  const l = luminance(color);
+  if (l >= LIFT_BELOW || l <= 0) return color;
+  return shade(color, (LIFT_BLACK_TO + (l * (LIFT_BELOW - LIFT_BLACK_TO)) / LIFT_BELOW) / l);
+}
+
 function sample(stops: readonly Stop[], v: number): number {
   if (v <= stops[0]![0]) return stops[0]![1];
   for (let i = 1; i < stops.length; i++) {

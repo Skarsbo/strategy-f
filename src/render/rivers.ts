@@ -4,10 +4,18 @@ import { hash, RiverCourse } from '../core/riverGeometry';
 import { hexToPixel } from '../core/hex';
 import { DRY, HexMap } from '../core/map';
 import { smoothstep } from '../core/math';
-import { waterColor } from './palette';
+import { lerpColor, waterColor } from './palette';
 
 /** Rivers: the colour of shallow sea, darker than the land and running into the water without a seam. */
 const RIVER_COLOR = waterColor(0);
+/**
+ * On ground about as dark as the water rivers would vanish, so there they are
+ * drawn darker, and thin streams more opaque: fully so on ground of luminance
+ * DARK_GROUND (0–255) or less, not at all from LIGHT_GROUND.
+ */
+const RIVER_COLOR_ON_DARK = 0x152a45;
+const DARK_GROUND = 75;
+const LIGHT_GROUND = 110;
 
 /**
  * Symbolic line width on screen (px), from flow alone so lines don't grow when zooming:
@@ -20,6 +28,7 @@ const WIDTH_EXPONENT = 0.5;
 const MAX_PX = 6;
 /** Opacity of the thinnest streams, at their yearly mean flow. */
 const STREAM_ALPHA = 0.5;
+const STREAM_ALPHA_ON_DARK = 0.7;
 /** Faintest line worth drawing (opacity). */
 const MIN_ALPHA = 0.06;
 /**
@@ -46,14 +55,12 @@ export const MIN_STREAM_FLOW = 0.05;
 const WIDTH_M_PER_SQRT_FLOW = 4.5;
 /**
  * Waterfalls are marked as on topographic maps (USGS "falls, small"): a short bar
- * across the stream, in its colour. The bar's length is this share of a tile's
+ * across the stream, in the same line. The bar's length is this share of a tile's
  * width, up to FALL_MAX_PX; shorter than FALL_MIN_PX it isn't drawn.
  */
 const FALL_SHARE = 0.3;
 const FALL_MIN_PX = 5;
 const FALL_MAX_PX = 12;
-/** Thickness of the bar (screen px). */
-const FALL_WIDTH_PX = 1.8;
 /** Points a stretch's curve is drawn with, start and end included. */
 const CURVE_POINTS = 9;
 /**
@@ -111,6 +118,10 @@ interface Path {
   shore: ShoreEnd | null;
   /** Tile whose outflow this stretch carries. */
   tile: number;
+  /** The tile it lies in. */
+  on: number;
+  /** How dark the ground there is (0–1): the darker, the darker the river. */
+  dark: number;
   /** Its yearly mean flow (m³/s), for drawing order. */
   flow: number;
   /** Its catchment's area over the length of its longest stream (km): roughly how far apart streams like it lie. */
@@ -181,29 +192,35 @@ export class Rivers {
     this.drawnScale = 0;
   }
 
+  /** Rivers stand out from ground of this luminance (0–255, by tile) from the next draw on. */
+  setGround(luminance: (tile: number) => number): void {
+    for (const p of this.paths) p.dark = 1 - smoothstep(DARK_GROUND, LIGHT_GROUND, luminance(p.on));
+    this.drawnScale = 0;
+  }
+
   /** Restroke if `scale` (screen px per km) differs noticeably from the last draw, or always with `force`. */
   draw(g: Graphics, scale: number, force = false): void {
     if (!force && !rescaled(scale, this.drawnScale)) return;
     this.drawnScale = scale;
     const now = this.flowNow;
     g.clear();
-    // Paths are sorted small to large so larger rivers are drawn on top at confluences.
-    // Streams too thin for a pixel keep some opacity, less as they dry up or freeze.
-    const floor = (p: Path) => STREAM_ALPHA * Math.min(1, now[p.tile]! / p.flow);
-    for (const p of this.paths) strokeRiver(g, p.pts, now[p.tile]!, scale, spreadShown(p.spreadKm, scale), floor(p));
-    // Waterfalls: a bar across the stream, halfway along the stretch so it stays clear of the grid line at the tile edge.
     const bar = Math.min(FALL_MAX_PX, FALL_SHARE * this.tileSizeKm * scale);
-    if (bar < FALL_MIN_PX) return;
     const half = bar / 2 / scale;
+    // Paths are sorted small to large so larger rivers are drawn on top at confluences.
     for (const p of this.paths) {
-      const shown = p.fall ? spreadShown(p.spreadKm, scale) : 0;
+      const shown = spreadShown(p.spreadKm, scale);
       if (shown < MIN_ALPHA) continue;
+      const color = lerpColor(RIVER_COLOR, RIVER_COLOR_ON_DARK, p.dark);
+      // Streams too thin for a pixel keep some opacity, less as they dry up or freeze.
+      const floor = (STREAM_ALPHA + (STREAM_ALPHA_ON_DARK - STREAM_ALPHA) * p.dark) * Math.min(1, now[p.tile]! / p.flow);
+      strokeRiver(g, p.pts, now[p.tile]!, scale, shown, floor, color);
+      if (!p.fall || bar < FALL_MIN_PX) continue;
+      // Waterfall: a bar across the stream, halfway along the stretch so it stays clear of the grid line at the tile edge.
       const m = 2 * (p.raw.length >> 2);
       const d = direction({ x: p.raw[m - 2]!, y: p.raw[m - 1]! }, { x: p.raw[m + 2]!, y: p.raw[m + 3]! });
       const x = p.raw[m]!;
       const y = p.raw[m + 1]!;
-      g.moveTo(x - d.y * half, y + d.x * half).lineTo(x + d.y * half, y - d.x * half);
-      g.stroke({ width: FALL_WIDTH_PX / scale, color: RIVER_COLOR, alpha: shown, cap: 'butt' });
+      strokeRiver(g, [x - d.y * half, y + d.x * half, x + d.y * half, y - d.x * half], now[p.tile]!, scale, shown, floor, color, 'butt');
     }
   }
 }
@@ -217,12 +234,12 @@ export function rescaled(scale: number, drawnScale: number): boolean {
  * Stroke a polyline (flat x,y pairs) as a river of this flow at this zoom, unless
  * too faint to see. `shown` (0–1) fades it in as the zoom makes it legible.
  */
-export function strokeRiver(g: Graphics, pts: number[], flow: number, scale: number, shown: number, minAlpha = 0): void {
+export function strokeRiver(g: Graphics, pts: number[], flow: number, scale: number, shown: number, minAlpha = 0, color = RIVER_COLOR, cap: 'round' | 'butt' = 'round'): void {
   const { width, alpha } = riverStroke(flow, scale, shown, minAlpha);
   if (alpha < MIN_ALPHA) return;
   g.moveTo(pts[0]!, pts[1]!);
   for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k]!, pts[k + 1]!);
-  g.stroke({ width, color: RIVER_COLOR, alpha, cap: 'round', join: 'round' });
+  g.stroke({ width, color, alpha, cap, join: 'round' });
 }
 
 /**
@@ -332,13 +349,13 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
       const pts = curve(X, across(i, j), J, join);
       // Out of a lake: from its shore.
       const edge = map.isWater(i) ? (shoreline.get(j * 6 + map.directionTo(j, i)) ?? -1) : -1;
-      paths.push({ ...meetShore(pts, edge, true), tile: i, flow: map.flow[i]!, spreadKm: spread[i]!, fall: false });
+      paths.push({ ...meetShore(pts, edge, true), tile: i, on: j, dark: 0, flow: map.flow[i]!, spreadKm: spread[i]!, fall: false });
     }
     if (k < 0) continue;
     const pts = curve(J, through, out, across(j, k));
     // Into the sea or a lake: to its shore.
     const edge = map.isWater(k) ? (shoreline.get(j * 6 + map.directionTo(j, k)) ?? -1) : -1;
-    paths.push({ ...meetShore(pts, edge, false), tile: j, flow: map.flow[j]!, spreadKm: spread[j]!, fall: map.waterfall[j]! > 0 });
+    paths.push({ ...meetShore(pts, edge, false), tile: j, on: j, dark: 0, flow: map.flow[j]!, spreadKm: spread[j]!, fall: map.waterfall[j]! > 0 });
   }
 
   paths.sort((a, b) => a.flow - b.flow);

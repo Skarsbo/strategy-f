@@ -19,6 +19,8 @@ import {
   shade,
   temperatureColor,
   waterColor,
+  liftDark,
+  luminance,
 } from './palette';
 import { Shores } from './coast';
 import { FineRivers, fineReliefSprite } from './fineLayer';
@@ -197,9 +199,8 @@ export class MapView {
   /** Redraw what the season affects: tile colours and river widths. */
   seasonChanged(): void {
     if (!this.map) return;
-    this.drawTerrain();
     this.riverPaths?.setFlow(this.season?.flow ?? this.map.flow);
-    this.riverPaths?.draw(this.rivers, this.scale);
+    this.drawTerrain();
   }
 
   /** Animals to show in the wildlife mode. */
@@ -273,12 +274,15 @@ export class MapView {
     this.coast.stroke({ color: 0x14202f, alpha: 0.45, pixelLine: true });
   }
 
+  /** Colour the tiles, and the rivers to stand out from them. */
   private drawTerrain(): void {
     // The species as it is this week (migrants move), or over the year without seasons.
     this.wildDensity =
       this.mode === 'wildlife' && this.wildlife ? this.wildlife.densityAt(this.species, this.season?.shownWeek ?? -1) : null;
     this.richness = this.mode === 'resources' && this.resources ? this.resources.richness[this.resource] : null;
     this.terrainMesh!.setColors((i) => this.tileColor(i));
+    this.riverPaths?.setGround((i) => luminance(this.tileColor(i)));
+    this.riverPaths?.draw(this.rivers, this.scale);
   }
 
   /**
@@ -321,7 +325,9 @@ export class MapView {
     }
     let c = this.landBase(i);
     if (sim && (this.mode === 'natural' || this.mode === 'relief')) c = snowOn(map, sim, i, c);
-    return this.shading ? shade(c, this.relief[i]!) : c;
+    if (this.shading) c = shade(c, this.relief[i]!);
+    // The other modes keep the colours of their scales.
+    return this.mode === 'natural' || this.mode === 'relief' ? liftDark(c) : c;
   }
 
   private landBase(i: number): number {
@@ -380,6 +386,8 @@ export class MapView {
     this.relief = new Float32Array(map.count);
     for (let i = 0; i < map.count; i++) this.relief[i] = map.isWater(i) ? 1 : hillshade(map, i, this.tileKm);
     this.season = null;
+    this.riverPaths = new Rivers(map, s, this.tileKm, edges);
+    this.riverPaths.setShores(this.shores.lines);
     this.drawTerrain();
 
     for (let i = 0; i < map.count; i++) {
@@ -390,11 +398,6 @@ export class MapView {
     this.grid.stroke({ color: 0x000000, alpha: 1, width: GRID_WIDTH * s * SQRT3 });
 
     this.drawCoast();
-
-    this.riverPaths = new Rivers(map, s, this.tileKm, edges);
-    this.riverPaths.setShores(this.shores.lines);
-    this.riverPaths.draw(this.rivers, this.scale);
-
     this.drawIce();
   }
 }
