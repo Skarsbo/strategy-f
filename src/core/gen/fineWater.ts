@@ -1,7 +1,7 @@
 import { sizeForWidth, hexToPixel } from '../hex';
 import { MinHeap, TypedMinHeap } from '../heap';
 import { DRY, type HexMap } from '../map';
-import { riverCrossing, riverJunction } from '../riverGeometry';
+import { RiverCourse } from '../riverGeometry';
 import { potentialEvaporation } from './climate';
 import { buildFineTerrain, FineKind, isWaterKind, type FineParams, type FineTerrain } from './fineTerrain';
 import { SECONDS_PER_YEAR } from '../math';
@@ -166,7 +166,7 @@ function cellAt(f: FineTerrain, x: number, y: number): number {
 
 /** Cut the major rivers' channels along the tile drainage. */
 function carveChannels(f: FineTerrain, map: HexMap, p: FineWaterParams, stats: FineWaterStats): void {
-  const size = sizeForWidth(p.tileSizeKm);
+  const course = new RiverCourse(map, sizeForWidth(p.tileSizeKm));
   const W = f.width;
   const major = (i: number) => map.waterBody[i] === DRY && map.flow[i]! >= p.riverMinFlow;
 
@@ -243,7 +243,7 @@ function carveChannels(f: FineTerrain, map: HexMap, p: FineWaterParams, stats: F
 
   for (let i = 0; i < map.count; i++) {
     if (!major(i)) continue;
-    const J = riverJunction(map, i, size);
+    const J = course.junction(i);
     const cj = cellAt(f, J.x, J.y);
     if (cj < 0) continue;
     const zj = map.ground[i]!;
@@ -257,7 +257,7 @@ function carveChannels(f: FineTerrain, map: HexMap, p: FineWaterParams, stats: F
     for (let k = 0; k < 6; k++) {
       const u = map.neighbors[i * 6 + k]!;
       if (u < 0 || map.downstream[u] !== i || !(major(u) || u === lakeIn)) continue;
-      const X = riverCrossing(map, u, i, size);
+      const X = course.crossing(u, i);
       const cx = cellAt(f, X.x, X.y);
       if (cx < 0) continue;
       const zx = Math.max(zj, (map.surface(u) + zj) / 2);
@@ -266,7 +266,7 @@ function carveChannels(f: FineTerrain, map: HexMap, p: FineWaterParams, stats: F
     // Out: to the downstream tile.
     const d = map.downstream[i]!;
     if (d < 0) continue;
-    const X = riverCrossing(map, i, d, size);
+    const X = course.crossing(i, d);
     const cx = cellAt(f, X.x, X.y);
     if (cx < 0) continue;
     const zx = Math.min(zj, (zj + map.surface(d)) / 2);

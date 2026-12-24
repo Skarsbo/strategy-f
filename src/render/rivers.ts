@@ -1,11 +1,12 @@
 import type { Graphics } from 'pixi.js';
-import { firstCrossing, ruggedness, type ShoreEdge } from '../core/coastGeometry';
-import { hash, riverCrossing, riverJunction } from '../core/riverGeometry';
+import { firstCrossing, type ShoreEdge } from '../core/coastGeometry';
+import { hash, RiverCourse } from '../core/riverGeometry';
+import { hexToPixel } from '../core/hex';
 import { DRY, HexMap } from '../core/map';
 import { smoothstep } from '../core/math';
 
-/** Placid rivers: dark, like water seen from the air. */
-const RIVER_COLOR = 0x1f3a5a;
+/** Rivers: a clear blue, lighter than the sea and lakes so thin lines stand out from the land, its shading and the grid. */
+const RIVER_COLOR = 0x3a78b4;
 /** White water where a river drops out of a hanging valley. */
 const FALL_COLOR = 0xa9c4da;
 
@@ -15,8 +16,8 @@ const FALL_COLOR = 0xa9c4da;
  * one pixel are drawn one pixel wide and correspondingly faint.
  */
 const REF_FLOW = 15;
-const REF_PX = 2;
-const WIDTH_EXPONENT = 0.35;
+const REF_PX = 3.4;
+const WIDTH_EXPONENT = 0.5;
 const MAX_PX = 6;
 /** Opacity of the thinnest streams, at their yearly mean flow. */
 const STREAM_ALPHA = 0.5;
@@ -46,11 +47,23 @@ export const MIN_STREAM_FLOW = 0.05;
 const WIDTH_M_PER_SQRT_FLOW = 4.5;
 /** Share of each segment next to the fall's edge drawn as white water. */
 const FALL_SHARE = 0.45;
-/** Bends between a river's junction and an edge: one on smooth ground, up to three on rugged. */
-const MAX_EXTRA_BENDS = 2;
-/** How far bends stray sideways (share of the stretch's length): on smooth and on rugged ground. */
-const BEND_SMOOTH = 0.08;
-const BEND_RUGGED = 0.18;
+/** Points a stretch's curve is drawn with, start and end included. */
+const CURVE_POINTS = 9;
+/**
+ * Rivers wind where the ground is flat and run straighter down slopes: winding is
+ * full where the river falls less than CALM_M_PER_KM and gone above STEEP_M_PER_KM.
+ */
+const CALM_M_PER_KM = 5;
+const STEEP_M_PER_KM = 60;
+/**
+ * How far a river's direction swings off its course (radians), on steep and on
+ * flat ground: one way where it crosses a tile edge, the other way in the middle
+ * of the tile, which makes it wind.
+ */
+const SWING_STEEP = 0.12;
+const SWING_FLAT = 1;
+/** How strongly a tributary's own direction shows where it joins (share of the main stem's). */
+const JOIN_ANGLE = 0.8;
 /**
  * Rivers meet the shore in a bay rather than on a point: the nearest shore
  * vertex that is at least BAY_MIN deeper inland than its neighbours (share of the
@@ -110,11 +123,11 @@ interface Path {
  * Rivers are cut where they meet the drawn shore (`setShores`).
  *
  * Within a tile a river runs from where it enters (a point on the shared edge)
- * to a junction near the tile centre, then out across the edge towards its
- * downstream tile. Junctions and edge crossings are nudged by a per-tile hash,
- * and each piece is a few straight segments with bends (more, and sharper, on
- * rugged ground), drawn in the same flat style as the shores. Rivers end and
- * start at the drawn shoreline, inside the land tile.
+ * to the tile's junction, then out across the edge towards its downstream tile
+ * (see RiverCourse). Each piece is a smooth curve that carries on into the next,
+ * winding on flat ground and nearly straight on slopes; tributaries bend
+ * downstream as they join. Rivers end and start at the drawn shoreline, inside
+ * the land tile.
  */
 export class Rivers {
   private paths: Path[] = [];
@@ -272,20 +285,42 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
     list.push(i);
   }
 
+  const course = new RiverCourse(map, size);
+  /** How far the river swings in the tile it leaves (radians): the flatter its fall, the more, varied a little by `seed`. */
+  const swing = (i: number, seed: number) => {
+    const j = map.downstream[i]!;
+    if (j < 0) return 0;
+    const fall = (map.surface(i) - map.surface(j)) / tileSizeKm;
+    const calm = 1 - smoothstep(CALM_M_PER_KM, STEEP_M_PER_KM, fall);
+    return (SWING_STEEP + (SWING_FLAT - SWING_STEEP) * calm) * (0.4 + 0.6 * hash(i, seed));
+  };
+  /** Direction of flow across the edge from i to its downstream tile j; square to the edge at a shore, so the river meets it. */
+  const across = (i: number, j: number) =>
+    map.isWater(i) || map.isWater(j)
+      ? direction(hexToPixel(map.q[i]!, map.r[i]!, size), hexToPixel(map.q[j]!, map.r[j]!, size))
+      : turned(direction(course.junction(i), course.junction(j)), swing(i, 3));
+
   const paths: Path[] = [];
   for (let j = 0; j < map.count; j++) {
     if (!isRiver(j)) continue;
-    const J = riverJunction(map, j, size);
-    const rug = ruggedness(map, j, tileSizeKm);
+    const k = map.downstream[j]!;
+    const J = course.junction(j);
+    // Rivers leaving the map end at their last junction.
+    const out = k >= 0 ? course.crossing(j, k) : J;
+    const main = course.main[j]!;
+    // The main stem runs straight on through the junction.
+    const through = turned(direction(main >= 0 ? course.crossing(main, j) : J, out), -swing(j, 4));
     for (const i of inflows.get(j) ?? []) {
-      const pts = bends(riverCrossing(map, i, j, size), J, rug, i * 7 + 1, j);
+      const X = course.crossing(i, j);
+      const own = direction(X, J);
+      const join = i === main ? through : direction({ x: 0, y: 0 }, { x: through.x + JOIN_ANGLE * own.x, y: through.y + JOIN_ANGLE * own.y });
+      const pts = curve(X, across(i, j), J, join);
       // Out of a lake: from its shore.
       const edge = map.isWater(i) ? (shoreline.get(j * 6 + map.directionTo(j, i)) ?? -1) : -1;
       paths.push({ ...meetShore(pts, edge, true), tile: i, flow: map.flow[i]!, spreadKm: spread[i]!, fall: map.waterfall[i]! > 0 ? 'start' : null });
     }
-    const k = map.downstream[j]!;
     if (k < 0) continue;
-    const pts = bends(J, riverCrossing(map, j, k, size), rug, j * 7 + 2, j);
+    const pts = curve(J, through, out, across(j, k));
     // Into the sea or a lake: to its shore.
     const edge = map.isWater(k) ? (shoreline.get(j * 6 + map.directionTo(j, k)) ?? -1) : -1;
     paths.push({ ...meetShore(pts, edge, false), tile: j, flow: map.flow[j]!, spreadKm: spread[j]!, fall: map.waterfall[j]! > 0 ? 'end' : null });
@@ -302,8 +337,8 @@ function layout(map: HexMap, size: number, tileSizeKm: number, minFlow: number, 
   function meetShore(pts: number[], edge: number, atStart: boolean): Pick<Path, 'pts' | 'raw' | 'shore'> {
     if (edge < 0) return { pts, raw: pts, shore: null };
     const seaward = reach(atStart ? reversePath(pts) : pts, size);
-    const raw = atStart ? reversePath(seaward) : seaward;
-    const mouth = placeMouth(seaward, shores[edge]!, BAY_MIN * size, size);
+    const { path, mouth } = placeMouth(seaward, shores[edge]!, BAY_MIN * size, size);
+    const raw = atStart ? reversePath(path) : path;
     return { pts: raw, raw, shore: { edge, atStart, mouth } };
   }
 }
@@ -320,17 +355,35 @@ function reach(pts: number[], size: number): number[] {
   return [...pts, pts[n - 2]! + (dx / len) * PAST_EDGE * size, pts[n - 1]! + (dy / len) * PAST_EDGE * size];
 }
 
-/** Straight segments from a to b with a few bends to the side, fixed by `seed`. */
-function bends(a: Vec, b: Vec, rug: number, seed: number, tile: number): number[] {
-  const n = 1 + Math.round(MAX_EXTRA_BENDS * rug * hash(seed, tile));
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const side = BEND_SMOOTH + (BEND_RUGGED - BEND_SMOOTH) * rug;
+/** Unit vector from a to b (or any, if they coincide). */
+function direction(a: Vec, b: Vec): Vec {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  return len > 0 ? { x: (b.x - a.x) / len, y: (b.y - a.y) / len } : { x: 1, y: 0 };
+}
+
+/** A direction turned by an angle (radians). */
+function turned(d: Vec, angle: number): Vec {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return { x: d.x * c - d.y * s, y: d.x * s + d.y * c };
+}
+
+/**
+ * A smooth curve from a to b (cubic Hermite), leaving along `ta` and arriving
+ * along `tb` (unit vectors), so stretches carry on into each other.
+ */
+function curve(a: Vec, ta: Vec, b: Vec, tb: Vec): number[] {
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
   const pts = [a.x, a.y];
-  for (let k = 1; k <= n; k++) {
-    const t = (k + 0.5 * (hash(seed, 2 * k) - 0.5)) / (n + 1);
-    const o = side * (2 * hash(seed, 2 * k + 1) - 1);
-    pts.push(a.x + dx * t - dy * o, a.y + dy * t + dx * o);
+  for (let k = 1; k < CURVE_POINTS - 1; k++) {
+    const t = k / (CURVE_POINTS - 1);
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const ha = 2 * t3 - 3 * t2 + 1;
+    const hb = 3 * t2 - 2 * t3;
+    const da = (t3 - 2 * t2 + t) * len;
+    const db = (t3 - t2) * len;
+    pts.push(ha * a.x + hb * b.x + da * ta.x + db * tb.x, ha * a.y + hb * b.y + da * ta.y + db * tb.y);
   }
   pts.push(b.x, b.y);
   return pts;
@@ -401,13 +454,14 @@ function bayDepth(line: number[], k: number, n: Vec): number {
  * the shore to where the path crosses it that lies at least `min` deeper inland
  * than its neighbours (a bay), or the crossing itself if there is none; and how
  * many of the path's points to keep so its last segment reaches it without
- * crossing the shore.
+ * crossing the shore. The path is bent towards its bay if it can be without
+ * crossing the shore; otherwise its last points are dropped until it reaches it.
  */
-function placeMouth(raw: number[], shore: ShoreEdge, min: number, size: number): Mouth | null {
+function placeMouth(raw: number[], shore: ShoreEdge, min: number, size: number): { path: number[]; mouth: Mouth | null } {
   const line = shore.inner;
   const n = shore.normal;
   const cut = clipEnd(raw, line);
-  if (cut === raw) return null;
+  if (cut === raw) return { path: raw, mouth: null };
   const x = cut[cut.length - 2]!;
   const y = cut[cut.length - 1]!;
   const cum = lengths(line);
@@ -420,10 +474,12 @@ function placeMouth(raw: number[], shore: ShoreEdge, min: number, size: number):
       vertex = k;
     }
   }
-  if (vertex < 0) return { x, y, keep: cut.length / 2 - 1 };
+  if (vertex < 0) return { path: raw, mouth: { x, y, keep: cut.length / 2 - 1 } };
   const ex = line[2 * vertex]!;
   const ey = line[2 * vertex + 1]!;
   let keep = cut.length / 2 - 1;
+  const bent = bendTo(cut, ex, ey);
+  if (!crossesBeforeEnd(bent, line)) return { path: bent, mouth: { x: ex, y: ey, keep } };
   // Drop points the river would have to come back from: past the tile edge, behind a sharp turn, or across the shore.
   const depth = (k: number) => (raw[2 * k]! - shore.outer[0]!) * n.x + (raw[2 * k + 1]! - shore.outer[1]!) * n.y;
   while (keep > 1) {
@@ -442,7 +498,25 @@ function placeMouth(raw: number[], shore: ShoreEdge, min: number, size: number):
     if (!crosses && !sharp && depth(keep - 1) > 0.02 * size) break;
     keep--;
   }
-  return { x: ex, y: ey, keep };
+  return { path: raw, mouth: { x: ex, y: ey, keep } };
+}
+
+/** A path with its end moved to (x, y), the rest following smoothly, less and less back to its start. */
+function bendTo(pts: number[], x: number, y: number): number[] {
+  const cum = lengths(pts);
+  const total = cum[cum.length - 1]! || 1;
+  const dx = x - pts[pts.length - 2]!;
+  const dy = y - pts[pts.length - 1]!;
+  return pts.map((v, k) => v + (k % 2 === 0 ? dx : dy) * smoothstep(0, 1, cum[k >> 1]! / total));
+}
+
+/** Whether a path ending on `line` also meets it before its end. */
+function crossesBeforeEnd(pts: number[], line: number[]): boolean {
+  for (let k = 2; k < pts.length; k += 2) {
+    const t = firstCrossing(pts[k - 2]!, pts[k - 1]!, pts[k]!, pts[k + 1]!, line);
+    if (t >= 0 && (k < pts.length - 2 || t < 0.999)) return true;
+  }
+  return false;
 }
 
 /** How far a stub from a mouth may reach seawards to the drawn shore (share of the path's length scale). */

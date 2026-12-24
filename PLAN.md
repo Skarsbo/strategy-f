@@ -25,8 +25,9 @@
   Smaller streams are drawn too, down to a catchment of 8 km² (so even zoomed in only some tiles have one), but only once the zoom makes them legible: a
   stretch comes in when its catchment's area over the length of its longest stream (≈ how far apart streams like
   it lie) is 12 screen pixels, so the network keeps a similar density on screen at every zoom, and long narrow
-  catchments (parallel brooks down an even slope) don't hatch the map. Lines are dark blue with a width set by flow
-  alone (2 px at 15 m³/s, ∝ flow^0.35, up to 6 px); lines under 1 px are drawn 1 px wide and fainter, but at least
+  catchments (parallel brooks down an even slope) don't hatch the map. Lines are a clear blue, lighter than sea and
+  lakes, so they stand out from shaded slopes and the grid, with a width set by flow
+  alone (3.4 px at 15 m³/s, ∝ √flow, up to 6 px; the biggest river on a map carries 14–35 m³/s); lines under 1 px are drawn 1 px wide and fainter, but at least
   50 % opaque at mean flow (less as they dry up or freeze), and streams fade in near the zoom threshold.
   The fine layer's streams still fade in by flow (catchment ~18 px across at 0.02 m³/s per km²).
 - **Mountain ranges:** ridged noise at 160 km (4 octaves) with crests rounded (`round` 0.25) so ranges are broad
@@ -54,8 +55,15 @@
   runs on unbroken. Detail follows the zoom (`render/coast.ts`): while a tile is < 24 px wide on screen the shore is
   the tile edge; by 64 px it is fully straightened, and the jagged points come in one at a time as tiles grow from
   ~50 to ~120 px. The patches are moved (and collapsed when not needed) by rewriting their vertices; rivers are cut
-  again at the shore as drawn. Rivers are straight segments too: edge crossing → 1–3 bends → junction near the
-  centre → bends → next edge, more winding on rugged ground. Rivers into water run on past the tile edge and end
+  again at the shore as drawn.
+- **River courses** (`RiverCourse` in `core/riverGeometry.ts`, `render/rivers.ts`): water leaves a tile in one of
+  six directions, so drawn centre to centre rivers would follow the grid in long straight lines. Each tile's
+  junction instead wanders off the centre (smooth noise, ~4 hex sizes) and is then smoothed along the main stem
+  (4 rounds), staying within 0.6 hex sizes of the centre (0.28 on shore tiles, whose shoreline cuts in), so a river
+  still passes through exactly its own tiles. Rivers cross edges on the line between junctions and are drawn as
+  smooth curves (cubic Hermite) that carry on into each other; tributaries bend downstream as they join. The
+  direction swings one way at the edges and the other way at the junctions: up to ~1 radian where the river falls
+  < 5 m/km, hardly at all above 60 m/km, so rivers wind on valley floors and run straight down slopes. Rivers into water run on past the tile edge and end
   in the nearest bay of the shore in full detail (a shore vertex deeper inland than its neighbours, within 0.6 hex
   sizes), never on a point. That mouth is fixed at every zoom; while the shore is drawn further out, a short stub
   runs straight out to it.
@@ -111,7 +119,7 @@ Map help bottom right.
 | 4k | Natural resources: bog and lake iron, copper, clay, stone, flint, timber, peat, salt; fur animals; Resources box and map mode | done (first pass) |
 | 4l | Fine heightmap under the tiles (250 m cells): smooth interpolation, shores halfway between tiles, sub-tile noise; "Fine relief (test)" map mode | steps 1–2 (heightmap, water) |
 | 5 | Renderer: colour by altitude and water depth, hill shading, grid, hover readout | done |
-| 5b | Flat vector style: shores inside the land tiles, straight-segment rivers ending at the shore | done (first pass) |
+| 5b | Flat vector style: shores inside the land tiles, smoothly curved rivers ending at the shore | done (first pass) |
 | 6 | Camera: middle-drag pan, wheel zoom, clamped to the map | done |
 | 7 | Dev panel: seed + size controls (done); generator sliders, save/load (todo) | partial |
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
@@ -410,7 +418,7 @@ and only when needed (now: the "Fine relief (test)" map mode). About 1.4 s for 4
 
 About 2.2 s more (≈ 3.8 s in all for 4.2M cells on desktop).
 1. **Major rivers** (≥ riverMinFlow) keep the tile drainage: a channel is cut from where the river enters a tile
-   (the same edge points the tile rivers use, `core/riverGeometry.ts`), through the junction near the centre, to
+   (the same edge points the tile rivers use, `core/riverGeometry.ts`), through the tile's junction, to
    where it leaves, along the lowest-cost path (climbing above the planned bed costs 1 cell per 5 m) within the two
    tiles; the bed falls linearly and never rises. From a lake only its biggest outflow tile gets a channel.
    Channels are flooded first in the priority flood, so they are followed upstream from their mouths and the

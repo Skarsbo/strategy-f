@@ -5,7 +5,7 @@ import { buildFineMap, STREAM_FLOW } from '../src/core/gen/fineWater';
 import { sizeForWidth } from '../src/core/hex';
 import { DRY } from '../src/core/map';
 import { GAME_PARAMS } from './testParams';
-import { riverJunction } from '../src/core/riverGeometry';
+import { RiverCourse } from '../src/core/riverGeometry';
 
 describe('fine water', () => {
   const params = GAME_PARAMS;
@@ -38,11 +38,11 @@ describe('fine water', () => {
   });
 
   it('keeps the major rivers on the tile drainage', () => {
-    const size = sizeForWidth(params.tileSizeKm);
+    const course = new RiverCourse(map, sizeForWidth(params.tileSizeKm));
     const ratios: number[] = [];
     for (let i = 0; i < map.count; i++) {
       if (map.waterBody[i] !== DRY || map.flow[i]! < params.riverMinFlow) continue;
-      const J = riverJunction(map, i, size);
+      const J = course.junction(i);
       const gx = Math.round((J.x - f.x0) / f.cellKm);
       const gy = Math.round((J.y - f.y0) / f.cellKm);
       let m = 0;
