@@ -7,6 +7,7 @@ import { randomSeed } from './core/rng';
 import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
 import type { FineTerrain } from './core/gen/fineTerrain';
 import { buildFineMap } from './core/gen/fineWater';
+import { LAND_VALUE_BY_ID, type LandValueId, LandValues } from './core/people/land';
 import { RESOURCE_BY_ID, type ResourceId, Resources } from './core/resources';
 import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
@@ -62,6 +63,7 @@ async function main() {
       season,
       wildlife,
       resources,
+      land,
       fine,
     });
   };
@@ -84,6 +86,7 @@ async function main() {
     view.setMode(mode);
   };
   let resources: Resources | null = null;
+  let land: LandValues | null = null;
 
   // Seasons: a weekly simulation, created when first needed.
   let season: SeasonSim | null = null;
@@ -165,6 +168,7 @@ async function main() {
     current = generateMap(params);
     wildlife = new Wildlife(current.map, params);
     resources = new Resources(current.map, params);
+    land = new LandValues(current.map, params, wildlife);
     pinned = -1;
     play(false);
     season = null;
@@ -174,6 +178,7 @@ async function main() {
     if (view.currentMode === 'fine') showMode('fine');
     view.setWildlife(wildlife);
     view.setResources(resources);
+    view.setLand(land);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(s);
@@ -202,6 +207,10 @@ async function main() {
     onResourceChange: (id) => {
       view.setResource(id as ResourceId);
       setParam('resource', id);
+    },
+    onLandValueChange: (id) => {
+      view.setLandValue(id as LandValueId);
+      setParam('land', id);
     },
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
@@ -276,6 +285,7 @@ async function main() {
       case '3':
       case '4':
       case '5':
+      case '6':
         info.toggle(INFO_BOXES[Number(e.key) - 1]!.id);
         break;
       case 'Home':
@@ -300,6 +310,11 @@ async function main() {
   if (resource && resource in RESOURCE_BY_ID) {
     view.setResource(resource as ResourceId);
     panel.setResource(resource);
+  }
+  const landValue = q.get('land');
+  if (landValue && landValue in LAND_VALUE_BY_ID) {
+    view.setLandValue(landValue as LandValueId);
+    panel.setLandValue(landValue);
   }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {

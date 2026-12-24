@@ -27,6 +27,7 @@ const mode = opt('mode', null);
 const week = opt('week', null);
 const species = opt('species', null);
 const resource = opt('resource', null);
+const land = opt('land', null);
 // --params K=V&K=V: further URL parameters (e.g. temp=2&swing=12; temp, swing, rain, cool, kyr
 // change the game's fixed climate and ice age).
 const extra = opt('params', null);
@@ -57,10 +58,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${land !== null ? `&land=${land}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${land !== null ? `-${land}` : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 
@@ -121,7 +122,7 @@ try {
     // Tap the info toggles: only one box is open at a time, and tapping it again closes it.
     const pressed = () => page.evaluate(() =>
       [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', ') || 'none');
-    for (const id of ['climate', 'climate', 'resources']) {
+    for (const id of ['climate', 'climate', 'resources', 'land']) {
       await page.tap(`#info-${id}`);
       await page.waitForTimeout(50);
       console.log(`tap ${id.padEnd(9)}`, await pressed());

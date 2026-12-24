@@ -6,19 +6,21 @@ import { snowDepthM, weekLabel, type SeasonSim } from '../core/season';
 import type { FineTerrain } from '../core/gen/fineTerrain';
 import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type Resources } from '../core/resources';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
+import { FARM_REACH_KM, HAY_PER_COW_T, siteLabel, type LandValues } from '../core/people/land';
 import { cap, fmtC, fmtDepth, fmtFlow, fmtIce, fmtM, fmtMm, fmtPct } from './format';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources';
+export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources' | 'land';
 
-/** The info boxes, in order; keys 1–5 toggle them. */
+/** The info boxes, in order; keys 1–6 toggle them. */
 export const INFO_BOXES: readonly { id: InfoId; title: string }[] = [
   { id: 'terrain', title: 'Terrain' },
   { id: 'water', title: 'Water' },
   { id: 'climate', title: 'Climate' },
   { id: 'wildlife', title: 'Wildlife' },
   { id: 'resources', title: 'Resources' },
+  { id: 'land', title: 'Land use' },
 ];
 
 /** What the boxes describe: a tile of a map, with the season and wildlife if there are any. */
@@ -29,6 +31,7 @@ export interface TileContext {
   season: SeasonSim | null;
   wildlife: Wildlife | null;
   resources: Resources | null;
+  land: LandValues | null;
   /** The fine heightmap, once built. */
   fine: FineTerrain | null;
 }
@@ -46,7 +49,7 @@ export class TileInfo {
   private readonly boxes = $<HTMLDivElement>('info-boxes');
   private readonly buttons = new Map<InfoId, HTMLButtonElement>();
   private open: InfoId | null;
-  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, fine: null };
+  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, land: null, fine: null };
   private readonly touch = window.matchMedia('(pointer: coarse)').matches;
 
   constructor() {
@@ -110,6 +113,8 @@ export class TileInfo {
         return wildlifeRows(i, this.ctx.wildlife, this.ctx.season);
       case 'resources':
         return resourceRows(map, i, this.ctx.resources, this.ctx.wildlife);
+      case 'land':
+        return landRows(map, i, this.ctx.land);
     }
   }
 }
@@ -290,6 +295,59 @@ function resourceRows(map: HexMap, i: number, resources: Resources | null, wildl
   }
   if (!rows.length) rows.push({ text: 'Nothing of note.', muted: true });
   return rows;
+}
+
+/** What the tile gives people in a year. Amounts are for the whole tile. */
+function landRows(map: HexMap, i: number, land: LandValues | null): Row[] {
+  if (!land) return [];
+  const rows: Row[] = [];
+  const amount = (id: 'hay' | 'grazing' | 'wood' | 'hunting' | 'fishing') => land.value[id][i]! * land.tileKm2;
+  if (!map.isWater(i)) {
+    rows.push(['Farm site', siteLabel(land.value.farm[i]!)]);
+    if (map.hasNeighbour(i, (j) => map.waterBody[j] === OCEAN)) {
+      rows.push(['Landing place', siteLabel(land.value.landing[i]!)]);
+      const s = land.shelter[i]!;
+      rows.push(['Shelter', s >= 0.7 ? 'sheltered' : s >= 0.3 ? 'partly open' : 'open to the sea']);
+    }
+    const w = land.freshWater[i]!;
+    rows.push(['Fresh water', w >= 0.7 ? 'plenty' : w >= 0.3 ? 'a small stream' : 'scarce']);
+
+    rows.push({ heading: 'Farming' });
+    const ha = 100 * land.tileKm2 * land.ploughable[i]!;
+    const kg = land.grainKgHa[i]!;
+    if (kg < 100) rows.push(['Barley', 'too cold']);
+    else if (ha < 1) rows.push(['Barley', 'no ground to plough']);
+    else rows.push(['Barley', `${Math.round(kg / 10) * 10} kg/ha`], ['Could be ploughed', `${Math.round(ha)} ha`]);
+    rows.push(['Open today', fmtPct(land.open[i]!)]);
+    const hay = amount('hay');
+    rows.push(['Hay', hayLabel(hay)], [`Hay within ${FARM_REACH_KM} km`, hayLabel(land.hayNearT[i]!)]);
+    const grazing = Math.round(amount('grazing'));
+    rows.push(['Summer grazing', grazing < 1 ? 'none' : `${grazing} cattle`]);
+    const wood = amount('wood');
+    if (wood >= 5) rows.push(['Wood grows', `${Math.round(wood / 10) * 10} m³ a year`]);
+  }
+  const wild: Row[] = [];
+  const hunting = feeds(amount('hunting'));
+  const fishing = feeds(amount('fishing'));
+  if (hunting) wild.push(['Hunting', hunting]);
+  if (fishing) wild.push(['Fishing and shore', fishing]);
+  if (wild.length) rows.push({ heading: 'Wild food, each year' }, ...wild);
+  if (!rows.length) rows.push({ text: 'Nothing of use.', muted: true });
+  return rows;
+}
+
+/** An amount of hay (t), and the cows it keeps over the winter. */
+function hayLabel(t: number): string {
+  if (t < 0.5) return 'none';
+  const cows = Math.floor(t / HAY_PER_COW_T);
+  return `${Math.round(t)} t${cows < 1 ? '' : cows === 1 ? ' (1 cow)' : ` (${cows} cows)`}`;
+}
+
+/** People fed by a tile, or how many such tiles it takes to feed one. */
+function feeds(people: number): string | null {
+  if (people < 0.005) return null;
+  if (people >= 0.95) return people < 1.5 ? 'feeds 1 person' : `feeds ${Math.round(people)} people`;
+  return `1 person per ${Math.round(1 / people)} tiles`;
 }
 
 function wildlifeRows(i: number, wildlife: Wildlife | null, season: SeasonSim | null): Row[] {

@@ -1,5 +1,6 @@
 import type { MapStats } from '../core/gen';
 import { DEFAULT_PARAMS } from '../core/params';
+import { LAND_VALUE_BY_ID, LAND_VALUE_GROUPS, LAND_VALUES, type LandValueId } from '../core/people/land';
 import { RESOURCE_BY_ID, RESOURCE_GROUPS, RESOURCES, type ResourceId } from '../core/resources';
 import { SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId } from '../core/wildlife';
 import { cap, fmtM, plural } from './format';
@@ -18,6 +19,7 @@ export interface PanelCallbacks {
   onModeChange(mode: string): void;
   onSpeciesChange(id: string): void;
   onResourceChange(id: string): void;
+  onLandValueChange(id: string): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
@@ -35,6 +37,9 @@ export class Panel {
   private resource = $<HTMLSelectElement>('resource');
   private resourceLabel = $<HTMLLabelElement>('resource-label');
   private resourceNote = $<HTMLDivElement>('resource-note');
+  private land = $<HTMLSelectElement>('land');
+  private landLabel = $<HTMLLabelElement>('land-label');
+  private landNote = $<HTMLDivElement>('land-note');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -75,6 +80,17 @@ export class Panel {
       cb.onResourceChange(this.resource.value);
     });
     this.setResource('bogIron');
+    for (const [group, label] of Object.entries(LAND_VALUE_GROUPS)) {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      for (const v of LAND_VALUES) if (v.group === group) g.append(new Option(cap(v.name), v.id));
+      this.land.append(g);
+    }
+    this.land.addEventListener('change', () => {
+      this.showModeOptions();
+      cb.onLandValueChange(this.land.value);
+    });
+    this.setLandValue('farm');
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -127,8 +143,13 @@ export class Panel {
     this.showModeOptions();
   }
 
+  setLandValue(id: string): void {
+    this.land.value = id;
+    this.showModeOptions();
+  }
+
   /**
-   * The species or resource menu for the wildlife and resources modes, with a
+   * The menu that goes with the wildlife, resources and land use modes, with a
    * note on what the shown one is to people (and where a species goes in the year).
    */
   private showModeOptions(): void {
@@ -144,6 +165,10 @@ export class Panel {
     const res = RESOURCE_BY_ID[this.resource.value as ResourceId];
     this.resourceNote.hidden = mode !== 'resources' || !res;
     if (res) this.resourceNote.textContent = res.note;
+    this.landLabel.hidden = mode !== 'land';
+    const value = LAND_VALUE_BY_ID[this.land.value as LandValueId];
+    this.landNote.hidden = mode !== 'land' || !value;
+    if (value) this.landNote.textContent = value.note;
   }
 
   setGridChecked(on: boolean): void {

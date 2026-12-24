@@ -4,6 +4,7 @@ import { shoreEdges } from '../core/coastGeometry';
 import { hexCorners, hexToPixel, mapHalfExtent, SQRT3, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
+import type { LandValueId, LandValues } from '../core/people/land';
 import type { ResourceId, Resources } from '../core/resources';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../core/wildlife';
 import {
@@ -30,8 +31,8 @@ import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources'];
+export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources' | 'land';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources', 'land'];
 
 export interface Bounds {
   minX: number;
@@ -64,6 +65,8 @@ export class MapView {
   private resource: ResourceId = 'bogIron';
   /** Richness of the shown resource, in the resources mode. */
   private richness: Float32Array | null = null;
+  private land: LandValues | null = null;
+  private landValue: LandValueId = 'farm';
   /** Fine heightmap and its picture, for the fine relief mode. */
   private fine: FineTerrain | null = null;
   private fineSprite: Sprite | null = null;
@@ -225,6 +228,17 @@ export class MapView {
     if (this.map && this.mode === 'resources') this.drawTerrain();
   }
 
+  /** What the land gives people, to show in the land use mode. */
+  setLand(land: LandValues | null): void {
+    this.land = land;
+    if (this.map && this.mode === 'land') this.drawTerrain();
+  }
+
+  setLandValue(id: LandValueId): void {
+    this.landValue = id;
+    if (this.map && this.mode === 'land') this.drawTerrain();
+  }
+
   get currentSpecies(): SpeciesId {
     return this.species;
   }
@@ -308,10 +322,13 @@ export class MapView {
   private tileColor(i: number): number {
     const map = this.map!;
     const sim = this.season;
-    if (this.wildDensity || this.richness) {
-      const rel = this.wildDensity
-        ? Math.min(1, this.wildDensity[i]! / SPECIES_BY_ID[this.species].maxDensity)
-        : this.richness![i]!;
+    const land = this.mode === 'land' ? this.land : null;
+    if (this.wildDensity || this.richness || land) {
+      const rel = land
+        ? land.relative(this.landValue, i)
+        : this.wildDensity
+          ? Math.min(1, this.wildDensity[i]! / SPECIES_BY_ID[this.species].maxDensity)
+          : this.richness![i]!;
       const c = this.abundanceOverlay(i, rel);
       return this.shading && !map.isWater(i) ? shade(c, this.relief[i]!) : c;
     }
@@ -350,6 +367,7 @@ export class MapView {
         return sunColor(sim ? sim.sunlight[i]! : map.insolation[i]!);
       case 'wildlife':
       case 'resources':
+      case 'land':
       case 'natural':
         // Vegetation colour (this week's), with a little of the altitude tint so the land isn't flat patches.
         return lerpColor(vegetationColor(map, sim, i), landColor(map.ground[i]!), 0.25);
@@ -357,8 +375,8 @@ export class MapView {
   }
 
   /**
-   * Wildlife and resources modes: a species' density (relative to its best
-   * habitat) or a resource's richness, 0–1, over a muted map.
+   * Wildlife, resources and land use modes: a species' density (relative to its
+   * best habitat), a resource's richness or what the land gives, 0–1, over a muted map.
    */
   private abundanceOverlay(i: number, rel: number): number {
     const map = this.map!;

@@ -41,6 +41,7 @@
           <option value="sun">Sunlight</option>
           <option value="wildlife">Wildlife</option>
           <option value="resources">Resources</option>
+          <option value="land">Land use</option>
         </select>
       </label>
       <label id="species-label" hidden>Species
@@ -51,6 +52,10 @@
         <select id="resource"></select>
       </label>
       <div id="resource-note" class="muted" hidden></div>
+      <label id="land-label" hidden>Show
+        <select id="land"></select>
+      </label>
+      <div id="land-note" class="muted" hidden></div>
       <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
       <label class="check"><input id="shading" type="checkbox" checked /> Hill shading</label>
       <label class="check"><input id="ice" type="checkbox" /> Ice-age glaciers</label>
@@ -83,7 +88,7 @@
     </div>
 
     <div id="help" class="hud muted">
-      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · Space: seasons · ,/.: week · M: map · G: grid · H: shading · R: rivers · I: ice age · 1–5: info · F: fullscreen</span>
+      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · Space: seasons · ,/.: week · M: map · G: grid · H: shading · R: rivers · I: ice age · 1–6: info · F: fullscreen</span>
       <span class="for-touch">Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in</span>
     </div>
 

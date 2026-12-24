@@ -97,7 +97,7 @@ weather noise, animal ranges), `priorityFlood` in `gen/hydrology.ts` (also used 
 `HexMap` the tile tests `isWater`, `isLake`, `hasNeighbour`, `directionTo`.
 
 **HUD layout:** settings panel top left (collapsible); time bar top right (along the bottom on phones); below it
-(top right on phones) toggle buttons Terrain / Water / Climate / Wildlife, keys 1–4, each opening a small box about
+(top right on phones) toggle buttons Terrain / Water / Climate / Wildlife / Resources / Land use, keys 1–6, each opening a small box about
 the hovered or tapped tile (`ui/tileInfo.ts`). One box at a time: opening one closes the other; pressing the open one
 closes it. The open box is kept in localStorage; Terrain by default.
 Map help bottom right.
@@ -129,6 +129,7 @@ Map help bottom right.
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
 | 8 | Web deployment: GitHub Pages via Actions on every push to main (https://skarsbo.github.io/strategy-f/) | done |
 | 9 | Desktop packaging (Electron or Tauri) | todo |
+| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | step A done |
 
 ## Glaciation model (`src/core/gen/glaciation.ts`)
 
@@ -220,7 +221,7 @@ old shorelines → soil → geology → biomes.
     mix of the three groups' colours, each with its own seasons (birch leafs out and yellows a little earlier than
     broadleaf; conifers are evergreen). The Terrain box lists tree cover and the shares ≥ 10%.
 - **Map modes** (M or the Map menu; `?mode=`): natural (biome colours with a quarter of the altitude tint),
-  relief (altitude only), temperature, precipitation, soil, geology (bedrock), sunlight, wildlife.
+  relief (altitude only), temperature, precipitation, soil, geology (bedrock), sunlight, wildlife, resources, land use.
 
 ## Old shorelines (`src/core/gen/shoreline.ts`)
 
@@ -452,6 +453,74 @@ Next steps:
    winter), for movement and roads.
 3. Use the fine relief in the natural mode (tile colours sampled per fine pixel in a shader, fine hill shading);
    smooth shore edges when zoomed in (now 250 m stair-steps); meanders on flat valley floors.
+
+## Settling simulation (`src/core/people/`)
+
+**Goal:** a fully automatic simulation that gives a roughly realistic human presence on the island: where people
+live, how many, what they build and what they do. No player control yet. The island is empty at first. People are
+simulated as **individuals**, so there can be solitary trappers and explorers; reconsider if the numbers get into the
+thousands and it is too slow.
+
+**Model**
+- **Person:** sex, age, parents, partner, household, tile, health, skills, temperament (bold, solitary…), current task.
+- **Household:** members, home, shared stores (food by kind, hay, firewood, iron, furs) and livestock. It works out
+  what is needed most; each member takes the task that suits need, skill, age and temperament. Lone people are
+  households of one. Nobody is created as a "trapper": it is what a solitary, skilled hunter ends up doing.
+- **Time:** the weekly step of `SeasonSim`. A person has 7 days a week to spend on work and travel. The time bar can go
+  back within the year, so the state of the people at the start of the year must be kept too.
+- **Knowledge:** people know only the land they or their companions have seen. Explorers extend it; news spreads when
+  people meet. Sites are chosen among known land, so the first farms are good, not perfect.
+- **Land use** is a layer of its own over `HexMap` (cleared forest, fields, hay meadow, grazing, buildings, paths), so
+  the generated map stays untouched. Hunting and fishing use `Wildlife.harvest`.
+- All randomness from `createRng(seed).fork('people…')`; same seed, same history.
+
+**Expected order of events** (what the simulation should produce by itself, not a script): land in a sheltered bay with
+fresh water in late spring → live off shellfish, fish, birds and seals while scouting → make hay (limits the herd that
+survives) → house, firewood, dried food → winter on stores, fell trees → burn and sow the first fields → move to a
+better farm site → iron, boats, summer pastures → children and new ships start farms → the best land fills up.
+
+**Steps** (each can be tried on the phone)
+- **A. What the land gives (done, `land.ts`; see below):** grain, hay, grazing, wood, fish and game per tile and year; shelter and fresh water at
+  landing places; map modes for them and for overall farm value.
+- **B. Travel:** days to cross each tile edge on foot (slope, forest, bog, rivers, snow, ice) and by boat; tap a tile to
+  see how far one gets in a day.
+- **C. The first ship:** ~30 people choose a landing place, camp, scout, fish and gather week by week; stores, hunger,
+  deaths. People on the map, a People box and a log of events.
+- **D. The first farms:** site choice, houses, livestock, hay, clearing, fields; the group lasts for years.
+- **E. Generations:** births, ageing, illness, marriage, new households and farms; more ships.
+- **F. Specialists and works:** trappers and their huts, explorers, iron and charcoal, summer pastures, boathouses,
+  paths worn by use.
+- **G. Balance** on several seeds against the targets below.
+
+**Step A, what the land gives** (`LandValues`, worked out once from the untouched land, ~120 ms; map mode *Land use* with
+its own menu, *Land use* info box, key 6). Rough figures for small, unimproved breeds and iron-age tools:
+- *Grain:* barley up to 1100 kg/ha × fertility × warmth (degree-days above 5 °C: none at 700, full at 1050; the limit falls
+  at ~600–750 m) × not too wet × not too dry; and the share of the tile that could be ploughed (slope, soil). Lowland
+  average 400–900 kg/ha, seed included. That is a yearly harvest without fallow or manuring limits: labour and manure come in step D.
+- *Hay today:* open ground (grass 0.8 t/ha, less where dry; bog 0.5; tundra, heath 0.2) and the meadows within a wooded
+  tile (glades 1 %, flat seashores +7 %, river flats +10 %, lake shores +4 %; 1.1 t/ha). A forest tile keeps no cow or one;
+  the dry east side of the default map has the big natural grasslands. *Summer grazing:* 1 t of fodder per cow.
+- *Wood:* up to 5 m³/ha a year. *Hunting, fishing and shore:* ¼ of the yearly growth rate × the untouched population, as people
+  fed (900 Mcal a year each): ~800 people from game on the whole island, ~10,000 from fish and shore, nearly all of it sea fish.
+- *Landing places:* coast with little open water around (mean fetch over 12 directions, the windward side counting more),
+  low ground and a stream. *Farm sites:* geometric mean of fields, hay within 2 km, wild food within 5 km and wood, ×
+  fresh water, so being short of one thing makes a poor site. Not yet counted: neighbours, travel, clearing.
+
+**Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
+about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:
+few at first, more once the first settlers do well, fewer as good land runs out.
+
+**Targets and figures** (rough; to be checked better when each step is built)
+- A cow needs ~2 t of hay for the winter; unmanured northern meadow gives 0.5–0.9 t/ha in good years, so 2–4 ha per
+  cow, and the hay of a 20-cow farm takes about half a tile or more. (hurstwic.org; Icelandic farms)
+- First farms on the coast and by wetlands (open ground and fodder without clearing); large early farms, later ones
+  smaller on the next-best land; inland within a few decades. (Vésteinsson, McGovern & Keller 2002; Schmid et al. 2016)
+- About a third die before adulthood. (Viking-age York)
+- Not found yet: grain yields, work days for haymaking and house building, birth and death rates by age
+  (try Benedictow 1996).
+- Default climate, seeds strategy / alpha / gamma: 12,500–13,700 km² of land; 2,500–3,500 km² could grow grain
+  (warmest month ≥ 13.5 °C, slope < 10 %, fertility ≥ 0.4), 630–990 tiles of it on the coast; ~600 km² open, not too
+  steep ground below the tree line. Open ground, not grain land, is what will be short at first.
 
 ## Ideas / open items
 
