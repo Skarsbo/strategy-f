@@ -85,7 +85,8 @@ export class MapView {
   private mode: MapMode = 'natural';
 
   constructor() {
-    this.root.addChild(this.terrain, this.grid, this.coast, this.rivers, this.fineRiverLines, this.ice, this.highlight);
+    // The grid lies on top of everything on the map.
+    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.highlight);
     this.ice.visible = false;
   }
 

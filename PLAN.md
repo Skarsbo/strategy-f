@@ -25,8 +25,8 @@
   Smaller streams are drawn too, down to a catchment of 8 km² (so even zoomed in only some tiles have one), but only once the zoom makes them legible: a
   stretch comes in when its catchment's area over the length of its longest stream (≈ how far apart streams like
   it lie) is 12 screen pixels, so the network keeps a similar density on screen at every zoom, and long narrow
-  catchments (parallel brooks down an even slope) don't hatch the map. Lines are a clear blue, lighter than sea and
-  lakes, so they stand out from shaded slopes and the grid, with a width set by flow
+  catchments (parallel brooks down an even slope) don't hatch the map. Lines have the colour of shallow sea, darker
+  than most land and without a seam where they run into water, with a width set by flow
   alone (3.4 px at 15 m³/s, ∝ √flow, up to 6 px; the biggest river on a map carries 14–35 m³/s); lines under 1 px are drawn 1 px wide and fainter, but at least
   50 % opaque at mean flow (less as they dry up or freeze), and streams fade in near the zoom threshold.
   The fine layer's streams still fade in by flow (catchment ~18 px across at 0.02 m³/s per km²).
@@ -39,8 +39,9 @@
   (after the ice age).
 - **Small hills:** land gets fBm relief of 10, 5 and 2.5 km wavelength, ±(25 m + 15 % of altitude), fading out
   over the lowest 40 m so coastlines stay put; only octaves at least two tiles long are used. Without it slopes were
-  planes at 1 km tiles and drained in parallel lines. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are the
-  same line in bright blue-grey. ~10k stretches at 2 km cost ~20 ms per restroke; culling off-screen ones or a
+  planes at 1 km tiles and drained in parallel lines. Lines widen only where the physical channel (≈ 4.5 m × √flow) is wider on screen. Waterfalls are
+  a short bar across the stream in its colour, as on topographic maps (USGS "falls, small"; two bars would be rapids),
+  halfway between junction and tile edge, once tiles are ≥ 17 px wide. The grid lies on top of everything else. ~10k stretches at 2 km cost ~20 ms per restroke; culling off-screen ones or a
   mesh would help if it shows on phones.
   The water table is at the surface along rivers. Elsewhere its depth is
   `factor × (drop to the downstream tile + that tile's water-table depth)`, a smoothed copy of the terrain.
@@ -165,7 +166,7 @@ settles water into the carved landscape.
 - **Glacial lakes:** basins carved by glaciers may become lakes of any size. Other basins are limited
   to 1000 km².
 - **Waterfalls:** a stream of ≥ 1 m³/s that drops ≥ 150 m into a tile the ice carved ≥ 50 m deeper is a waterfall
-  (drawn as a bright stretch of the river either side of the drop): 12–38 per map, median drop ~200 m (six seeds).
+  (drawn as a bar across the stream): 12–38 per map, median drop ~200 m (six seeds).
   They don't change where salmon go: such drops were already too steep for them.
 - **Ice thickness:** perfectly plastic ice (yield stress 100 kPa) on the carved bed, swept inwards from the margins
   (Dijkstra, lowest surface first). On a flat bed this is the Nye profile H = √(2τx/ρg), ~1.5 km at 100 km in.
