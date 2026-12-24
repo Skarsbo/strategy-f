@@ -44,6 +44,10 @@ export class HexMap {
   readonly iceSurface: Float32Array;
   /** Depth of rock removed by glaciers (m). Negative where moraine was deposited. */
   readonly glacialErosion: Float32Array;
+  /** Share (0–1) of the tile covered by an end moraine: gravel ridges left at the front of the ice. */
+  readonly moraine: Float32Array;
+  /** Meltwater running through this tile outside the ice at the glacial maximum (m³/s). */
+  readonly meltwater: Float32Array;
   /** Height (m) of the waterfall where this tile's stream drops out of a hanging valley; 0 if none. */
   readonly waterfall: Float32Array;
   /** Sediment filling a former closed basin (m); 0 elsewhere. */
@@ -119,6 +123,8 @@ export class HexMap {
     this.iceThickness = new Float32Array(this.count);
     this.iceSurface = new Float32Array(this.count);
     this.glacialErosion = new Float32Array(this.count);
+    this.moraine = new Float32Array(this.count);
+    this.meltwater = new Float32Array(this.count);
     this.waterfall = new Float32Array(this.count);
     this.sediment = new Float32Array(this.count);
     this.temperature = new Float32Array(this.count);

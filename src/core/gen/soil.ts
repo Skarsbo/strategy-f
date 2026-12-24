@@ -1,5 +1,6 @@
 import { DRY, type HexMap } from '../map';
 import { gradient, stepDistance } from '../neighbourhood';
+import { MELT_STREAM_FLOW } from './glaciation';
 
 /** Soil classes. 0 is reserved for water. */
 export const Soil = {
@@ -64,8 +65,15 @@ const SCOUR_MIN_CARVE_M = 100;
 const BEACH_DEPTH_M = 10;
 /** …deeper ground marine clay, unless steeper than this (m/m): waves and slides kept slopes bare. */
 const MARINE_CLAY_MAX_SLOPE = 0.08;
-/** Meltwater laid outwash this far (km) down the rivers from the ice fronts. */
+/** Meltwater laid outwash this far (km) from the ice, where it didn't run too fast: on slopes below this (m/m). */
 const OUTWASH_KM = 30;
+const OUTWASH_MAX_SLOPE = 0.08;
+/** Big meltwater streams (m³/s) spread sand over the flat ground (m/m) beside them, this close to the ice (km). */
+const SANDUR_FLOW = 0.4;
+const SANDUR_MAX_SLOPE = 0.025;
+const SANDUR_KM = 4;
+/** A tile with at least this share under end moraine has moraine soil; with less, its other soil is poorer for it. */
+const MORAINE_TILE = 0.5;
 /** Rivers flatter than this (m/m) build floodplains. */
 const FLOODPLAIN_GRADIENT = 0.004;
 /** Flat enough for bogs (m/m). */
@@ -88,7 +96,8 @@ export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | 
   const { count, soil, soilDepth } = map;
   const iced = (i: number) => map.iceFlux[i]! > 0;
   const marginKm = distanceInsideIce(map, p.tileSizeKm);
-  const outwash = outwashTiles(map, p.tileSizeKm);
+  const slopes = fineSlope ?? landSlopes(map, p.tileSizeKm);
+  const outwash = outwashTiles(map, p.tileSizeKm, slopes);
 
   for (let i = 0; i < count; i++) {
     if (map.waterBody[i] !== DRY) {
@@ -96,12 +105,7 @@ export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | 
       soilDepth[i] = 0;
       continue;
     }
-    let slope: number;
-    if (fineSlope) slope = fineSlope[i]!;
-    else {
-      const g = gradient(map, i, p.tileSizeKm, (j) => map.surface(j));
-      slope = Math.hypot(g.x, g.y);
-    }
+    const slope = slopes[i]!;
     const river = map.flow[i]! >= p.riverMinFlow;
     // Gradient along the river, for floodplains.
     const down = map.downstream[i]!;
@@ -112,7 +116,7 @@ export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | 
 
     let c: SoilClass;
     if (slope > STEEP) c = Soil.ROCK;
-    else if (map.glacialErosion[i]! < 0) c = Soil.MORAINE;
+    else if (map.moraine[i]! >= MORAINE_TILE) c = Soil.MORAINE;
     else if (slope < FLAT && waterTable < BOG_WATER_TABLE_M && !river && wet > BOG_MIN_RUNOFF_MM && t < BOG_MAX_TEMP_C)
       c = Soil.PEAT;
     else if (slope < BLANKET_BOG_SLOPE && wet > BLANKET_BOG_RUNOFF_MM && t < BLANKET_BOG_MAX_TEMP_C) c = Soil.PEAT;
@@ -134,7 +138,25 @@ export function applySoil(map: HexMap, p: SoilParams, fineSlope: Float32Array | 
  * and nutrients of the rock it was made from. Run after geology.
  */
 export function soilFertility(map: HexMap, i: number): number {
-  return Math.min(1, SOIL_INFO[map.soil[i] as SoilClass].fertility * (0.5 + map.soilBase[i]!));
+  const soil = SOIL_INFO[map.soil[i] as SoilClass].fertility;
+  return Math.min(1, mixMoraine(map, i, soil, SOIL_INFO[Soil.MORAINE].fertility) * (0.5 + map.soilBase[i]!));
+}
+
+/** A property of a tile's soil, given its value on the soil class and on the end moraine that covers part of the tile. */
+export function mixMoraine(map: HexMap, i: number, soil: number, moraine: number): number {
+  if (map.soil[i] === Soil.MORAINE) return moraine;
+  return soil + (moraine - soil) * map.moraine[i]!;
+}
+
+/** Slope (m/m) of each land tile. */
+function landSlopes(map: HexMap, tileSizeKm: number): Float32Array {
+  const out = new Float32Array(map.count);
+  for (let i = 0; i < map.count; i++) {
+    if (map.waterBody[i] !== DRY) continue;
+    const g = gradient(map, i, tileSizeKm, (j) => map.surface(j));
+    out[i] = Math.hypot(g.x, g.y);
+  }
+  return out;
 }
 
 /** For glaciated tiles: distance (km) in from the edge of the ice. 0 elsewhere. */
@@ -142,18 +164,20 @@ function distanceInsideIce(map: HexMap, tileSizeKm: number): Float32Array {
   return stepDistance(map, tileSizeKm, (i) => map.iceFlux[i]! <= 0);
 }
 
-/** Ice-free land along the rivers leading away from the ice fronts. */
-function outwashTiles(map: HexMap, tileSizeKm: number): Uint8Array {
+/**
+ * Sand and gravel laid by the meltwater streams outside the ice: along the
+ * streams, and over the flat ground beside the big ones near the ice (sandurs).
+ */
+function outwashTiles(map: HexMap, tileSizeKm: number, slope: Float32Array): Uint8Array {
   const out = new Uint8Array(map.count);
-  const steps = Math.max(1, Math.round(OUTWASH_KM / tileSizeKm));
+  // Streams grow wider with the square root of their flow, so covering most of a wider tile takes that much more water.
+  const wider = Math.max(1, tileSizeKm) ** 2;
+  const fromIceKm = stepDistance(map, tileSizeKm, (i) => map.iceFlux[i]! > 0);
   for (let i = 0; i < map.count; i++) {
-    if (map.iceFlux[i]! <= 0) continue;
-    let j = map.downstream[i]!;
-    if (j < 0 || map.iceFlux[j]! > 0) continue;
-    for (let k = 0; k < steps && j >= 0 && map.waterBody[j] === DRY && map.iceFlux[j]! <= 0; k++) {
-      out[j] = 1;
-      j = map.downstream[j]!;
-    }
+    if (map.waterBody[i] !== DRY || map.iceFlux[i]! > 0 || fromIceKm[i]! > OUTWASH_KM) continue;
+    const stream = map.meltwater[i]! >= MELT_STREAM_FLOW * wider && slope[i]! < OUTWASH_MAX_SLOPE;
+    const beside = fromIceKm[i]! <= SANDUR_KM && slope[i]! < SANDUR_MAX_SLOPE && map.hasNeighbour(i, (j) => map.meltwater[j]! >= SANDUR_FLOW * wider);
+    if (stream || beside) out[i] = 1;
   }
   return out;
 }

@@ -7,7 +7,7 @@ import { Soil } from '../src/core/gen/soil';
 import { SUN_WARMING_C } from '../src/core/gen/insolation';
 import { hexToPixel } from '../src/core/hex';
 import { DRY, HexMap } from '../src/core/map';
-import { TEST_PARAMS } from './testParams';
+import { GAME_PARAMS, TEST_PARAMS } from './testParams';
 
 /** An island with a north–south mountain ridge down the middle. Tiles are 10 km. */
 function ridgeIsland(): HexMap {
@@ -97,9 +97,21 @@ describe('soil and biomes', () => {
     }
   });
 
-  it('leaves end moraines where glaciers ended', () => {
-    let moraine = 0;
-    for (let i = 0; i < map.count; i++) if (map.soil[i] === Soil.MORAINE) moraine++;
-    expect(moraine).toBeGreaterThan(0);
+  it('leaves broken arcs of end moraine at the edge of the ice, not closed rings', () => {
+    const { map: game } = generateMap(GAME_PARAMS);
+    const shares: number[] = [];
+    let sand = 0;
+    for (let i = 0; i < game.count; i++) {
+      if (game.waterBody[i] !== DRY || game.iceFlux[i]! > 0) continue;
+      if (game.soil[i] === Soil.OUTWASH) sand++;
+      if (game.hasNeighbour(i, (j) => game.iceFlux[j]! > 0)) shares.push(game.moraine[i]!);
+      else expect(game.moraine[i]).toBe(0);
+    }
+    const ridges = shares.filter((s) => s > 0);
+    expect(ridges.length / shares.length).toBeGreaterThan(0.3);
+    expect(ridges.length / shares.length).toBeLessThan(0.75);
+    // Big where much ice arrived, small elsewhere.
+    expect(Math.max(...ridges)).toBeGreaterThan(2 * Math.min(...ridges));
+    expect(sand).toBeGreaterThan(20);
   });
 });

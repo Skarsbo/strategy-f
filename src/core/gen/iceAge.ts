@@ -17,11 +17,6 @@ import { generateTerrain, type IslandSeed, type TerrainFields } from './terrain'
 const ICE_AGE_TILE_KM = 2;
 /** Cap on the fine grid (tiles across), to bound time and memory on huge worlds. */
 const MAX_FINE_ACROSS = 701;
-/**
- * A map tile counts as a filled basin if at least half of it is, and as end
- * moraine if at least this share of it is (moraine ridges are narrow).
- */
-const MORAINE_SHARE = 0.25;
 
 export interface IceAgeLandscape {
   fields: TerrainFields;
@@ -65,9 +60,9 @@ export function generateIceAgeLandscape(map: HexMap, params: MapParams, rng: Rng
 }
 
 /**
- * Averages the fine map onto the coarse one: ground and carving by area; the
- * sediment of a filled basin and the height of an end moraine if enough of the
- * tile is one (they decide its soil); a tile is glaciated if most of it was, with the mean ice surface of its
+ * Averages the fine map onto the coarse one: ground, carving and the share under
+ * end moraines by area; the biggest meltwater stream; the sediment of a filled
+ * basin if at least half the tile is one; a tile is glaciated if most of it was, with the mean ice surface of its
  * glaciated part, and the ice discharge through it (the fine tiles' discharge
  * summed over the area and divided by the distance across the tile).
  */
@@ -89,7 +84,6 @@ function aggregate(
   const filled = new Int32Array(n);
   const carved = new Float64Array(n);
   const moraine = new Float64Array(n);
-  const moraineTiles = new Int32Array(n);
   const flux = new Float64Array(n);
   const surface = new Float64Array(n);
   const ridge = new Float64Array(n);
@@ -109,12 +103,9 @@ function aggregate(
       filled[c]++;
       sediment[c] += fine.sediment[f]!;
     }
-    const e = fine.glacialErosion[f]!;
-    if (e >= 0) carved[c] += e;
-    else {
-      moraineTiles[c]++;
-      moraine[c] -= e;
-    }
+    carved[c] += fine.glacialErosion[f]!;
+    moraine[c] += fine.moraine[f]!;
+    map.meltwater[c] = Math.max(map.meltwater[c]!, fine.meltwater[f]!);
     ridge[c] += fineFields.ridge[f]!;
     if (fine.waterBody[f] !== OCEAN) {
       const g = gradient(fine, f, fineKm, (j) => fine.ground[j]!);
@@ -139,8 +130,8 @@ function aggregate(
     const m = tiles[c]!;
     map.ground[c] = ground[c]! / m;
     map.sediment[c] = 2 * filled[c]! >= m ? sediment[c]! / filled[c]! : 0;
-    // Moraine wins over carving: it is what lies on the surface.
-    map.glacialErosion[c] = moraineTiles[c]! >= MORAINE_SHARE * m ? -moraine[c]! / moraineTiles[c]! : carved[c]! / m;
+    map.glacialErosion[c] = carved[c]! / m;
+    map.moraine[c] = moraine[c]! / m;
     fields.ridge[c] = ridge[c]! / m;
     slope[c] = landTiles[c]! > 0 ? slopeSum[c]! / landTiles[c]! : 0;
     if (2 * iced[c]! >= m) {

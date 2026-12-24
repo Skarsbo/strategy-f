@@ -197,8 +197,9 @@ function terrainRows(map: HexMap, i: number): Row[] {
   if (wb === DRY) rows.push({ text: rock.note, muted: true });
   const ice = map.iceFlux[i]!;
   const carved = map.glacialErosion[i]!;
+  const moraine = map.moraine[i]!;
   const shore = map.marineLimit[i]!;
-  if (ice > 0 || Math.abs(carved) >= 1 || shore >= 1) {
+  if (ice > 0 || carved >= 1 || moraine >= 0.05 || shore >= 1) {
     rows.push({ heading: 'Ice age' });
     if (ice > 0) {
       rows.push(['Glacier', `${fmtM(map.iceThickness[i]!)} thick`]);
@@ -206,7 +207,7 @@ function terrainRows(map: HexMap, i: number): Row[] {
       rows.push(['Ice flow', fmtIce(ice)]);
     }
     if (carved >= 1) rows.push(['Carved', `${fmtM(carved)} deeper`]);
-    else if (carved <= -1) rows.push(['End moraine', fmtM(-carved)]);
+    if (moraine >= 0.05) rows.push(['End moraine', `${fmtPct(moraine)} of the tile`]);
     if (shore >= 1) rows.push(['Old shoreline', fmtM(shore)]);
     if (wb === DRY && map.postglacialSea[i]) rows.push(['Then', `sea floor, ${fmtM(shore - map.ground[i]!)} deep`]);
   }

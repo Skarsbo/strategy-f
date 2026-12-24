@@ -165,8 +165,13 @@ settles water into the carved landscape.
 - **Carving:** depth = 450 m × √(discharge / 1 km³ per yr) × duration / 100 kyr, at most 1500 m, across a U-shaped trough whose width grows
   with discharge^0.4. Because depth follows discharge, this gives overdeepened basins (lakes inland, fjords at the coast),
   shallower sills towards the glacier front, and hanging side valleys.
-- **End moraines:** 60 m of moraine just beyond each glacier front; under water it stays below −20 m and forms
-  the sill.
+- **End moraines:** ridges just beyond the glacier fronts on land, 8–60 m high by how much ice arrived (∝ √, full at
+  2500 m³ a year per m of front), 12× as wide as high, so they cover part of a tile (`map.moraine`, 0–1): its soil is a
+  mix (`mixMoraine`), gravel only above half. At sea 60 m fills the end of the trough, below −20 m: the fjord's sill.
+- **Meltwater** (`map.meltwater`): what melts, run down the ice surface and then the land. Streams from 0.1 m³/s keep a gap
+  in the moraine and lay outwash sand for 30 km (slope < 0.08); from 0.4 m³/s they also cover the flat ground beside
+  them within 4 km of the ice (sandurs). About half the ice edge on land has a moraine, in broken arcs. (Before, every
+  front got the full 60 m over a whole tile, which drew closed rings of poor soil around the ice caps.)
 - **Glacial lakes:** basins carved by glaciers may become lakes of any size. Other basins are limited
   to 1000 km².
 - **Waterfalls:** a stream of ≥ 1 m³/s that drops ≥ 150 m into a tile the ice carved ≥ 50 m deeper is a waterfall
@@ -197,9 +202,9 @@ old shorelines → soil → geology → biomes.
   (150 km).
 - **Evaporation:** potential = 300 + 45 × mean °C mm/yr; actual from the Budyko curve (Fu, w = 2.6). Lakes
   evaporate freely. Runoff = precipitation − evaporation.
-- **Soil:** steep (> 0.35) → thin soil on rock; end moraine → gravel; flat, wet, cool, water table < 1.5 m → peat
+- **Soil:** steep (> 0.35) → thin soil on rock; mostly end moraine → gravel; flat, wet, cool, water table < 1.5 m → peat
   (also blanket bog on gentle slopes where runoff > 1500 mm and mean < 6 °C); sediment-filled basin → lake clay;
-  river with gradient < 0.4% → alluvium; 30 km down rivers from ice fronts → outwash sand; under the old ice:
+  river with gradient < 0.4% → alluvium; meltwater streams → outwash sand; under the old ice:
   below the old shoreline (see below) → old beach sand where the sea was < 10 m deep, else marine clay unless
   steeper than 0.08; scoured rock > 25 km inside the margin where carved > 100 m, else till; never glaciated →
   weathered soil.

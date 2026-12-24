@@ -3,6 +3,7 @@ import { HexMap, OCEAN } from '../map';
 import { blurField, forEachWithin } from '../neighbourhood';
 import { hexToPixel, sizeForWidth } from '../hex';
 import { LAPSE_RATE_C_PER_M, presentSnowline } from './climate';
+import { SECONDS_PER_YEAR } from '../math';
 import { priorityFlood, type Flood } from './hydrology';
 
 export interface GlaciationParams {
@@ -71,6 +72,21 @@ const GRAVITY = 9.81;
  * computed tile by tile, does not capture.
  */
 const ICE_SURFACE_SMOOTHING_KM = 4;
+/** Ice reaching the front (m³ a year per m of its width) that builds an end moraine of full height; less builds a lower one. */
+const FULL_MORAINE_ICE = 2500;
+/** End moraines lower than this (m) are lost in the landscape. */
+const MIN_MORAINE_M = 8;
+/** Moraine ridges are this many times wider than high: a big one is several hundred metres across. */
+const MORAINE_WIDTH_RATIO = 12;
+/** Mean height of a ridge across its width, as a share of its crest. */
+const RIDGE_FILL = 0.6;
+/**
+ * Meltwater streams at least this big (m³/s over the year) kept a way open
+ * through the end moraine. It counts only the ice's net loss, so the streams
+ * were several times bigger in summer.
+ */
+export const MELT_STREAM_FLOW = 0.1;
+const SECONDS_PER_YEAR_ICE = SECONDS_PER_YEAR * (1000 / ICE_DENSITY);
 /** Ice-age duration (kyr) for which glacialErosionM is given; erosion grows linearly with time. */
 const REFERENCE_KYR = 100;
 
@@ -96,8 +112,10 @@ const REFERENCE_KYR = 100;
  *    fjords at the coast) deepest where the glacier was largest and shallow
  *    towards its front (the sill), and tributary valleys left hanging above the
  *    main trough.
- * 6. An end moraine is deposited just beyond each glacier front, and the ice
- *    thickness at the maximum is recomputed on the carved bed.
+ * 6. The melting ice feeds streams that run off the way the land falls. End
+ *    moraines are deposited just beyond the glacier fronts, higher the more ice
+ *    arrived there, except where a meltwater stream kept its way open. The ice
+ *    thickness at the maximum is then recomputed on the carved bed.
  *
  * Needs the ocean from a preceding hydrology pass. Hydrology must be run again
  * afterwards to settle the new lakes, fjords and rivers.
@@ -105,6 +123,8 @@ const REFERENCE_KYR = 100;
 export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationResult {
   const { count, ground, iceFlux, iceThickness, iceSurface, glacialErosion } = map;
   glacialErosion.fill(0);
+  map.moraine.fill(0);
+  map.meltwater.fill(0);
   if (p.iceAgeDurationKyr <= 0) {
     iceFlux.fill(0);
     iceThickness.fill(0);
@@ -152,13 +172,24 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
     map.sediment[i] = Math.max(0, map.sediment[i]! - carve[i]!);
   }
 
-  // 6. End moraines. On the seabed they stay below the surface, forming the sill.
-  for (const m of new Set(flow.moraines)) {
-    let raised = ground[m]! + p.moraineHeightM;
-    if (map.waterBody[m] === OCEAN) raised = Math.min(raised, -20);
-    if (raised <= ground[m]!) continue;
-    glacialErosion[m] = glacialErosion[m]! - (raised - ground[m]!);
-    ground[m] = raised;
+  // 6. Meltwater, then end moraines.
+  routeMeltwater(map, flow.melt, surface);
+  const raise = (m: number, by: number) => {
+    glacialErosion[m] = glacialErosion[m]! - by;
+    ground[m] = ground[m]! + by;
+  };
+  // On the seabed they fill the end of the trough and stay below the surface: the sill of the fjord.
+  for (const m of flow.seaMoraines) {
+    const by = Math.min(p.moraineHeightM, -20 - ground[m]!);
+    if (by > 0) raise(m, by);
+  }
+  // On land they are ridges, narrower than a tile.
+  for (const [m, ice] of flow.moraines) {
+    if (iceFlux[m]! > 0 || map.meltwater[m]! >= MELT_STREAM_FLOW) continue;
+    const crest = p.moraineHeightM * Math.min(1, Math.sqrt(ice / (tileKm * 1000) / FULL_MORAINE_ICE));
+    if (crest < MIN_MORAINE_M) continue;
+    map.moraine[m] = Math.min(1, (crest * MORAINE_WIDTH_RATIO) / (tileKm * 1000));
+    raise(m, crest * RIDGE_FILL * map.moraine[m]!);
   }
   iceThicknessFromMargins(map, p.tileSizeKm);
   smoothIceSurface(map, p.tileSizeKm);
@@ -187,8 +218,12 @@ function flowIce(
   iceFlux.fill(0);
 
   const inflow = new Float64Array(count);
-  /** Tiles just beyond a glacier front, where the end moraine goes. */
-  const moraines: number[] = [];
+  /** Tiles just beyond a glacier front on land, where the end moraine goes, and the ice (m³/yr) that reached it. */
+  const moraines = new Map<number, number>();
+  /** The same at sea. */
+  const seaMoraines = new Set<number>();
+  /** Ice melting in each tile (m³/yr). */
+  const melt = new Float64Array(count);
   const seaFronts: { from: number; to: number; flux: number }[] = [];
   let termini = 0;
   let tidewater = 0;
@@ -206,10 +241,12 @@ function flowIce(
     const qOut = Math.max(0, qIn + balance * area);
     if (qIn <= 0 && qOut <= 0) continue;
     iceFlux[i] = (qIn + qOut) / 2;
+    melt[i] = Math.max(0, qIn - qOut);
     const j = parent[i]!;
     if (qOut <= 0) {
       termini++;
-      if (j >= 0) moraines.push(j);
+      if (j >= 0 && map.waterBody[j] !== OCEAN) moraines.set(j, (moraines.get(j) ?? 0) + qIn);
+      else if (j >= 0) seaMoraines.add(j);
       continue;
     }
     // Ice spreads to every lower neighbour, weighted by slope^ICE_SPREAD_EXPONENT,
@@ -255,7 +292,7 @@ function flowIce(
       const next = qOut >= MIN_SEA_ICE_FLUX ? nextSeaTile(map, prev, t) : -1;
       if (next < 0) {
         const beyond = straightOn(map, prev, t);
-        if (beyond >= 0) moraines.push(beyond);
+        if (beyond >= 0) seaMoraines.add(beyond);
         break;
       }
       prev = t;
@@ -263,7 +300,36 @@ function flowIce(
       q = qOut;
     }
   }
-  return { moraines, termini, tidewater };
+  return { moraines, seaMoraines, melt, termini, tidewater };
+}
+
+/**
+ * Meltwater (from `melt`, m³ of ice a year per tile) into map.meltwater, for
+ * tiles outside the ice. Under the ice the weight of the ice drives it down the
+ * slope of the ice surface, whatever the bed does; outside it follows the land,
+ * as it was before any moraines.
+ */
+function routeMeltwater(map: HexMap, melt: Float64Array, iceSurface: Float32Array): void {
+  const { level, parent, order } = priorityFlood(
+    map,
+    map.ground.map((h, i) => (map.iceThickness[i]! > 0 ? iceSurface[i]! : h)),
+  );
+  const flow = Float64Array.from(melt, (m) => m / SECONDS_PER_YEAR_ICE);
+  for (let k = order.length - 1; k >= 0; k--) {
+    const i = order[k]!;
+    if (map.iceFlux[i] === 0) map.meltwater[i] = flow[i]!;
+    // To the lowest neighbour, or out of a hollow the way it fills.
+    let to = parent[i]!;
+    let lowest = level[i]!;
+    for (let d = 0; d < 6; d++) {
+      const n = map.neighbors[i * 6 + d]!;
+      if (n >= 0 && level[n]! < lowest) {
+        lowest = level[n]!;
+        to = n;
+      }
+    }
+    if (to >= 0) flow[to]! += flow[i]!;
+  }
 }
 
 /**

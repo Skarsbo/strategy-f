@@ -84,7 +84,7 @@ export interface MapParams {
   glacialErosionM: number;
   /** Deepest a glacier can carve (m). */
   glacialMaxCarveM: number;
-  /** Height of the end moraine left in front of each glacier terminus (m). */
+  /** Height of the biggest end moraines, where most ice arrived (m). */
   moraineHeightM: number;
 }
 

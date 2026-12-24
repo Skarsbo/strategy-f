@@ -1,7 +1,7 @@
 import { Biome } from '../gen/biome';
 import { potentialEvaporation } from '../gen/climate';
 import { SUN_WARMING_C } from '../gen/insolation';
-import { Soil, soilFertility } from '../gen/soil';
+import { mixMoraine, Soil, soilFertility } from '../gen/soil';
 import { hexToPixel, pixelToHex, sizeForWidth } from '../hex';
 import { DRY, HexMap, OCEAN } from '../map';
 import { clamp01, smoothstep } from '../math';
@@ -256,7 +256,7 @@ export class LandValues {
 
     const wet = 1 - 0.5 * smoothstep(GRAIN_TOO_WET_MM[0], GRAIN_TOO_WET_MM[1], map.precipitation[i]!);
     this.grainKgHa[i] = BEST_GRAIN_KG_HA * (0.3 + 0.7 * fertility) * wet * moist * smoothstep(GRAIN_DEGREE_DAYS[0], GRAIN_DEGREE_DAYS[1], degreeDays);
-    this.ploughable[i] = (PLOUGH_SOIL[soil] ?? 0) * (1 - smoothstep(PLOUGH_SLOPE[0], PLOUGH_SLOPE[1], slope));
+    this.ploughable[i] = mixMoraine(map, i, PLOUGH_SOIL[soil] ?? 0, PLOUGH_SOIL[Soil.MORAINE]!) * (1 - smoothstep(PLOUGH_SLOPE[0], PLOUGH_SLOPE[1], slope));
     this.value.grain[i] = (this.grainKgHa[i]! / 1000) * this.ploughable[i]!;
 
     // Meadows within the woods.
