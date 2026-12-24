@@ -347,7 +347,7 @@ async function main() {
   document.body.dataset.ready = 'true';
 }
 
-type OverrideKey = 'iceAgeCoolingC' | 'iceAgeDurationKyr' | 'seaLevelTempC' | 'seasonalSwingC' | 'precipitationMm';
+type OverrideKey = 'iceSnowlinePerDoublingM' | 'iceAgeCoolingC' | 'iceAgeDurationKyr' | 'seaLevelTempC' | 'seasonalSwingC' | 'precipitationMm';
 
 /**
  * Generator settings that are fixed in the game but can be changed in the
@@ -356,6 +356,7 @@ type OverrideKey = 'iceAgeCoolingC' | 'iceAgeDurationKyr' | 'seaLevelTempC' | 's
 const OVERRIDES: { key: OverrideKey; param: string; min: number; max: number }[] = [
   { key: 'iceAgeCoolingC', param: 'cool', min: 0, max: 15 },
   { key: 'iceAgeDurationKyr', param: 'kyr', min: 0, max: 1000 },
+  { key: 'iceSnowlinePerDoublingM', param: 'snow', min: 0, max: 1000 },
   { key: 'seaLevelTempC', param: 'temp', min: -20, max: 25 },
   { key: 'seasonalSwingC', param: 'swing', min: 0, max: 25 },
   { key: 'precipitationMm', param: 'rain', min: 100, max: 5000 },

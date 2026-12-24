@@ -1,9 +1,9 @@
 import { MinHeap } from '../heap';
 import { HexMap, OCEAN } from '../map';
-import { blurField, forEachWithin } from '../neighbourhood';
+import { blurField, forEachWithin, smoothWide } from '../neighbourhood';
 import { hexToPixel, sizeForWidth } from '../hex';
-import { LAPSE_RATE_C_PER_M, presentSnowline } from './climate';
-import { SECONDS_PER_YEAR } from '../math';
+import { LAPSE_RATE_C_PER_M, OROGRAPHIC_SMOOTHING_KM, precipitationOver, presentSnowline } from './climate';
+import { clamp, SECONDS_PER_YEAR } from '../math';
 import { priorityFlood, type Flood } from './hydrology';
 
 export interface GlaciationParams {
@@ -15,6 +15,9 @@ export interface GlaciationParams {
   iceAgeDurationKyr: number;
   iceBalanceGradient: number;
   iceMaxAccumulation: number;
+  iceSnowlinePerDoublingM: number;
+  windFromDeg: number;
+  precipitationMm: number;
   glacialErosionM: number;
   glacialMaxCarveM: number;
   moraineHeightM: number;
@@ -72,6 +75,10 @@ const GRAVITY = 9.81;
  * computed tile by tile, does not capture.
  */
 const ICE_SURFACE_SMOOTHING_KM = 4;
+/** Snowfall patterns are smoothed over this distance (km)… */
+const SNOW_DRIFT_KM = 5;
+/** …and stay within this factor of the average. */
+const SNOW_RANGE = 3;
 /** Ice reaching the front (m³ a year per m of its width) that builds an end moraine of full height; less builds a lower one. */
 const FULL_MORAINE_ICE = 2500;
 /** End moraines lower than this (m) are lost in the landscape. */
@@ -97,7 +104,8 @@ const REFERENCE_KYR = 100;
  *
  * 1. Mass balance: above the ice-age snowline each tile gains ice in proportion
  *    to the height of the ice surface above it (up to a maximum); below it ice
- *    melts likewise.
+ *    melts likewise. The side facing the wind gets more snow, which lowers its
+ *    snowline and lets it gather more ice; the lee gets less.
  * 2. Ice flows down the ice surface to all lower neighbours, favouring the
  *    steepest, so it spreads as a sheet on open slopes and gathers in the large
  *    valleys. Discharge accumulates downstream like runoff, minus melting; the
@@ -139,7 +147,8 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
   let flow!: ReturnType<typeof flowIce>;
   for (let pass = 0; pass < FLOW_PASSES; pass++) {
     const smoothing = pass === 0 ? LAND_SMOOTHING_KM : ICE_SMOOTHING_KM;
-    flow = flowIce(map, p, snowline, routingSurface(map, p.tileSizeKm, surface, smoothing), surface);
+    const snow = snowfall(map, p, surface);
+    flow = flowIce(map, p, snowline, routingSurface(map, p.tileSizeKm, surface, smoothing), surface, snow);
     iceThicknessFromMargins(map, p.tileSizeKm);
     for (let i = 0; i < count; i++) surface[i] = iceThickness[i]! > 0 ? iceSurface[i]! : map.surface(i);
   }
@@ -199,7 +208,8 @@ export function applyGlaciation(map: HexMap, p: GlaciationParams): GlaciationRes
 
 /**
  * Routes ice from the heads of the valleys down `route` and out to sea, filling
- * map.iceFlux. Mass balance is taken at `surface` (the ice surface where there is ice).
+ * map.iceFlux. Mass balance is taken at `surface` (the ice surface where there is ice),
+ * with `snow` falling relative to the average over the land.
  */
 function flowIce(
   map: HexMap,
@@ -207,6 +217,7 @@ function flowIce(
   snowline: number,
   route: Flood,
   surface: Float32Array,
+  snow: Float32Array,
 ) {
   const { count, neighbors, iceFlux } = map;
   const { level, parent, order } = route;
@@ -214,7 +225,9 @@ function flowIce(
   // The snowline is lower to the north, where it is colder.
   const size = sizeForWidth(p.tileSizeKm);
   const snowlineAt = (i: number) =>
-    snowline + (p.northCoolingPer100Km * hexToPixel(map.q[i]!, map.r[i]!, size).y) / 100 / LAPSE_RATE_C_PER_M;
+    snowline -
+    p.iceSnowlinePerDoublingM * Math.log2(snow[i]!) +
+    (p.northCoolingPer100Km * hexToPixel(map.q[i]!, map.r[i]!, size).y) / 100 / LAPSE_RATE_C_PER_M;
   iceFlux.fill(0);
 
   const inflow = new Float64Array(count);
@@ -236,7 +249,7 @@ function flowIce(
   // Ice on land, from the heads of the valleys down.
   for (let k = order.length - 1; k >= 0; k--) {
     const i = order[k]!;
-    const balance = Math.min(p.iceMaxAccumulation, p.iceBalanceGradient * (surface[i]! - snowlineAt(i)));
+    const balance = Math.min(p.iceMaxAccumulation * snow[i]!, p.iceBalanceGradient * (surface[i]! - snowlineAt(i)));
     const qIn = inflow[i]!;
     const qOut = Math.max(0, qIn + balance * area);
     if (qIn <= 0 && qOut <= 0) continue;
@@ -330,6 +343,30 @@ function routeMeltwater(map: HexMap, melt: Float64Array, iceSurface: Float32Arra
     }
     if (to >= 0) flow[to]! += flow[i]!;
   }
+}
+
+/**
+ * Snowfall relative to the average over the land (1), from the wind and the lie
+ * of the land and ice: more on the side facing the wind, less in the lee. Even
+ * everywhere if the snowline doesn't depend on it.
+ */
+function snowfall(map: HexMap, p: GlaciationParams, surface: Float32Array): Float32Array {
+  const even = new Float32Array(map.count).fill(1);
+  if (p.iceSnowlinePerDoublingM === 0) return even;
+  const relief = smoothWide(map, surface.map((h) => Math.max(0, h)), OROGRAPHIC_SMOOTHING_KM * Math.SQRT1_2, p.tileSizeKm);
+  // Wind drifts and mixes snow over some distance.
+  const snow = smoothWide(map, precipitationOver(map, p, relief), SNOW_DRIFT_KM, p.tileSizeKm);
+  let sum = 0;
+  let land = 0;
+  for (let i = 0; i < map.count; i++) {
+    if (map.waterBody[i] === OCEAN) continue;
+    sum += Math.log(Math.max(1, snow[i]!));
+    land++;
+  }
+  if (land === 0) return even;
+  // The geometric mean, so that the snowline is as high as before on average.
+  const mean = Math.exp(sum / land);
+  return snow.map((s) => clamp(s / mean, 1 / SNOW_RANGE, SNOW_RANGE));
 }
 
 /**

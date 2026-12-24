@@ -24,10 +24,11 @@ export function tileCentres(map: HexMap, tileSizeKm: number): TileCentres {
     const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
     xs[i] = x;
     ys[i] = y;
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
+    // From the rounded values, so that no tile lies outside its own bounds.
+    minX = Math.min(minX, xs[i]!);
+    minY = Math.min(minY, ys[i]!);
+    maxX = Math.max(maxX, xs[i]!);
+    maxY = Math.max(maxY, ys[i]!);
   }
   return { xs, ys, minX, minY, maxX, maxY };
 }

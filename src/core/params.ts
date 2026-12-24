@@ -75,7 +75,12 @@ export interface MapParams {
   iceAgeDurationKyr: number;
   /** Ice gained or lost per metre above or below the snowline (m/yr per m). */
   iceBalanceGradient: number;
-  /** Highest net snow accumulation (m of ice per year). */
+  /**
+   * How much lower (m) the ice-age snowline is for each doubling of snowfall:
+   * the side facing the wind gets more snow and so more ice. 0: snow falls evenly.
+   */
+  iceSnowlinePerDoublingM: number;
+  /** Highest net snow accumulation, where an average amount of snow falls (m of ice per year). */
   iceMaxAccumulation: number;
   /**
    * Glacial erosion: depth carved (m) by a glacier discharging 1 km³ of ice a year
@@ -125,6 +130,7 @@ export const DEFAULT_PARAMS: MapParams = {
   iceAgeCoolingC: 14,
   iceAgeDurationKyr: 500,
   iceBalanceGradient: 0.007,
+  iceSnowlinePerDoublingM: 300,
   iceMaxAccumulation: 2,
   glacialErosionM: 450,
   glacialMaxCarveM: 1500,

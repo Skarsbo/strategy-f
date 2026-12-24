@@ -110,6 +110,31 @@ describe('glaciation', () => {
     expect(Math.max(...low.glacialErosion)).toBe(0);
   });
 
+  it('gathers more ice on the side facing the wind', () => {
+    // A round island, the same in every direction, with the wind from the west.
+    const lean = (perDoubling: number) => {
+      const island = new HexMap(40);
+      for (let i = 0; i < island.count; i++) {
+        const { x, y } = hexToPixel(island.q[i]!, island.r[i]!, 1 / Math.sqrt(3));
+        island.ground[i] = 1800 - 60 * Math.hypot(x, y);
+      }
+      const q = { ...TEST_PARAMS, tileSizeKm: 2, windFromDeg: 270, northCoolingPer100Km: 0, iceAgeCoolingC: 10, iceSnowlinePerDoublingM: perDoubling };
+      applyHydrology(island, q);
+      applyGlaciation(island, q);
+      let west = 0;
+      let east = 0;
+      for (let i = 0; i < island.count; i++) {
+        const { x } = hexToPixel(island.q[i]!, island.r[i]!, 1);
+        if (island.iceFlux[i]! <= 0 || Math.abs(x) < 0.1) continue;
+        if (x < 0) west++;
+        else east++;
+      }
+      return west / east;
+    };
+    expect(lean(0)).toBeCloseTo(1, 1);
+    expect(lean(300)).toBeGreaterThan(1.1);
+  });
+
   it('gives an ice cap on a flat plateau the Nye profile, H = √(2τx/ρg)', () => {
     const cap = new HexMap(12);
     cap.ground.fill(2500);

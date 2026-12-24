@@ -49,7 +49,7 @@ const LEE_FACTOR = 15;
 const MIN_RAIN_FACTOR = 0.25;
 const MAX_RAIN_FACTOR = 4;
 /** Air rises over the terrain smoothed over this distance (km), not over every hill. */
-const OROGRAPHIC_SMOOTHING_KM = 6;
+export const OROGRAPHIC_SMOOTHING_KM = 6;
 /** Fu's form of the Budyko curve: higher = more of the potential evaporation is met. */
 const BUDYKO_W = 2.6;
 
@@ -70,7 +70,7 @@ export function actualEvaporation(precipMm: number, petMm: number): number {
  * terrain and water (run after the last hydrology pass, then route the runoff).
  */
 export function applyClimate(map: HexMap, p: ClimateParams): void {
-  const { count, neighbors, temperature, seasonality, precipitation, runoff } = map;
+  const { count, temperature, seasonality, precipitation, runoff } = map;
   const size = sizeForWidth(p.tileSizeKm);
   const isOcean = (i: number) => map.waterBody[i] === OCEAN;
 
@@ -85,17 +85,39 @@ export function applyClimate(map: HexMap, p: ClimateParams): void {
     seasonality[i] = p.seasonalSwingC + p.continentalityC * (1 - Math.exp(-coastKm[i]! / CONTINENTALITY_KM));
   }
 
-  // Precipitation: moist air comes in on the prevailing wind, rains out on
-  // slopes facing it and dries in their lee, and recharges over the sea.
+  const surface = Float32Array.from({ length: count }, (_, i) => Math.max(0, map.surface(i)));
+  precipitation.set(precipitationOver(map, p, blurField(map, surface, OROGRAPHIC_SMOOTHING_KM, p.tileSizeKm)));
+
+  // Runoff: what evaporation and plants leave.
+  for (let i = 0; i < count; i++) {
+    if (isOcean(i)) {
+      runoff[i] = 0;
+      continue;
+    }
+    const pet = potentialEvaporation(temperature[i]!);
+    // Lakes evaporate freely.
+    const et = map.isWater(i) ? Math.min(pet, precipitation[i]!) : actualEvaporation(precipitation[i]!, pet);
+    runoff[i] = Math.max(0, precipitation[i]! - et);
+  }
+}
+
+/**
+ * Yearly precipitation (mm): moist air comes in on the prevailing wind, rains
+ * out on slopes facing it and dries in their lee, and recharges over the sea.
+ * `relief` is the surface (m, the sea at 0) smoothed over OROGRAPHIC_SMOOTHING_KM.
+ */
+export function precipitationOver(
+  map: HexMap,
+  p: Pick<ClimateParams, 'tileSizeKm' | 'windFromDeg' | 'precipitationMm'>,
+  relief: Float32Array,
+): Float32Array {
+  const { count, neighbors } = map;
+  const size = sizeForWidth(p.tileSizeKm);
+  const isOcean = (i: number) => map.waterBody[i] === OCEAN;
+  const precipitation = new Float32Array(count);
   const bearing = (p.windFromDeg * Math.PI) / 180;
   // Direction the air moves (x east, y south): opposite to where it comes from.
   const wind = { x: -Math.sin(bearing), y: Math.cos(bearing) };
-  const relief = blurField(
-    map,
-    Float32Array.from({ length: count }, (_, i) => Math.max(0, map.surface(i))),
-    OROGRAPHIC_SMOOTHING_KM,
-    p.tileSizeKm,
-  );
   const proj = new Float32Array(count);
   for (let i = 0; i < count; i++) {
     const { x, y } = hexToPixel(map.q[i]!, map.r[i]!, size);
@@ -144,18 +166,7 @@ export function applyClimate(map: HexMap, p: ClimateParams): void {
     precipitation[i] = p.precipitationMm * m * factor;
     moisture[i] = m * Math.exp(-(m * factor * stepKm) / DEPLETION_KM);
   }
-
-  // Runoff: what evaporation and plants leave.
-  for (let i = 0; i < count; i++) {
-    if (isOcean(i)) {
-      runoff[i] = 0;
-      continue;
-    }
-    const pet = potentialEvaporation(temperature[i]!);
-    // Lakes evaporate freely.
-    const et = map.isWater(i) ? Math.min(pet, precipitation[i]!) : actualEvaporation(precipitation[i]!, pet);
-    runoff[i] = Math.max(0, precipitation[i]! - et);
-  }
+  return precipitation;
 }
 
 /** Distance (km) from each tile to the nearest ocean tile, along tile steps. */

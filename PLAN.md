@@ -140,8 +140,8 @@ settles water into the carved landscape.
   with the tile's width, so on 10 km tiles the model carved more than twice as deep (219 m vs 92 m mean) with six
   times the fjords, and soils followed (31% bare rock vs 2%). So terrain, the first hydrology pass and the ice age
   run on a finer grid of the same world (tile ÷ ⌈tile / 2 km⌉, at most 701 tiles across), and each map tile gets:
-  mean ground and carving; the sediment of a filled basin if at least half of it was one; end moraine if at least a
-  quarter of it was; ice if at least half of it was glaciated, with the mean ice surface of that part and the
+  mean ground and carving; the sediment of a filled basin if at least half of it was one; the share under end
+  moraines and the biggest meltwater stream; ice if at least half of it was glaciated, with the mean ice surface of that part and the
   discharge through it (Σ fine discharge × fine width / tile width); the mean ridge noise and the landmass at its
   centre; and the mean land slope of its fine tiles, which soils use instead of the tile's own (smoothed) slope.
   At 2 km nothing changes. A 10 km map now has the same land area, ice cover, carving depth and soil mix as the
@@ -156,6 +156,12 @@ settles water into the carved landscape.
   change them for testing (`cool`, `kyr`).
 - **Mass balance:** ice gain or loss per year = 0.007 × (ice surface − ice-age snowline), capped at +2 m/yr.
   Taken at the ice surface, so thick ice gathers more snow.
+- **Wind-blown snow (on trial, to be judged by the user):** the rain model of the present climate (`precipitationOver`),
+  run over the land and ice before each flow pass and smoothed over 5 km, gives the snowfall relative to the land's
+  average (geometric mean, so ice cover stays about the same; within ×/÷ 3). The snowline is 300 m lower per doubling
+  (`iceSnowlinePerDoublingM`; `?snow=0` turns it off) and the +2 m/yr cap scales with it. So ice reaches further
+  out in the west and leaves dry lowlands free in the east; ice caps on the small islands shift west. Over six seeds: ice
+  cover −4 %, grain land +10 %, waterfalls +50 %, river tiles −16 %, fjords about as before.
 - **Ice flow:** ice runs down a pit-filled surface to all lower neighbours, weighted by slope^1.5. It spreads as a
   sheet on open slopes and gathers in large valleys. Three passes: the first routes down the land blurred over 5 km
   (so flow doesn't concentrate in every gully); the next two down the modelled ice surface of the pass before
@@ -306,7 +312,7 @@ bare ground, keeps the state at the start of the current year so the slider can 
 - **Sea ice:** degree-days below −1.8 °C; shallow water freezes first (80 °C·days at 10 m, up to 12× that in the
   deep sea), thick ice takes up to 300 °C·days more to undo, and it melts twice as fast as it forms.
 - **Climate settings (locked):** 7 °C ± 10 °C at sea level, 1000 mm. The panel only has seed and size (later perhaps
-  small/medium/large); `?temp=`, `swing`, `rain`, `cool` and `kyr` still work for testing, and the panel lists them when used.
+  small/medium/large); `?temp=`, `swing`, `rain`, `cool`, `kyr` and `snow` still work for testing, and the panel lists them when used.
   Chosen for snowy winters with hardly any sea ice: at the coast January ≈ −3 °C, July ≈ 17 °C, 6–8 weeks of snow
   cover a year (12–14 at 150–400 m, ~30 above 800 m), lakes frozen ~13–18 weeks, sea ice under 1 % of the sea (six
   seeds, five years). The ice age follows summer warmth (mean + swing), so moving warmth between the two

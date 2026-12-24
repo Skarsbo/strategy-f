@@ -14,7 +14,7 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
   `--mode` picks the map mode (natural, relief, fine, temperature, rain, soil, geology, sun, wildlife, resources, land); `--week` shows that week (0–51) of year 1;
   `--species` the animal shown in
   the wildlife mode (hare, deer, moose, boar, reindeer, beaver, marten, fox, squirrel, otter, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal); `--resource` the resource shown in the resources mode (bogIron, lakeIron, copper, clay,
-  soapstone, whetstone, flint, oak, pine, wood, peat, salt); `--land` what the land use mode shows (farm, landing, grain, hay, grazing, wood, hunting, fishing). `--params` appends further URL parameters (`temp`, `swing`, `rain`, `cool`, `kyr` change the game's fixed climate and ice age, e.g. `temp=2&swing=12`). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the
+  soapstone, whetstone, flint, oak, pine, wood, peat, salt); `--land` what the land use mode shows (farm, landing, grain, hay, grazing, wood, hunting, fishing). `--params` appends further URL parameters (`temp`, `swing`, `rain`, `cool`, `kyr`, `snow` change the game's fixed climate and ice age, e.g. `temp=2&swing=12`). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the
   biggest confluence or the highest waterfall.
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.
