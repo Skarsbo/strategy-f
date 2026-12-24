@@ -21,7 +21,7 @@
   For land it is the water table.
 - **Water:** each land tile drains to its lowest neighbour. On flats and in lakes, water follows the priority-flood path to the outlet.
   Runoff (precipitation minus evaporation, from the climate model) accumulates downstream.
-  Flow of at least 5 m³/s counts as a river (`riverMinFlow`: an obstacle, floodplains, waterfalls, water table).
+  Flow of at least 5 m³/s counts as a river (`riverMinFlow`: an obstacle, floodplains, water table).
   Smaller streams are drawn too, down to a catchment of 8 km² (so even zoomed in only some tiles have one), but only once the zoom makes them legible: a
   stretch comes in when its catchment's area over the length of its longest stream (≈ how far apart streams like
   it lie) is 12 screen pixels, so the network keeps a similar density on screen at every zoom, and long narrow
@@ -147,7 +147,7 @@ settles water into the carved landscape.
 - **Settings:** `iceAgeCoolingC` (14 °C) lowers the present-day snowline (`snowlineM`, ~2600 m) by
   cooling / 6.5 °C per km, to ~460 m; it sets how much land the ice covers (~90 %). `iceAgeDurationKyr` (500,
   total time under ice over all cycles) scales erosion linearly; 0 gives a world without an ice-age history.
-  Fixed in the game: ~3500–5000 fjord tiles and 30–90 lakes per map (six seeds), but no waterfalls. The URL can
+  Fixed in the game: ~3500–5000 fjord tiles and 30–90 lakes per map (six seeds). The URL can
   change them for testing (`cool`, `kyr`).
 - **Mass balance:** ice gain or loss per year = 0.007 × (ice surface − ice-age snowline), capped at +2 m/yr.
   Taken at the ice surface, so thick ice gathers more snow.
@@ -164,8 +164,9 @@ settles water into the carved landscape.
   the sill.
 - **Glacial lakes:** basins carved by glaciers may become lakes of any size. Other basins are limited
   to 1000 km².
-- **Waterfalls:** a river that drops ≥ 100 m into a tile carved ≥ 100 m deeper by a glacier with ≥ 4× more ice
-  is a waterfall (drawn as a bright stretch of the river either side of the drop).
+- **Waterfalls:** a stream of ≥ 1 m³/s that drops ≥ 150 m into a tile the ice carved ≥ 50 m deeper is a waterfall
+  (drawn as a bright stretch of the river either side of the drop): 12–38 per map, median drop ~200 m (six seeds).
+  They don't change where salmon go: such drops were already too steep for them.
 - **Ice thickness:** perfectly plastic ice (yield stress 100 kPa) on the carved bed, swept inwards from the margins
   (Dijkstra, lowest surface first). On a flat bed this is the Nye profile H = √(2τx/ρg), ~1.5 km at 100 km in.
   Margins start at half a tile's growth; at sea at flotation thickness. Recomputed on the carved bed, then the

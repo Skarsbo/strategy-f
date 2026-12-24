@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateMap } from '../src/core/gen';
 import { hexToPixel, sizeForWidth } from '../src/core/hex';
 import { RiverCourse } from '../src/core/riverGeometry';
-import { TEST_PARAMS } from './testParams';
+import { GAME_PARAMS, TEST_PARAMS } from './testParams';
 
 describe('river courses', () => {
   const { map } = generateMap({ ...TEST_PARAMS, seed: 'rivers' });
@@ -39,5 +39,19 @@ describe('river courses', () => {
       if (off < 3) along++;
     }
     expect(along / streams.length).toBeLessThan(0.25);
+  });
+});
+
+describe('waterfalls', () => {
+  it('drop out of hanging valleys here and there', () => {
+    const { map, stats } = generateMap(GAME_PARAMS);
+    expect(stats.waterfalls).toBeGreaterThan(5);
+    expect(stats.waterfalls).toBeLessThan(80);
+    for (let i = 0; i < map.count; i++) {
+      if (map.waterfall[i]! <= 0) continue;
+      const j = map.downstream[i]!;
+      expect(map.surface(i)).toBeGreaterThan(map.surface(j));
+      expect(map.glacialErosion[j]!).toBeGreaterThan(map.glacialErosion[i]!);
+    }
   });
 });

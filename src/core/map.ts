@@ -44,7 +44,7 @@ export class HexMap {
   readonly iceSurface: Float32Array;
   /** Depth of rock removed by glaciers (m). Negative where moraine was deposited. */
   readonly glacialErosion: Float32Array;
-  /** Height (m) of the waterfall where this tile's river drops out of a hanging valley; 0 if none. */
+  /** Height (m) of the waterfall where this tile's stream drops out of a hanging valley; 0 if none. */
   readonly waterfall: Float32Array;
   /** Sediment filling a former closed basin (m); 0 elsewhere. */
   readonly sediment: Float32Array;

@@ -356,28 +356,27 @@ function routingSurface(map: HexMap, tileSizeKm: number, surface: Float32Array, 
   return priorityFlood(map, smooth);
 }
 
-/** A river must drop at least this far (m) into its next tile to count as a waterfall… */
-const WATERFALL_MIN_DROP_M = 100;
-/** …and that tile must have been carved this much deeper by ice (m)… */
-const HANGING_VALLEY_MIN_M = 100;
-/** …by a glacier carrying this many times more ice: a side valley meeting the main trough. */
-const TRUNK_TO_TRIBUTARY_ICE = 4;
+/** A stream needs this much water (m³/s) to count as a waterfall: far less than a river, since hanging valleys are small. */
+const WATERFALL_MIN_FLOW = 1;
+/** It must drop at least this far (m) into its next tile… */
+const WATERFALL_MIN_DROP_M = 150;
+/** …which the ice carved at least this much deeper (m). */
+const HANGING_VALLEY_MIN_M = 50;
 
 /**
- * Marks waterfalls where rivers leave hanging valleys: side valleys the ice
- * carved less than the main trough they join, so the river drops over the
- * trough wall. Run after the final hydrology. Returns the number found.
+ * Marks waterfalls where streams leave hanging valleys: valleys the ice carved
+ * less than the trough they drain into, so the water drops over the trough's
+ * wall. Run after the final hydrology. Returns the number found.
  */
-export function markWaterfalls(map: HexMap, riverMinFlow: number): number {
+export function markWaterfalls(map: HexMap): number {
   map.waterfall.fill(0);
   let n = 0;
   for (let i = 0; i < map.count; i++) {
     const j = map.downstream[i]!;
-    if (j < 0 || map.isWater(i) || map.flow[i]! < riverMinFlow) continue;
+    if (j < 0 || map.isWater(i) || map.flow[i]! < WATERFALL_MIN_FLOW) continue;
     const drop = map.ground[i]! - map.surface(j);
     const hanging = map.glacialErosion[j]! - map.glacialErosion[i]!;
-    const tributary = map.iceFlux[j]! >= TRUNK_TO_TRIBUTARY_ICE * map.iceFlux[i]!;
-    if (drop >= WATERFALL_MIN_DROP_M && hanging >= HANGING_VALLEY_MIN_M && tributary) {
+    if (drop >= WATERFALL_MIN_DROP_M && hanging >= HANGING_VALLEY_MIN_M) {
       map.waterfall[i] = drop;
       n++;
     }

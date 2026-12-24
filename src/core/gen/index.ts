@@ -55,7 +55,7 @@ export function generateMap(params: MapParams): GeneratedMap {
   applyClimate(map, params);
   applyInsolation(map, params);
   const hydro = applyHydrology(map, params, { useMapRunoff: true });
-  const waterfalls = markWaterfalls(map, params.riverMinFlow);
+  const waterfalls = markWaterfalls(map);
   applyShorelines(map, params);
   applySoil(map, params, slope);
   applyGeology(map, params, rng.fork('geology'), fields, islands);

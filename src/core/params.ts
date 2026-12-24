@@ -55,7 +55,7 @@ export interface MapParams {
   precipitationMm: number;
   /** Latitude of the map centre (°N), for the sun's height and day length. */
   latitudeDeg: number;
-  /** Flow (m³/s) from which surface water counts as a river (an obstacle; floodplains, waterfalls). Smaller streams are drawn too. */
+  /** Flow (m³/s) from which surface water counts as a river (an obstacle; floodplains). Smaller streams are drawn too. */
   riverMinFlow: number;
   /**
    * How deep the water table lies: depth below ground = factor × (drop to the
