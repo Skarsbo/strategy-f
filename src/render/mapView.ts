@@ -5,6 +5,7 @@ import { hexCorners, hexToPixel, mapHalfExtent, SQRT3, sizeForWidth } from '../c
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
 import type { LandValueId, LandValues } from '../core/people/land';
+import { relativeSpeed, type Reach, type Travel, type TravelMode } from '../core/people/travel';
 import type { ResourceId, Resources } from '../core/resources';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../core/wildlife';
 import {
@@ -17,6 +18,8 @@ import {
   rainColor,
   sunColor,
   abundanceColor,
+  reachColor,
+  speedColor,
   shade,
   temperatureColor,
   waterColor,
@@ -31,8 +34,8 @@ import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources' | 'land';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources', 'land'];
+export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources' | 'land' | 'travel';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources', 'land', 'travel'];
 
 export interface Bounds {
   minX: number;
@@ -67,6 +70,11 @@ export class MapView {
   private richness: Float32Array | null = null;
   private land: LandValues | null = null;
   private landValue: LandValueId = 'farm';
+  private travel: Travel | null = null;
+  private travelMode: TravelMode = 'foot';
+  private reach: Reach | null = null;
+  /** The way shown on the map: tile centres. */
+  private way: number[] = [];
   /** Fine heightmap and its picture, for the fine relief mode. */
   private fine: FineTerrain | null = null;
   private fineSprite: Sprite | null = null;
@@ -239,6 +247,22 @@ export class MapView {
     if (this.map && this.mode === 'land') this.drawTerrain();
   }
 
+  /**
+   * Travel to show in the travel mode: how fast one gets along, or how far from
+   * a starting tile once there is a reach. Redraws; the travel must be up to date.
+   */
+  setTravel(travel: Travel | null, mode: TravelMode, reach: Reach | null, redraw = true): void {
+    this.travel = travel;
+    this.travelMode = mode;
+    this.reach = reach;
+    if (redraw && this.map && this.mode === 'travel') this.drawTerrain();
+  }
+
+  /** Tiles of a way to draw with the highlight, from the start on (empty: none). */
+  setWay(tiles: number[]): void {
+    this.way = tiles;
+  }
+
   get currentSpecies(): SpeciesId {
     return this.species;
   }
@@ -267,9 +291,20 @@ export class MapView {
   /** Outline one tile (or none, with -1). `pixel` = world units per screen pixel. */
   setHighlight(index: number, pixel: number): void {
     const g = this.highlight;
+    const map = this.map;
     g.clear();
-    if (!this.map || index < 0) return;
-    const { x, y } = hexToPixel(this.map.q[index]!, this.map.r[index]!, this.size);
+    if (!map) return;
+    if (this.way.length) {
+      const at = this.way.map((i) => hexToPixel(map.q[i]!, map.r[i]!, this.size));
+      for (const [width, color] of [[5, 0x14202f], [2.5, 0xffffff]] as const) {
+        g.moveTo(at[0]!.x, at[0]!.y);
+        for (const p of at) g.lineTo(p.x, p.y);
+        g.stroke({ width: width * pixel, color, cap: 'round', join: 'round' });
+      }
+      g.circle(at[0]!.x, at[0]!.y, 6 * pixel).fill(0xffffff).stroke({ width: 2 * pixel, color: 0x14202f });
+    }
+    if (index < 0) return;
+    const { x, y } = hexToPixel(map.q[index]!, map.r[index]!, this.size);
     g.poly(hexCorners(x, y, this.size)).stroke({ width: 2 * pixel, color: 0xffffff, alpha: 0.9 });
   }
 
@@ -323,6 +358,10 @@ export class MapView {
     const map = this.map!;
     const sim = this.season;
     const land = this.mode === 'land' ? this.land : null;
+    if (this.mode === 'travel' && this.travel) {
+      const c = this.travelColor(this.travel, i);
+      return this.shading && !map.isWater(i) ? shade(c, this.relief[i]!) : c;
+    }
     if (this.wildDensity || this.richness || land) {
       const rel = land
         ? land.relative(this.landValue, i)
@@ -368,10 +407,27 @@ export class MapView {
       case 'wildlife':
       case 'resources':
       case 'land':
+      case 'travel':
       case 'natural':
         // Vegetation colour (this week's), with a little of the altitude tint so the land isn't flat patches.
         return lerpColor(vegetationColor(map, sim, i), landColor(map.ground[i]!), 0.25);
     }
+  }
+
+  /** Travel mode: days from the start, or without one how fast one gets along, over a muted map. */
+  private travelColor(travel: Travel, i: number): number {
+    const base = this.mutedColor(i);
+    if (this.reach) {
+      const c = reachColor(this.reach.days[i]!);
+      return c === null ? base : lerpColor(base, c, 0.85);
+    }
+    const kmh = travel.speed(this.travelMode, i);
+    return kmh > 0 ? lerpColor(base, speedColor(relativeSpeed(this.travelMode, kmh)), 0.85) : base;
+  }
+
+  private mutedColor(i: number): number {
+    const map = this.map!;
+    return map.isWater(i) ? lerpColor(waterColor(map.depth(i)), 0x8a929a, 0.55) : lerpColor(landColor(map.ground[i]!), 0xa0a0a0, 0.6);
   }
 
   /**
@@ -379,8 +435,7 @@ export class MapView {
    * best habitat), a resource's richness or what the land gives, 0–1, over a muted map.
    */
   private abundanceOverlay(i: number, rel: number): number {
-    const map = this.map!;
-    const base = map.isWater(i) ? lerpColor(waterColor(map.depth(i)), 0x8a929a, 0.55) : lerpColor(landColor(map.ground[i]!), 0xa0a0a0, 0.6);
+    const base = this.mutedColor(i);
     if (rel <= 0.005) return base;
     return lerpColor(base, abundanceColor(rel), 0.5 + 0.5 * Math.min(1, rel / 0.2));
   }
@@ -404,6 +459,7 @@ export class MapView {
     this.relief = new Float32Array(map.count);
     for (let i = 0; i < map.count; i++) this.relief[i] = map.isWater(i) ? 1 : hillshade(map, i, this.tileKm);
     this.season = null;
+    this.way = [];
     this.riverPaths = new Rivers(map, s, this.tileKm, edges);
     this.riverPaths.setShores(this.shores.lines);
     this.drawTerrain();

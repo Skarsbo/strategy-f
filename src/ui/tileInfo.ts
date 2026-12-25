@@ -7,13 +7,15 @@ import type { FineTerrain } from '../core/gen/fineTerrain';
 import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type Resources } from '../core/resources';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
 import { FARM_REACH_KM, HAY_PER_COW_T, siteLabel, type LandValues } from '../core/people/land';
-import { cap, fmtC, fmtDepth, fmtFlow, fmtIce, fmtM, fmtMm, fmtPct } from './format';
+import { type Reach, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
+import { REACH_BANDS } from '../render/palette';
+import { cap, fmtC, fmtDepth, fmtFlow, fmtHours, fmtIce, fmtM, fmtMm, fmtPct } from './format';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources' | 'land';
+export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources' | 'land' | 'travel';
 
-/** The info boxes, in order; keys 1–6 toggle them. */
+/** The info boxes, in order; keys 1–7 toggle them. */
 export const INFO_BOXES: readonly { id: InfoId; title: string }[] = [
   { id: 'terrain', title: 'Terrain' },
   { id: 'water', title: 'Water' },
@@ -21,6 +23,7 @@ export const INFO_BOXES: readonly { id: InfoId; title: string }[] = [
   { id: 'wildlife', title: 'Wildlife' },
   { id: 'resources', title: 'Resources' },
   { id: 'land', title: 'Land use' },
+  { id: 'travel', title: 'Travel' },
 ];
 
 /** What the boxes describe: a tile of a map, with the season and wildlife if there are any. */
@@ -32,12 +35,22 @@ export interface TileContext {
   wildlife: Wildlife | null;
   resources: Resources | null;
   land: LandValues | null;
+  travel: TravelContext | null;
   /** The fine heightmap, once built. */
   fine: FineTerrain | null;
 }
 
-/** A box line: a label and value, a subheading, or a line of text. */
-type Row = [string, string] | { heading: string } | { text: string; muted?: boolean };
+export interface TravelContext {
+  travel: Travel;
+  mode: TravelMode;
+  /** Whether the map shows travel, so tapping sets a start and a goal. */
+  choosing: boolean;
+  /** How far one gets from the start, once chosen. */
+  reach: Reach | null;
+}
+
+/** A box line: a label and value, a subheading, a line of text, a colour scale, or short texts side by side. */
+type Row = [string, string] | { heading: string } | { text: string; muted?: boolean } | { legend: readonly { label: string; color: number }[] } | { cells: string[] };
 
 const STORAGE_KEY = 'strategy.info';
 
@@ -49,7 +62,7 @@ export class TileInfo {
   private readonly boxes = $<HTMLDivElement>('info-boxes');
   private readonly buttons = new Map<InfoId, HTMLButtonElement>();
   private open: InfoId | null;
-  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, land: null, fine: null };
+  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, land: null, travel: null, fine: null };
   private readonly touch = window.matchMedia('(pointer: coarse)').matches;
 
   constructor() {
@@ -80,6 +93,11 @@ export class TileInfo {
       // Private browsing: just don't remember.
     }
     this.render();
+  }
+
+  /** Opens this box, unless it is open already. */
+  openBox(id: InfoId): void {
+    if (this.open !== id) this.toggle(id);
   }
 
   show(ctx: TileContext): void {
@@ -115,6 +133,8 @@ export class TileInfo {
         return resourceRows(map, i, this.ctx.resources, this.ctx.wildlife);
       case 'land':
         return landRows(map, i, this.ctx.land);
+      case 'travel':
+        return travelRows(map, i, this.ctx.travel, this.ctx.season, this.touch);
     }
   }
 }
@@ -143,6 +163,25 @@ function box(id: InfoId, title: string, rows: Row[]): HTMLElement {
       const dd = document.createElement('dd');
       dd.textContent = row[1];
       dl.append(dt, dd);
+    } else if ('legend' in row) {
+      const div = document.createElement('div');
+      div.className = 'legend';
+      for (const { label, color } of row.legend) {
+        const item = document.createElement('span');
+        item.style.borderTopColor = `#${color.toString(16).padStart(6, '0')}`;
+        item.textContent = label;
+        div.append(item);
+      }
+      dl.append(div);
+    } else if ('cells' in row) {
+      const div = document.createElement('div');
+      div.className = 'cells';
+      for (const text of row.cells) {
+        const item = document.createElement('span');
+        item.textContent = text;
+        div.append(item);
+      }
+      dl.append(div);
     } else {
       const div = document.createElement('div');
       if ('heading' in row) {
@@ -334,6 +373,70 @@ function landRows(map: HexMap, i: number, land: LandValues | null): Row[] {
   if (fishing) wild.push(['Fishing and shore', fishing]);
   if (wild.length) rows.push({ heading: 'Wild food, each year' }, ...wild);
   if (!rows.length) rows.push({ text: 'Nothing of use.', muted: true });
+  return rows;
+}
+
+/** The neighbours laid out as on the map (index into DIRECTIONS). */
+const AROUND = [
+  [
+    { d: 2, name: 'NW' },
+    { d: 1, name: 'NE' },
+  ],
+  [
+    { d: 3, name: 'W' },
+    { d: 0, name: 'E' },
+  ],
+  [
+    { d: 4, name: 'SW' },
+    { d: 5, name: 'SE' },
+  ],
+];
+
+/** The way from the start, if one is chosen; the going here; and the time to each neighbouring tile. */
+function travelRows(map: HexMap, i: number, ctx: TravelContext | null, season: SeasonSim | null, touch: boolean): Row[] {
+  if (!ctx) return [];
+  const { travel, mode, reach } = ctx;
+  travel.setSeason(season);
+  const rows: Row[] = [];
+  const act = touch ? 'Tap' : 'Click';
+  if (reach) {
+    if (i !== reach.from) {
+      const days = reach.days[i]!;
+      if (days === Infinity) rows.push(['From the start', 'over a week, or no way']);
+      else {
+        const way = travel.route(reach, i);
+        const hours = travel.hoursPerDay(mode);
+        rows.push(['From the start', days < 1 ? `${fmtHours(days * hours)} of a ${Math.round(hours)} h day` : `${days.toFixed(1)} days`]);
+        const walked = way.filter((s) => s.onFoot).length;
+        const km = `${Math.round((way.length - 1) * travel.tileKm)} km`;
+        rows.push(['Way', walked > 0 && walked < way.length ? `${km}, last ${Math.round(walked * travel.tileKm)} on foot` : km]);
+      }
+    }
+    rows.push({ legend: REACH_BANDS });
+    rows.push({ text: i === reach.from ? `${act} another tile to see the way there.` : `${act} the start to remove it.`, muted: true });
+  } else if (ctx.choosing) rows.push({ text: `${act} a tile to start from it.`, muted: true });
+
+  rows.push({ heading: 'Here' });
+  const going = travel.going(i);
+  if (map.isWater(i)) rows.push(travel.iceShare(i) < 0.05 ? { text: 'Open water.' } : ['Ice', going > 0 ? 'bears people' : 'not safe to walk on']);
+  if (going > 0) rows.push(['Walking', `${fmtPct(going)} of path speed`]);
+  const snow = travel.snowM(i);
+  if (snow >= 0.01 && (going > 0 || !map.isWater(i))) rows.push(['Snow', fmtDepth(snow)]);
+  const ford = travel.fordHours(i);
+  if (ford >= 0.05) rows.push([ford > 1 ? 'River, by raft' : ford > 0.25 ? 'River, hard to wade' : 'Stream to wade', fmtHours(ford)]);
+
+  rows.push({ heading: `To the next tile, ${TRAVEL_MODE_BY_ID[mode].name}` });
+  for (const row of AROUND) {
+    rows.push({
+      cells: row.map(({ d, name }) => {
+        const j = map.neighbors[i * 6 + d]!;
+        const h = travel.hours(mode, i, d);
+        if (j < 0 || h === Infinity) return `${name} –`;
+        const rise = Math.round(map.surface(j) - map.surface(i));
+        return `${name} ${fmtHours(h)}${Math.abs(rise) >= 10 ? ` ${rise > 0 ? '↑' : '↓'}${Math.abs(rise)} m` : ''}`;
+      }),
+    });
+  }
   return rows;
 }
 

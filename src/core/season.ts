@@ -95,7 +95,7 @@ interface State {
   year: number;
   week: number;
   snow: Float32Array;
-  lakeIceIndex: Float32Array;
+  freezing: Float32Array;
   seaIceIndex: Float32Array;
   soilWater: Float32Array;
   groundwater: Float32Array;
@@ -118,6 +118,11 @@ export class SeasonSim {
   readonly snowCover: Float32Array;
   /** Share of a lake under ice, 0–1. */
   readonly lakeIce: Float32Array;
+  /**
+   * Freezing degree-days still in the ground, streams and lakes (°C·days, up to
+   * 250; thaws undo them faster): how hard bogs and rivers are frozen. 0 at sea.
+   */
+  readonly freezing: Float32Array;
   /** Share of a sea tile under ice, 0–1. */
   readonly seaIce: Float32Array;
   /** River and stream flow out of each tile this week (m³/s). */
@@ -142,7 +147,6 @@ export class SeasonSim {
   private readonly order: Int32Array;
   private readonly toM3s: number;
   private readonly groundwater: Float32Array;
-  private readonly lakeIceIndex: Float32Array;
   private readonly seaIceIndex: Float32Array;
   private readonly seaFreeze: Float32Array;
   private readonly grid: WeatherGrid;
@@ -173,7 +177,7 @@ export class SeasonSim {
     this.growth = new Float32Array(n);
     this.chill = new Float32Array(n);
     this.groundwater = new Float32Array(n);
-    this.lakeIceIndex = new Float32Array(n);
+    this.freezing = new Float32Array(n);
     this.toM3s = HexMap.tileAreaM2(p.tileSizeKm) / 1000 / (7 * 86400);
 
     this.lakeDepthFactor = new Float32Array(n);
@@ -304,6 +308,8 @@ export class SeasonSim {
       this.growth[i] = this.growth[i]! + degreeDays(t - GROWTH_BASE_C);
       if (afterMidsummer) this.chill[i] = this.chill[i]! + degreeDays(CHILL_BASE_C - t);
 
+      this.freezing[i] = Math.max(0, Math.min(250, this.freezing[i]! + degreeDays(-t) - 2.5 * pdd));
+
       // Water: soil first, then groundwater, which feeds the rivers.
       const pet = (Math.max(0, 300 + 45 * t) / WEEKS_PER_YEAR) * (snow > 0 ? 0.2 : 1);
       let excess = 0;
@@ -318,13 +324,8 @@ export class SeasonSim {
         this.lakeIce[i] = 0;
       } else {
         // Lakes: rain and melt in, evaporation out (none under ice); ice from freezing degree-days.
-        const iceIndex = Math.max(
-          0,
-          Math.min(250, this.lakeIceIndex[i]! + degreeDays(-t) - 2.5 * pdd),
-        );
-        this.lakeIceIndex[i] = iceIndex;
         const freeze = LAKE_FREEZE_DEGREE_DAYS * this.lakeDepthFactor[i]!;
-        this.lakeIce[i] = smoothstep(freeze * 0.6, freeze * 1.6, iceIndex);
+        this.lakeIce[i] = smoothstep(freeze * 0.6, freeze * 1.6, this.freezing[i]!);
         excess = Math.max(0, rain + melt - pet * (1 - this.lakeIce[i]!));
         this.soilWater[i] = SOIL_CAPACITY_MM;
       }
@@ -348,7 +349,7 @@ export class SeasonSim {
       year: this.year,
       week: this.week,
       snow: this.snow.slice(),
-      lakeIceIndex: this.lakeIceIndex.slice(),
+      freezing: this.freezing.slice(),
       seaIceIndex: this.seaIceIndex.slice(),
       soilWater: this.soilWater.slice(),
       groundwater: this.groundwater.slice(),
@@ -361,7 +362,7 @@ export class SeasonSim {
     this.year = s.year;
     this.week = s.week;
     this.snow.set(s.snow);
-    this.lakeIceIndex.set(s.lakeIceIndex);
+    this.freezing.set(s.freezing);
     this.seaIceIndex.set(s.seaIceIndex);
     this.soilWater.set(s.soilWater);
     this.groundwater.set(s.groundwater);

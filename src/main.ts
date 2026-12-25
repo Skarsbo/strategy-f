@@ -8,6 +8,7 @@ import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
 import type { FineTerrain } from './core/gen/fineTerrain';
 import { buildFineMap } from './core/gen/fineWater';
 import { LAND_VALUE_BY_ID, type LandValueId, LandValues } from './core/people/land';
+import { type Reach, Travel, TRAVEL_MODE_BY_ID, type TravelMode } from './core/people/travel';
 import { RESOURCE_BY_ID, type ResourceId, Resources } from './core/resources';
 import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
@@ -50,11 +51,40 @@ async function main() {
     return current.map.indexOf(h.q, h.r);
   };
 
+  // Travel mode: the first tile chosen is the start, the next one the goal.
+  let travel: Travel | null = null;
+  let travelMode: TravelMode = 'foot';
+  let travelStart = -1;
+  let reach: Reach | null = null;
+  /** Work out how far one gets, after a change of start, means, week or map. */
+  const updateTravel = (redraw = true, mode = view.currentMode) => {
+    if (!travel || mode !== 'travel') return;
+    travel.setSeason(season);
+    reach = travelStart >= 0 ? travel.reach(travelMode, travelStart) : null;
+    view.setTravel(travel, travelMode, reach, redraw);
+  };
+  const chooseTile = (idx: number) => {
+    if (idx < 0) return;
+    if (travelStart < 0) travelStart = pinned = idx;
+    else if (idx === travelStart) travelStart = pinned = -1;
+    else {
+      pinned = idx === pinned ? travelStart : idx;
+      updateHover();
+      return;
+    }
+    if (current) setParam('from', travelStart < 0 ? null : tileParam(current.map, travelStart));
+    updateTravel();
+    updateHover();
+  };
+
   const info = new TileInfo();
   const updateHover = () => {
     const idx = hoverScreen ? tileAt(hoverScreen) : pinned;
     hovered = idx;
     view.setScale(camera.scale);
+    const showsWay = view.currentMode === 'travel' && reach !== null;
+    const way = showsWay && idx >= 0 && idx !== reach!.from ? travel!.route(reach!, idx).map((s) => s.tile) : [];
+    view.setWay(way.length ? way : showsWay ? [reach!.from] : []);
     view.setHighlight(idx, 1 / camera.scale);
     info.show({
       map: current?.map ?? null,
@@ -64,6 +94,7 @@ async function main() {
       wildlife,
       resources,
       land,
+      travel: travel && { travel, mode: travelMode, choosing: view.currentMode === 'travel', reach: view.currentMode === 'travel' ? reach : null },
       fine,
     });
   };
@@ -83,7 +114,9 @@ async function main() {
       view.setFineTerrain(fine);
       updateHover();
     }
+    updateTravel(false, mode);
     view.setMode(mode);
+    updateHover();
   };
   let resources: Resources | null = null;
   let land: LandValues | null = null;
@@ -101,6 +134,7 @@ async function main() {
   const showSeason = () => {
     if (season) timeBar.show(season.year, Math.max(0, season.shownWeek));
     else timeBar.show(null, SUMMER_WEEK);
+    updateTravel(false);
     view.seasonChanged();
     updateHover();
   };
@@ -169,6 +203,9 @@ async function main() {
     wildlife = new Wildlife(current.map, params);
     resources = new Resources(current.map, params);
     land = new LandValues(current.map, params, wildlife);
+    travel = new Travel(current.map, params);
+    travelStart = -1;
+    reach = null;
     pinned = -1;
     play(false);
     season = null;
@@ -179,6 +216,7 @@ async function main() {
     view.setWildlife(wildlife);
     view.setResources(resources);
     view.setLand(land);
+    view.setTravel(travel, travelMode, null);
     camera.setBounds(view.bounds(), params.tileSizeKm);
     camera.fit();
     panel.setInputs(s);
@@ -189,6 +227,7 @@ async function main() {
       OVERRIDES.filter((o) => o.key in overrides).map((o) => `${o.param} ${overrides[o.key]}`),
     );
     updateHover();
+    setParam('from', null);
     setParam('seed', s.seed);
     setParam('size', String(s.tilesAcross));
   };
@@ -198,6 +237,7 @@ async function main() {
     onRandomSeed: () => generate({ seed: randomSeed(), tilesAcross: current?.params.tilesAcross ?? DEFAULT_PARAMS.tilesAcross }),
     onModeChange: (mode) => {
       showMode(mode as MapMode);
+      if (mode === 'travel') info.openBox('travel');
       setParam('mode', mode);
     },
     onSpeciesChange: (id) => {
@@ -211,6 +251,12 @@ async function main() {
     onLandValueChange: (id) => {
       view.setLandValue(id as LandValueId);
       setParam('land', id);
+    },
+    onTravelModeChange: (id) => {
+      travelMode = id as TravelMode;
+      updateTravel();
+      updateHover();
+      setParam('travel', id);
     },
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
@@ -228,8 +274,15 @@ async function main() {
     },
     onTap: (p) => {
       const idx = tileAt(p);
+      if (view.currentMode === 'travel') {
+        chooseTile(idx);
+        return;
+      }
       pinned = idx === pinned ? -1 : idx;
       updateHover();
+    },
+    onClick: (p) => {
+      if (view.currentMode === 'travel') chooseTile(tileAt(p));
     },
     onViewChange: updateHover,
   });
@@ -286,6 +339,7 @@ async function main() {
       case '4':
       case '5':
       case '6':
+      case '7':
         info.toggle(INFO_BOXES[Number(e.key) - 1]!.id);
         break;
       case 'Home':
@@ -295,6 +349,8 @@ async function main() {
     }
   });
 
+  const from = q.get('from');
+  const to = q.get('to');
   generate({ seed: q.get('seed') || randomSeed(), tilesAcross: numberParam(q, 'size') ?? DEFAULT_PARAMS.tilesAcross });
   const week = q.get('week');
   if (week !== null && Number.isFinite(Number(week))) {
@@ -316,10 +372,20 @@ async function main() {
     view.setLandValue(landValue as LandValueId);
     panel.setLandValue(landValue);
   }
+  const means = q.get('travel');
+  if (means && means in TRAVEL_MODE_BY_ID) {
+    travelMode = means as TravelMode;
+    panel.setTravelMode(means);
+  }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {
     showMode(mode as MapMode);
     panel.setMode(mode);
+  }
+  if (view.currentMode === 'travel' && current) {
+    info.openBox('travel');
+    chooseTile(readTile(current, from));
+    if (travelStart >= 0) chooseTile(readTile(current, to));
   }
   if (q.get('ice') === '1') {
     view.setIceVisible(true);
@@ -378,13 +444,25 @@ function numberParam(q: URLSearchParams, key: string): number | null {
   return v !== null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null;
 }
 
+/** A tile in the address, as "q,r". */
+function tileParam(map: GeneratedMap['map'], i: number): string {
+  return `${map.q[i]},${map.r[i]}`;
+}
+
+/** The tile named in the address, or -1. */
+function readTile(gen: GeneratedMap, value: string | null): number {
+  const m = /^(-?\d+),(-?\d+)$/.exec(value ?? '');
+  return m ? gen.map.indexOf(Number(m[1]), Number(m[2])) : -1;
+}
+
 /** The typical-summer view corresponds to about this week (mid-July). */
 const SUMMER_WEEK = 28;
 
-/** Remember a setting in the address. */
-function setParam(key: string, value: string): void {
+/** Remember a setting in the address (null: forget it). */
+function setParam(key: string, value: string | null): void {
   const url = new URL(location.href);
-  url.searchParams.set(key, value);
+  if (value === null) url.searchParams.delete(key);
+  else url.searchParams.set(key, value);
   history.replaceState(null, '', url);
 }
 

@@ -132,6 +132,36 @@ const ABUNDANCE: readonly Stop[] = [
   [1, 0x7d1c1c],
 ];
 
+/** Travel speed, 0 (hardly passable) to 1 (as good as it gets by that means). */
+const SPEED: readonly Stop[] = [
+  [0, 0x6e1423],
+  [0.2, 0xc8452f],
+  [0.4, 0xeaa04a],
+  [0.6, 0xf0e08a],
+  [0.8, 0x86c06a],
+  [1, 0x2c8a57],
+];
+
+export function speedColor(relative: number): number {
+  return sample(SPEED, relative);
+}
+
+/** How far one gets: tiles reached within this many days, nearest first. */
+export const REACH_BANDS: readonly { days: number; label: string; color: number }[] = [
+  { days: 0.5, label: '½ day', color: 0xfff3a3 },
+  { days: 1, label: '1 day', color: 0xfdbf4f },
+  { days: 2, label: '2 days', color: 0xf27d3d },
+  { days: 3, label: '3', color: 0xd13f55 },
+  { days: 4, label: '4', color: 0x9c2c7c },
+  { days: 5, label: '5', color: 0x64328f },
+  { days: 7, label: '7', color: 0x383a8a },
+];
+
+export function reachColor(days: number): number | null {
+  for (const b of REACH_BANDS) if (days <= b.days) return b.color;
+  return null;
+}
+
 export function abundanceColor(relative: number): number {
   return sample(ABUNDANCE, relative);
 }

@@ -28,6 +28,10 @@ const week = opt('week', null);
 const species = opt('species', null);
 const resource = opt('resource', null);
 const land = opt('land', null);
+// --travel M: means of travel in the travel mode (foot, ski, horse, boat, ship); --from Q,R and --to Q,R choose tiles.
+const travel = opt('travel', null);
+const from = opt('from', null);
+const to = opt('to', null);
 // --params K=V&K=V: further URL parameters (e.g. temp=2&swing=12; temp, swing, rain, cool, kyr
 // change the game's fixed climate and ice age).
 const extra = opt('params', null);
@@ -58,10 +62,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${land !== null ? `&land=${land}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${land !== null ? `&land=${land}` : ''}${travel !== null ? `&travel=${travel}` : ''}${from !== null ? `&from=${from}` : ''}${to !== null ? `&to=${to}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
   await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${land !== null ? `-${land}` : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${land !== null ? `-${land}` : ''}${travel !== null ? `-${travel}` : ''}${from !== null ? '-from' : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 
@@ -95,7 +99,7 @@ try {
     await touchEv('touchEnd', []);
     await log('drag');
 
-    // Tap: inspect the tile under the finger.
+    // Tap: inspect the tile under the finger. (A tall info box may cover the middle of the screen.)
     await page.touchscreen.tap(195, 422);
     await page.waitForTimeout(400); // longer than the double-tap window
     await log('tap');
@@ -122,7 +126,7 @@ try {
     // Tap the info toggles: only one box is open at a time, and tapping it again closes it.
     const pressed = () => page.evaluate(() =>
       [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', ') || 'none');
-    for (const id of ['climate', 'climate', 'resources', 'land']) {
+    for (const id of ['climate', 'climate', 'resources', 'land', 'travel']) {
       await page.tap(`#info-${id}`);
       await page.waitForTimeout(50);
       console.log(`tap ${id.padEnd(9)}`, await pressed());

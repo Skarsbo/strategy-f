@@ -298,6 +298,32 @@ body {
   padding-top: 3px;
 }
 
+/* Short texts in even columns. */
+.info-box .cells {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 8px;
+}
+
+/* Coloured bars over their labels, side by side. */
+.info-box .legend {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 2px;
+  margin: 3px 0;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.info-box .legend span {
+  flex: 1 1 auto;
+  border-top: 7px solid;
+  padding-top: 1px;
+  white-space: nowrap;
+}
+
 .info-box dl > .sub:first-child {
   margin-top: 0;
   border-top: 0;

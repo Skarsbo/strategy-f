@@ -1,6 +1,7 @@
 import type { MapStats } from '../core/gen';
 import { DEFAULT_PARAMS } from '../core/params';
 import { LAND_VALUE_BY_ID, LAND_VALUE_GROUPS, LAND_VALUES, type LandValueId } from '../core/people/land';
+import { TRAVEL_MODE_BY_ID, TRAVEL_MODES, type TravelMode } from '../core/people/travel';
 import { RESOURCE_BY_ID, RESOURCE_GROUPS, RESOURCES, type ResourceId } from '../core/resources';
 import { SPECIES, SPECIES_BY_ID, SPECIES_GROUPS, type SpeciesId } from '../core/wildlife';
 import { cap, fmtM, plural } from './format';
@@ -20,6 +21,7 @@ export interface PanelCallbacks {
   onSpeciesChange(id: string): void;
   onResourceChange(id: string): void;
   onLandValueChange(id: string): void;
+  onTravelModeChange(id: string): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
@@ -40,6 +42,9 @@ export class Panel {
   private land = $<HTMLSelectElement>('land');
   private landLabel = $<HTMLLabelElement>('land-label');
   private landNote = $<HTMLDivElement>('land-note');
+  private travel = $<HTMLSelectElement>('travel');
+  private travelLabel = $<HTMLLabelElement>('travel-label');
+  private travelNote = $<HTMLDivElement>('travel-note');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -91,6 +96,12 @@ export class Panel {
       cb.onLandValueChange(this.land.value);
     });
     this.setLandValue('farm');
+    for (const m of TRAVEL_MODES) this.travel.append(new Option(cap(m.name), m.id));
+    this.travel.addEventListener('change', () => {
+      this.showModeOptions();
+      cb.onTravelModeChange(this.travel.value);
+    });
+    this.setTravelMode('foot');
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -148,8 +159,13 @@ export class Panel {
     this.showModeOptions();
   }
 
+  setTravelMode(id: string): void {
+    this.travel.value = id;
+    this.showModeOptions();
+  }
+
   /**
-   * The menu that goes with the wildlife, resources and land use modes, with a
+   * The menu that goes with the wildlife, resources, land use and travel modes, with a
    * note on what the shown one is to people (and where a species goes in the year).
    */
   private showModeOptions(): void {
@@ -169,6 +185,10 @@ export class Panel {
     const value = LAND_VALUE_BY_ID[this.land.value as LandValueId];
     this.landNote.hidden = mode !== 'land' || !value;
     if (value) this.landNote.textContent = value.note;
+    this.travelLabel.hidden = mode !== 'travel';
+    const travel = TRAVEL_MODE_BY_ID[this.travel.value as TravelMode];
+    this.travelNote.hidden = mode !== 'travel' || !travel;
+    if (travel) this.travelNote.textContent = travel.note;
   }
 
   setGridChecked(on: boolean): void {

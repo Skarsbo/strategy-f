@@ -35,6 +35,12 @@ export function fmtDepth(m: number): string {
   return m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(1)} m`;
 }
 
+/** A stretch of time: "25 min", "2.5 h", "14 h". */
+export function fmtHours(h: number): string {
+  if (h < 0.96) return `${Math.max(1, Math.round(h * 60))} min`;
+  return `${h < 9.95 ? h.toFixed(1).replace('.0', '') : Math.round(h)} h`;
+}
+
 export function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }

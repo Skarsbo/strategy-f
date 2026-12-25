@@ -129,7 +129,7 @@ Map help bottom right.
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
 | 8 | Web deployment: GitHub Pages via Actions on every push to main (https://skarsbo.github.io/strategy-f/) | done |
 | 9 | Desktop packaging (Electron or Tauri) | todo |
-| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | step A done |
+| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | steps A, B done |
 
 ## Glaciation model (`src/core/gen/glaciation.ts`)
 
@@ -156,7 +156,7 @@ settles water into the carved landscape.
   change them for testing (`cool`, `kyr`).
 - **Mass balance:** ice gain or loss per year = 0.007 × (ice surface − ice-age snowline), capped at +2 m/yr.
   Taken at the ice surface, so thick ice gathers more snow.
-- **Wind-blown snow (on trial, to be judged by the user):** the rain model of the present climate (`precipitationOver`),
+- **Wind-blown snow (judged by the user and kept):** the rain model of the present climate (`precipitationOver`),
   run over the land and ice before each flow pass and smoothed over 5 km, gives the snowfall relative to the land's
   average (geometric mean, so ice cover stays about the same; within ×/÷ 3). The snowline is 300 m lower per doubling
   (`iceSnowlinePerDoublingM`; `?snow=0` turns it off) and the +2 m/yr cap scales with it. So ice reaches further
@@ -493,8 +493,8 @@ better farm site → iron, boats, summer pastures → children and new ships sta
 **Steps** (each can be tried on the phone)
 - **A. What the land gives (done, `land.ts`; see below):** grain, hay, grazing, wood, fish and game per tile and year; shelter and fresh water at
   landing places; map modes for them and for overall farm value.
-- **B. Travel:** days to cross each tile edge on foot (slope, forest, bog, rivers, snow, ice) and by boat; tap a tile to
-  see how far one gets in a day.
+- **B. Travel (done, `travel.ts`; see below):** time to cross each tile edge on foot, on skis, on horseback, by rowing
+  boat and by ship, week by week; tap a tile to see how far one gets in a day.
 - **C. The first ship:** ~30 people choose a landing place, camp, scout, fish and gather week by week; stores, hunger,
   deaths. People on the map, a People box and a log of events.
 - **D. The first farms:** site choice, houses, livestock, hay, clearing, fields; the group lasts for years.
@@ -516,6 +516,37 @@ its own menu, *Land use* info box, key 6). Rough figures for small, unimproved b
 - *Landing places:* coast with little open water around (mean fetch over 12 directions, the windward side counting more),
   low ground and a stream. *Farm sites:* geometric mean of fields, hay within 2 km, wild food within 5 km and wood, ×
   fresh water, so being short of one thing makes a poor site. Not yet counted: neighbours, travel, clearing.
+
+**Step B, travel** (`Travel`; map mode *Travel* with a menu of means, *Travel* info box, key 7). `hours(mode, i, d)` is the
+time from tile i to its neighbour in direction d (uphill ≠ downhill; Infinity: no way); `reach` finds the quickest ways
+from a tile up to 7 days out (~10–40 ms), `route` the way to one tile. The map shows the speed everywhere until a start
+is tapped, then days from it; a second tap shows the way. `setSeason` takes the week's snow, ice, river flow and daylight;
+without seasons it is a typical summer. In the address: `mode=travel&travel=foot|ski|horse|boat|ship&from=q,r&to=q,r`.
+- *Slope:* Tobler's hiking function (6 km/h × e^(−3.5·|s + 0.05|), 5 km/h on the level). GPS studies find gentler slopes
+  slow people less than Tobler says (Campbell et al. 2019, Wood et al. 2023), but they are day hikers on the move;
+  Naismith's rule for whole days is close to Tobler, so Tobler stays. Its sharp peak at −3° is unrealistic, and the slope
+  between tile centres hides the ups and downs between them: the pace is averaged over a spread of slopes (soil,
+  relief). Over 16° (1/3.5; measured 14–18°) people zigzag; over 45° on average is a cliff. Crossing a hillside
+  sideways: −0.73 % per degree (Wood et al.).
+- *Ground,* as a share of path speed: steppe 0.95, grassland 0.9, tundra 0.8, dry pine woods 0.8, heath 0.7, forest 0.65,
+  birch thickets 0.55, bog 0.5 (0.85 frozen), rock less. My judgement within these bounds: equal effort (Soule & Goldman
+  1972: brush 1.2–1.5, swamp 1.8, speed ∝ 1/√) gives 0.96–0.78, a very soft swamp (3.5) 0.56; timed walks off paths
+  average 0.67 (Campbell et al. 2024); Tobler used 0.6.
+- *Snow on foot:* effort 0.0005z³ + 0.0001z² + 0.1072z + 1.26 for a sinking depth z cm (Richmond et al. 2019), z = half the
+  settled snow, at most 30 cm: 30 cm of snow halves the speed, 60 cm leaves a quarter. *Skis:* 6 km/h on the level from
+  30 cm of snow, less between trees (estimate; no daily distances found for old skis).
+- *Rivers:* waded up to 5 m³/s (≤ 15 min), with difficulty to 17 (1 h; there depth × speed passes the safe 0.93 m²/s at a
+  width of 4.5 m × √flow), by raft beyond (2.5 h). Half of the crossing on entering a river tile, half on leaving it, none
+  along the river. Spring floods, and ice on rivers, lakes, bogs and sea, follow the week (`SeasonSim.freezing`).
+- *Rowing boat:* 5.5 km/h, slower far from land and never over 15 km out; may be dragged over low necks of land or left on the
+  shore to walk on (but not found again further along). The rivers are nearly all too steep to row. *Ship:* 9 km/h with
+  the prevailing wind, 4 against it, sea only. *Horse:* 7 km/h, led on rough or steep ground.
+- *A day:* 8 h on foot, on skis or rowing, 7 riding, 12 sailing; at most daylight + 1 h.
+- *Result, from good landing places in summer (median):* 24 km a day on foot, 26–28 on horseback, 42 rowing, 90–97 sailing; in
+  February 10–22 on foot, 29 on skis. For comparison, on medieval roads 30–40 km on foot, 50 riding, 70–80 by sledge in
+  winter (Västmanland museum); a day's row was six sea miles (vikur), ~45–65 km; a small longship made 50 nautical miles
+  in 12 h.
+- *Not counted yet:* paths, heavy loads, sledges, bad weather, waiting for wind, sailing at night, getting lost.
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
 about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:

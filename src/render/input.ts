@@ -10,6 +10,8 @@ export interface InputCallbacks {
   onHover(screen: ScreenPoint | null): void;
   /** A short touch without movement: inspect what is under it. */
   onTap(screen: ScreenPoint): void;
+  /** A left click with the mouse. */
+  onClick(screen: ScreenPoint): void;
   /** The view changed (pan or zoom). */
   onViewChange(): void;
 }
@@ -25,7 +27,7 @@ const DOUBLE_TAP_SLOP = 30;
 /**
  * Map navigation.
  *
- * Mouse: hold the middle button and drag to pan, wheel to zoom toward the cursor.
+ * Mouse: hold the middle button and drag to pan, wheel to zoom toward the cursor, left click to choose a tile.
  * Touch: one finger drags to pan, two fingers pinch to zoom (and pan with their
  * midpoint), tap to inspect a tile, double-tap to zoom in.
  */
@@ -158,6 +160,10 @@ export function attachNavigation(el: HTMLElement, camera: Camera, cb: InputCallb
   // Long-press menus would interrupt gestures.
   const onContextMenu = (e: Event) => e.preventDefault();
 
+  const onClick = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse') cb.onClick(local(e));
+  };
+
   const listeners: [string, EventListener, AddEventListenerOptions?][] = [
     ['pointerdown', onPointerDown as EventListener],
     ['pointermove', onPointerMove as EventListener],
@@ -168,6 +174,7 @@ export function attachNavigation(el: HTMLElement, camera: Camera, cb: InputCallb
     ['auxclick', onAuxClick as EventListener],
     ['pointerleave', onLeave as EventListener],
     ['contextmenu', onContextMenu],
+    ['click', onClick as EventListener],
   ];
   for (const [type, fn, opts] of listeners) el.addEventListener(type, fn, opts);
   return () => {
