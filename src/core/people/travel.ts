@@ -11,8 +11,8 @@ import { type SeasonSim, snowDepthM, WEEKS_PER_YEAR } from '../season';
  * How long it takes to get from a tile to its neighbour, by different means,
  * and so how far people get in a number of days.
  *
- * There are no paths yet: everybody walks through the wild. On foot the speed
- * is Tobler's hiking function for the slope, times how good the ground is to
+ * People walk through the wild, or on the paths and roads they have made
+ * (`setRoads`). On foot the speed is Tobler's hiking function for the slope, times how good the ground is to
  * walk on (1 = a path). The slope between two tile centres 1 km apart hides the
  * ups and downs between them, so the pace is averaged over a spread of slopes
  * around it; that also rounds off the sharp peak Tobler's function has and
@@ -225,6 +225,24 @@ export function fordHours(flow: number): number {
 const ICE_BEARS = 0.9;
 const ICE_STOPS_BOATS = 0.3;
 
+// ---- Paths and roads ---------------------------------------------------------
+
+/** Trodden path, bridleway, cart road: how good they are to walk on, whatever the ground beneath. */
+export type RoadLevel = 0 | 1 | 2 | 3;
+export const ROAD_NAMES = ['no path', 'path', 'bridleway', 'cart road'] as const;
+const ROAD_GOING = [0, 0.85, 0.95, 1] as const;
+/** From this level on, streams are bridged and big rivers have a ferry. */
+export const BRIDGED_LEVEL = 2;
+/** Rivers up to this (m³/s; some 25 m wide) get a bridge of timber. */
+export const BRIDGE_FLOW = 30;
+const BRIDGE_H = 0.02;
+const FERRY_H = 0.5;
+
+/** The edge between tile i and its neighbour j in direction d has one number, from whichever side one looks. */
+export function edgeId(i: number, j: number, d: number): number {
+  return d < 3 ? 3 * i + d : 3 * j + d - 3;
+}
+
 // ---- Boats ------------------------------------------------------------------
 
 /** Rowing all day (km/h, 3 knots): a day's row was six sea miles (vikur), 45–65 km. */
@@ -306,6 +324,8 @@ export class Travel {
   /** Hours to cross the tile's river. */
   private readonly ford: Float32Array;
   private readonly horseFord: Float32Array;
+  /** The road along each edge (edgeId), once there are any. */
+  private roads: Uint8Array | null = null;
   private daylight = 24;
   /** The week the land's state was last worked out for. */
   private shown: { sim: SeasonSim | null; week: number } | null = null;
@@ -349,6 +369,22 @@ export class Travel {
   /** Distance between neighbouring tiles (km). */
   get tileKm(): number {
     return this.p.tileSizeKm;
+  }
+
+  /** Another one for the same land, in a typical summer and without roads. */
+  untouched(): Travel {
+    return new Travel(this.map, this.p);
+  }
+
+  /** The paths and roads there are now (level by edgeId), or null for none. */
+  setRoads(level: Uint8Array | null): void {
+    this.roads = level;
+  }
+
+  /** The road from tile i to its neighbour in direction d. */
+  road(i: number, d: number): RoadLevel {
+    const j = this.map.neighbors[i * 6 + d]!;
+    return this.roads && j >= 0 ? (this.roads[edgeId(i, j, d)] as RoadLevel) : 0;
   }
 
   /** Take the snow, ice, rivers and daylight of the week the simulation shows; with null, a typical summer. */
@@ -435,17 +471,18 @@ export class Travel {
   /**
    * Hours from tile i to its neighbour in direction d (DIRECTIONS order);
    * Infinity where this means of travel can't go. Uphill takes longer than down.
+   * `road`: as if there were such a road; by default the one there is.
    */
-  hours(mode: TravelMode, i: number, d: number): number {
+  hours(mode: TravelMode, i: number, d: number, road: RoadLevel = this.road(i, d)): number {
     const j = this.map.neighbors[i * 6 + d]!;
     if (j < 0) return Infinity;
     switch (mode) {
       case 'foot':
-        return this.footHours(i, j, d);
+        return this.footHours(i, j, d, road);
       case 'ski':
-        return Math.min(this.skiHours(i, j), this.footHours(i, j, d));
+        return Math.min(this.skiHours(i, j), this.footHours(i, j, d, road));
       case 'horse':
-        return this.horseHours(i, j, d);
+        return this.horseHours(i, j, d, road);
       case 'boat':
         return this.boatHours(i, j);
       case 'ship':
@@ -458,17 +495,27 @@ export class Travel {
   }
 
   /** Crossing the rivers of both tiles by half each, unless the way follows the river. */
-  private crossing(ford: Float32Array, i: number, j: number): number {
+  private crossing(ford: Float32Array, i: number, j: number, road: RoadLevel = 0): number {
     if (this.map.downstream[i] === j || this.map.downstream[j] === i) return 0;
+    if (road >= BRIDGED_LEVEL) return (this.bridged(ford, i) + this.bridged(ford, j)) / 2;
     return (ford[i]! + ford[j]!) / 2;
   }
 
-  private footHours(i: number, j: number, d: number): number {
-    const a = this.footGoing[i]!;
-    const b = this.footGoing[j]!;
+  private bridged(ford: Float32Array, i: number): number {
+    return Math.min(ford[i]!, this.map.flow[i]! <= BRIDGE_FLOW ? BRIDGE_H : FERRY_H);
+  }
+
+  /** How good the ground is on a road through this tile; the snow on it is half trodden down. */
+  private onRoad(going: number, i: number, road: RoadLevel): number {
+    return road === 0 || going <= 0 ? going : Math.max(going, ROAD_GOING[road] * (this.season ? snowGoing(this.snowM(i) / 2) : 1));
+  }
+
+  private footHours(i: number, j: number, d: number, road: RoadLevel = this.road(i, d)): number {
+    const a = this.onRoad(this.footGoing[i]!, i, road);
+    const b = this.onRoad(this.footGoing[j]!, j, road);
     const slope = this.rise(i, j);
     if (a <= 0 || b <= 0 || Math.abs(slope) > CLIFF_SLOPE) return Infinity;
-    return this.p.tileSizeKm * this.walk.at(slope, (this.uneven[i]! + this.uneven[j]!) / 2) * 0.5 * (1 / a + 1 / b) * this.sideSlope(i, j, d) + this.crossing(this.ford, i, j);
+    return this.p.tileSizeKm * this.walk.at(slope, (this.uneven[i]! + this.uneven[j]!) / 2) * 0.5 * (1 / a + 1 / b) * (road >= BRIDGED_LEVEL ? 1 : this.sideSlope(i, j, d)) + this.crossing(this.ford, i, j, road);
   }
 
   /** How much longer it takes because the ground falls off to one side. */
@@ -487,17 +534,17 @@ export class Travel {
     return this.p.tileSizeKm * this.skiing.at(slope, (this.uneven[i]! + this.uneven[j]!) / 2) * 0.5 * (1 / a + 1 / b) + this.crossing(this.ford, i, j);
   }
 
-  private horseHours(i: number, j: number, d: number): number {
+  private horseHours(i: number, j: number, d: number, road: RoadLevel): number {
     const slope = this.rise(i, j);
-    const la = this.leadGoing[i]!;
-    const lb = this.leadGoing[j]!;
+    const la = this.onRoad(this.leadGoing[i]!, i, road);
+    const lb = this.onRoad(this.leadGoing[j]!, j, road);
     if (la <= 0 || lb <= 0 || Math.abs(slope) > HORSE_STEEP) return Infinity;
-    const crossing = this.crossing(this.horseFord, i, j);
+    const crossing = this.crossing(this.horseFord, i, j, road);
     const uneven = (this.uneven[i]! + this.uneven[j]!) / 2;
-    const pace = this.p.tileSizeKm * this.walk.at(slope, uneven) * this.sideSlope(i, j, d);
-    const lead = pace * 0.5 * (1 / (la * this.footGoing[i]!) + 1 / (lb * this.footGoing[j]!));
-    const ra = this.rideGoing[i]!;
-    const rb = this.rideGoing[j]!;
+    const pace = this.p.tileSizeKm * this.walk.at(slope, uneven) * (road >= BRIDGED_LEVEL ? 1 : this.sideSlope(i, j, d));
+    const lead = pace * 0.5 * (1 / (la * this.onRoad(this.footGoing[i]!, i, road)) + 1 / (lb * this.onRoad(this.footGoing[j]!, j, road)));
+    const ra = this.onRoad(this.rideGoing[i]!, i, road);
+    const rb = this.onRoad(this.rideGoing[j]!, j, road);
     // Hills slow a rider as they do a walker.
     const ride = ra > 0 && rb > 0 ? pace * (toblerKmh(0) / HORSE_KMH) * 0.5 * (1 / ra + 1 / rb) : Infinity;
     return Math.min(lead, ride) + crossing;

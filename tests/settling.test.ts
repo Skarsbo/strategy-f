@@ -1,12 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { generateMap } from '../src/core/gen';
+import { hexDistance } from '../src/core/hex';
 import { DRY, OCEAN } from '../src/core/map';
+import { GOOD_INDEX, type GoodId, GOODS } from '../src/core/people/goods';
 import type { MapParams } from '../src/core/params';
+import type { Farm } from '../src/core/people/farms';
 import { LandValues } from '../src/core/people/land';
 import { ADULT_AGE, ageOf, needKcal, shipload } from '../src/core/people/person';
 import type { SettlingOptions, SettlingState } from '../src/core/people/settling';
 import { forEachWithin } from '../src/core/neighbourhood';
-import { Travel } from '../src/core/people/travel';
+import { Resources } from '../src/core/resources';
+import type { TradeState } from '../src/core/people/trade';
+import { edgeId, Travel } from '../src/core/people/travel';
 import { createRng } from '../src/core/rng';
 import { WEEKS_PER_YEAR } from '../src/core/season';
 import { Wildlife } from '../src/core/wildlife';
@@ -18,7 +23,8 @@ function island(params: MapParams) {
   const wildlife = new Wildlife(map, params);
   const land = new LandValues(map, params, wildlife);
   const travel = new Travel(map, params);
-  return { map, wildlife, land, world: (o: SettlingOptions = {}) => new World(map, params, land, wildlife, travel, o) };
+  const resources = new Resources(map, params);
+  return { map, wildlife, land, resources, travel, world: (o: SettlingOptions = {}) => new World(map, params, land, wildlife, travel, resources, o) };
 }
 
 const real = island(GAME_PARAMS);
@@ -36,12 +42,11 @@ function live(w: World, weeks: number, look: (s: SettlingState) => void) {
 }
 
 describe('the first ship', () => {
-  it('brings families and single people, named and fit for work', () => {
+  it('brings families and single people fit for work', () => {
     for (let k = 0; k < 20; k++) {
       const people = shipload(createRng(`ship ${k}`), 70, 0);
       expect(people.length).toBeGreaterThanOrEqual(27);
       expect(people.length).toBeLessThanOrEqual(33);
-      expect(new Set(people.map((p) => p.name)).size).toBe(people.length);
       const grown = people.filter((p) => ageOf(p, 70) >= ADULT_AGE);
       expect(grown.length).toBeGreaterThan(people.length / 2.5);
       for (const p of people) {
@@ -95,7 +100,7 @@ describe('the first ship', () => {
         expect(v).toBeGreaterThanOrEqual(0);
         expect(Number.isFinite(v)).toBe(true);
       }
-      for (const p of s.people) {
+      for (const p of w.people.settlers) {
         expect(p.reserve).toBeGreaterThan(0);
         expect(p.reserve).toBeLessThanOrEqual(1);
         // Out at sea to fish, or somewhere on land.
@@ -127,16 +132,18 @@ describe('the first ship', () => {
 
 describe('a late ship with little food', () => {
   it('has a much harder winter than one that comes in May', () => {
-    // Three groups each, on different shores: cold tents, hunger and illness in the first half year.
+    // Five groups each, on different shores: cold tents, hunger and illness in the first half year.
+    const islands = ['strategy', 'b', 'c', 'd', 'e'].map((seed) => island({ ...GAME_PARAMS, seed }));
     const hardship = (o: SettlingOptions) => {
       let lean = 0;
       let deaths = 0;
-      for (const seed of ['strategy', 'b', 'c']) {
-        const w = island({ ...GAME_PARAMS, seed }).world(o);
+      for (const { world } of islands) {
+        const w = world(o);
         live(w, WEEKS_PER_YEAR + 15, (s) => {
-          if (s.camp && s.people.length) lean += s.people.reduce((a, p) => a + 1 - p.reserve, 0) / s.people.length;
+          if (s.camp && s.people.length) lean += w.people.settlers.reduce((a, p) => a + 1 - p.reserve, 0) / s.people.length;
         });
         deaths += w.people.state.dead.length;
+        w.end();
       }
       return { lean, deaths };
     };
@@ -144,7 +151,7 @@ describe('a late ship with little food', () => {
     const november = hardship({ arrivalWeek: 44, provisionDays: 10 });
     expect(november.deaths).toBeGreaterThan(may.deaths);
     expect(november.lean).toBeGreaterThan(may.lean);
-  }, 60000);
+  }, 90000);
 });
 
 describe('the farms', () => {
@@ -240,6 +247,97 @@ describe('the farms', () => {
       expect(f.hayFree[i]!).toBeGreaterThan(-0.01);
       expect(f.cleared[i]!).toBeLessThan(90);
     }
+  });
+});
+
+describe('trade and roads', () => {
+  // Seventy years on, the coasts are full of farms.
+  let trade: TradeState;
+  let farms: readonly Farm[];
+  beforeAll(() => {
+    const w = real.world();
+    w.advanceYears(69);
+    ({ trade, farms } = w.people.state.farming!);
+    w.end();
+  }, 60000);
+
+  it('have meeting places within reach of the farms, some way apart', () => {
+    expect(trade.places.length).toBeGreaterThan(30);
+    expect(trade.places.length).toBeLessThan(farms.length / 12);
+    expect(new Set(trade.places.map((p) => p.name)).size).toBe(trade.places.length);
+    for (const p of trade.places) expect(map.waterBody[p.tile]).toBe(DRY);
+    for (const a of trade.places) for (const b of trade.places) if (a !== b) expect(hexDistance({ q: map.q[a.tile]!, r: map.r[a.tile]! }, { q: map.q[b.tile]!, r: map.r[b.tile]! })).toBeGreaterThan(2);
+    const placeById = new Map(trade.places.map((p) => [p.id, p]));
+    const away = farms.map((f) => {
+      const p = placeById.get(trade.placeOf[f.tile]!)!;
+      return hexDistance({ q: map.q[f.tile]!, r: map.r[f.tile]! }, { q: map.q[p.tile]!, r: map.r[p.tile]! });
+    }).sort((a, b) => a - b);
+    expect(away[Math.floor(away.length / 2)]!).toBeLessThan(7);
+    expect(away[Math.floor(0.95 * away.length)]!).toBeLessThan(18);
+  });
+
+  it('move goods without losing any, from those who have them to those who lack them', () => {
+    GOODS.forEach((good, g) => {
+      const net = new Map(trade.places.map((p) => [p.id, 0]));
+      for (const l of trade.links) {
+        const kg = l.there[g]! - l.back[g]!;
+        expect(l.there[g]!).toBeGreaterThanOrEqual(0);
+        expect(l.back[g]!).toBeGreaterThanOrEqual(0);
+        net.set(l.a, net.get(l.a)! - kg);
+        net.set(l.b, net.get(l.b)! + kg);
+      }
+      for (const p of trade.places) {
+        expect(Math.abs(net.get(p.id)! - (p.bought[g]! - p.sold[g]!))).toBeLessThan(1);
+        // What the land doesn't have can't be sold.
+        if (['iron', 'salt', 'tar', 'pots', 'stones', 'timber'].includes(good.id)) expect(p.sold[g]!).toBeLessThanOrEqual(p.offer[g]! + 1);
+      }
+    });
+    const traded = (id: GoodId) => trade.places.reduce((a, p) => a + p.bought[GOOD_INDEX[id]]!, 0);
+    for (const id of ['grain', 'cloth', 'tools', 'iron', 'salt', 'stones'] as const) expect(traded(id), id).toBeGreaterThan(100);
+    // Needs are met by a reasonable amount of work: clothes, tools and all.
+    for (const p of trade.places) {
+      expect(p.upkeep).toBeGreaterThan(8);
+      expect(p.upkeep).toBeLessThan(40);
+    }
+  });
+
+  it('wear roads on land, joined up, where the way is easy and much used', () => {
+    const level = (i: number, d: number) => {
+      const j = map.neighbors[i * 6 + d]!;
+      return j < 0 ? 0 : trade.road[edgeId(i, j, d)]!;
+    };
+    let ends = 0;
+    let tiles = 0;
+    const homes = new Set([...farms.map((f) => f.tile), ...trade.places.map((p) => p.tile)]);
+    for (let i = 0; i < map.count; i++) {
+      const at = [0, 1, 2, 3, 4, 5].map((d) => level(i, d));
+      if (!at.some((l) => l > 0)) continue;
+      expect(map.waterBody[i]).toBe(DRY);
+      tiles++;
+      // A road doesn't end in the middle of nowhere, except at the shore or where it has begun to grow over.
+      if (at.filter((l) => l > 0).length === 1 && !homes.has(i) && !map.hasNeighbour(i, (j) => map.isWater(j))) ends++;
+    }
+    expect(tiles).toBeGreaterThan(500);
+    expect(ends / tiles).toBeLessThan(0.05);
+    const [paths, bridleways, roads] = trade.km;
+    expect(bridleways + roads).toBeGreaterThan(80);
+    expect(bridleways + roads).toBeLessThan(paths);
+  });
+
+  it('make travelling quicker', () => {
+    const { travel } = real;
+    travel.setSeason(null);
+    const from = [...trade.places].sort((a, b) => b.people - a.people)[0]!.tile;
+    const wild = travel.reach('foot', from, 2).days;
+    travel.setRoads(trade.road);
+    const roads = travel.reach('foot', from, 2).days;
+    travel.setRoads(null);
+    let quicker = 0;
+    for (let i = 0; i < map.count; i++) {
+      expect(roads[i]!).toBeLessThanOrEqual(wild[i]! + 1e-6);
+      if (roads[i]! < 0.95 * wild[i]!) quicker++;
+    }
+    expect(quicker).toBeGreaterThan(20);
   });
 });
 

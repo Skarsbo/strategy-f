@@ -8,10 +8,12 @@ import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
 import { FARM_REACH_KM, HAY_PER_COW_T, siteLabel, type LandValues } from '../core/people/land';
 import { type Farm, type FarmingState, Farms } from '../core/people/farms';
-import { ADULT_AGE, SMALL_CHILD_AGE, TASK_NAMES, type Task } from '../core/people/person';
+import { GOODS } from '../core/people/goods';
+import { ADULT_AGE, describe, SMALL_CHILD_AGE, TASK_NAMES, type Task } from '../core/people/person';
 import type { EventKind, Settling } from '../core/people/settling';
+import { type Place, Trade, type TradeState } from '../core/people/trade';
 import { FOOD_SOURCE_NAMES, type FoodSource } from '../core/people/wildFood';
-import { type Reach, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
+import { BRIDGE_FLOW, BRIDGED_LEVEL, type Reach, ROAD_NAMES, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
 import { REACH_BANDS } from '../render/palette';
 import { cap, fmtC, fmtDepth, fmtFlow, fmtHours, fmtIce, fmtM, fmtMm, fmtPct, plural } from './format';
 
@@ -438,10 +440,14 @@ function travelRows(map: HexMap, i: number, ctx: TravelContext | null, season: S
   const going = travel.going(i);
   if (map.isWater(i)) rows.push(travel.iceShare(i) < 0.05 ? { text: 'Open water.' } : ['Ice', going > 0 ? 'bears people' : 'not safe to walk on']);
   if (going > 0) rows.push(['Walking', `${fmtPct(going)} of path speed`]);
+  let road = 0;
+  for (let d = 0; d < 6; d++) road = Math.max(road, travel.road(i, d));
+  if (road > 0) rows.push(['Road', cap(ROAD_NAMES[road]!)]);
   const snow = travel.snowM(i);
   if (snow >= 0.01 && (going > 0 || !map.isWater(i))) rows.push(['Snow', fmtDepth(snow)]);
   const ford = travel.fordHours(i);
-  if (ford >= 0.05) rows.push([ford > 1 ? 'River, by raft' : ford > 0.25 ? 'River, hard to wade' : 'Stream to wade', fmtHours(ford)]);
+  if (ford >= 0.05 && road >= BRIDGED_LEVEL) rows.push(['River', map.flow[i]! <= BRIDGE_FLOW ? 'bridge' : 'ferry']);
+  else if (ford >= 0.05) rows.push([ford > 1 ? 'River, by raft' : ford > 0.25 ? 'River, hard to wade' : 'Stream to wade', fmtHours(ford)]);
 
   rows.push({ heading: `To the next tile, ${TRAVEL_MODE_BY_ID[mode].name}` });
   for (const row of AROUND) {
@@ -482,11 +488,11 @@ function peopleRows(i: number, settling: Settling | null, touch: boolean): Row[]
     const huts = Math.floor(camp.huts);
     rows.push({ cells: [`Food: ${days} days`, `Firewood: ${camp.wood.toFixed(1)} t`] });
     rows.push({ cells: [huts >= people.length ? 'Huts for all' : huts ? `Huts for ${huts}` : 'In tents', plural(camp.boats, 'rowing boat')] });
-    const weak = people.filter((p) => p.reserve < 0.6).length;
+    const weak = settling.settlers.filter((p) => p.reserve < 0.6).length;
     if (weak) rows.push(['Weak from hunger', String(weak)]);
 
     const doing = new Map<Task, number>();
-    for (const p of people) if (settling.age(p) >= SMALL_CHILD_AGE && p.task !== 'child') doing.set(p.task, (doing.get(p.task) ?? 0) + 1);
+    for (const p of settling.settlers) if (settling.age(p) >= SMALL_CHILD_AGE && p.task !== 'child') doing.set(p.task, (doing.get(p.task) ?? 0) + 1);
     const tasks = [...doing].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n} ${TASK_NAMES[t]}`);
     const need = 7 * settling.dailyNeed();
     const caught = (Object.entries(camp.caught) as [FoodSource, number][]).filter(([, m]) => m > 0.02 * need).sort((a, b) => b[1] - a[1]);
@@ -496,10 +502,10 @@ function peopleRows(i: number, settling: Settling | null, touch: boolean): Row[]
   }
 
   if (s.farming && people.length) rows.push(...farmingRows(s.farming, settling, i));
-  const here = i >= 0 && !s.farming ? people.filter((p) => p.tile === i) : [];
+  const here = i >= 0 ? settling.settlers.filter((p) => p.tile === i) : [];
   if (here.length && camp) {
     rows.push({ heading: i === camp.tile ? 'In the camp' : 'Here' });
-    const who = here.map((p) => `${p.name} (${Math.floor(settling.age(p))})`);
+    const who = here.map((p) => describe(p, settling.now));
     rows.push({ text: i === camp.tile ? who.join(', ') : here.map((p, k) => `${who[k]}, ${TASK_NAMES[p.task]}`).join('; ') });
   } else if (i >= 0 && !s.known[i]) rows.push({ text: 'Nobody has seen this place yet.', muted: true });
 
@@ -513,7 +519,7 @@ function peopleRows(i: number, settling: Settling | null, touch: boolean): Row[]
 
 /** The farms on the island, and those in the tile. */
 function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[] {
-  const { farms, years } = farming;
+  const { farms, years, trade } = farming;
   let herd = 0;
   let hungry = 0;
   for (const f of farms) {
@@ -524,6 +530,8 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   const last = years.at(-1);
   if (last) rows.push({ text: `Last year: ${last.born} born, ${last.died} died${last.came ? `, ${last.came} came by ship` : ''}.` });
   if (hungry) rows.push({ text: `${plural(hungry, 'farm')} short of food this winter.` });
+  const [, bridleways, roads] = trade.km;
+  if (trade.places.length > 1) rows.push({ text: `${trade.places.length} meeting places, ${Math.round(bridleways + roads).toLocaleString()} km of roads.` });
   if (settling.weekOfYear !== null) rows.push({ text: `Now: ${Farms.season(settling.weekOfYear)}.`, muted: true });
   if (i < 0) return rows;
 
@@ -532,14 +540,47 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   for (const f of here) rows.push({ text: farmText(f, settling) });
   const { cleared, ploughed } = farming;
   if (cleared[i]! > 0.5) rows.push({ text: `Cleared here: ${Math.round(ploughed[i]!)} ha of fields, ${Math.round(cleared[i]! - ploughed[i]!)} ha of meadow.`, muted: true });
+  const place = Trade.placeAt(trade, i);
+  if (place) rows.push(...placeRows(place, trade, i));
   return rows;
+}
+
+/** The district a tile belongs to: what it has, what it sells, and what it must get from elsewhere. */
+function placeRows(p: Place, trade: TradeState, i: number): Row[] {
+  const rows: Row[] = [{ heading: i === p.tile ? `${p.name}, meeting place` : `The district of ${p.name}` }];
+  rows.push({ text: `${plural(p.farms, 'farm')} with ${p.people.toLocaleString()} people.` });
+  const own: string[] = [];
+  const sells: [string, number][] = [];
+  const buys: [string, number][] = [];
+  const lacks: string[] = [];
+  GOODS.forEach((good, g) => {
+    const need = p.need[g]!;
+    const [bought, sold] = [p.bought[g]!, p.sold[g]!];
+    if (sold > Math.max(5, 0.03 * need)) sells.push([`${good.name} ${fmtKg(sold)}`, sold * good.days]);
+    if (need < 1) return;
+    const from = trade.places.find((q) => q.id === p.from[g]);
+    if (bought > 0.05 * need) buys.push([`${good.name} ${fmtKg(bought)}${from ? ` (${from.name})` : ''}`, bought * good.days]);
+    else if (p.made[g]! >= 0.9 * need) own.push(good.name);
+    if (Math.min(p.made[g]! - sold, need) + bought < 0.75 * need) lacks.push(good.name);
+  });
+  const list = (of: [string, number][]) => of.sort((a, b) => b[1] - a[1]).map(([t]) => t).join(', ');
+  if (own.length) rows.push({ text: `Enough of its own: ${own.join(', ')}.` });
+  if (sells.length) rows.push({ text: `Sells: ${list(sells)}.` });
+  if (buys.length) rows.push({ text: `Buys: ${list(buys)}.` });
+  if (lacks.length) rows.push({ text: `Has too little: ${lacks.join(', ')}.` });
+  return rows;
+}
+
+/** An amount of goods in a year. */
+function fmtKg(kg: number): string {
+  return kg >= 950 ? `${(kg / 1000).toFixed(kg < 9500 ? 1 : 0)} t` : `${kg < 20 ? Math.round(kg) : Math.round(kg / 10) * 10} kg`;
 }
 
 function farmText(f: Farm, settling: Settling): string {
   const people = settling.state.people.filter((p) => p.household === f.id);
   const head = people.find((p) => p.id === f.head);
   const sum = (k: 'field' | 'meadow') => f.plots.reduce((a, p) => a + p[k], 0);
-  return `${head?.name ?? 'Nobody'}${head ? ` (${Math.floor(settling.age(head))})` : ''}: ${people.length} people since year ${f.founded}, ${plural(Math.round(f.herd), 'cow')}, ${sum('field').toFixed(1)} ha of barley, ${Math.round(sum('meadow'))} ha of cleared meadow${f.hunger > 0.05 ? '; short of food' : ''}.`;
+  return `${head ? `Run by ${describe(head, settling.now)}` : 'Nobody in charge'}: ${people.length} people since year ${f.founded}, ${plural(Math.round(f.herd), 'cow')}, ${sum('field').toFixed(1)} ha of barley, ${Math.round(sum('meadow'))} ha of cleared meadow${f.hunger > 0.05 ? '; short of food' : ''}.`;
 }
 
 /** An amount of hay (t), and the cows it keeps over the winter. */

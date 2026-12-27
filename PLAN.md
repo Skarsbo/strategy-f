@@ -473,7 +473,9 @@ simulated as **individuals**, so there can be solitary trappers and explorers; r
 thousands and it is too slow.
 
 **Model**
-- **Person:** sex, age, parents, partner, household, tile, health, skills, temperament (bold, solitary…), current task.
+- **Person:** sex, age, parents, partner, household, last birth and tile: what decides how families and farms go on. No names.
+  Only the ~30 first settlers also have skills, temperament, health and a task (`Settler`), dropped when the camp breaks up,
+  since what people do on farms is worked out for the whole farm. Craftsmen and traders will need a trade once there are towns.
 - **Household:** members, home, shared stores (food by kind, hay, firewood, iron, furs) and livestock. It works out
   what is needed most; each member takes the task that suits need, skill, age and temperament. Lone people are
   households of one. Nobody is created as a "trapper": it is what a solitary, skilled hunter ends up doing.
@@ -499,11 +501,11 @@ better farm site → iron, boats, summer pastures → children and new ships sta
   deaths. People on the map, a People box and a log of events.
 - **D. Farms and generations (done, `farms.ts`; see below):** site choice, livestock, hay, clearing, fields; births, marriage, new
   farms, more ships; whole years at a time, so the island fills up in half a minute.
-- **E. Paths and roads:** people walk to neighbours, church or thing, mills and harbours along the easiest ways (`Travel`); the
-  ways most used become paths, then roads, with fords, ferries and bridges.
-- **F. Trade, crafts and towns:** surplus (dried fish, butter, furs, iron, timber, soapstone) against grain and goods from ships; markets
-  where most ways meet a good harbour; craftsmen and traders settle there and towns grow. Also iron and charcoal,
-  summer pastures, fishing stations, trappers and their huts.
+- **E. Goods, trade and roads (done, `goods.ts`, `trade.ts`, `roads.ts`; see below):** what each district has and lacks, where the rest comes from, meeting
+  places, and the paths, roads and boat routes that people and goods wear.
+- **F. Towns:** people who live by crafts and trade rather than a farm (smiths where iron and customers meet, weavers, shipwrights,
+  merchants), settling where most goods and ways meet a good harbour. Trade with ships from abroad. Fishing stations, summer pastures,
+  trappers and their huts.
 - **G. Balance** on several seeds against the targets below.
 
 **Step A, what the land gives** (`LandValues`, worked out once from the untouched land, ~120 ms; map mode *Land use* with
@@ -549,7 +551,7 @@ without seasons it is a typical summer. In the address: `mode=travel&travel=foot
   February 10–22 on foot, 29 on skis. For comparison, on medieval roads 30–40 km on foot, 50 riding, 70–80 by sledge in
   winter (Västmanland museum); a day's row was six sea miles (vikur), ~45–65 km; a small longship made 50 nautical miles
   in 12 h.
-- *Not counted yet:* paths, heavy loads, sledges, bad weather, waiting for wind, sailing at night, getting lost.
+- *Not counted yet:* sledges, bad weather, waiting for wind, sailing at night, getting lost.
 
 **Step C, the first ship** (`Settling`, stepped by `World` together with seasons and wildlife; map mode *People* shows the land
 they know, the rest dark; *People* info box, key 8, with numbers, stores, work, events and who is in the tile). Playing
@@ -593,24 +595,57 @@ year (weeks 17, 28, 39, 51), so `World.advanceYears` can skip the weeks, with th
   what could be cleared), fields, wild food not yet taken by others, wood, water, and woods and pasture shared with
   neighbours within 1 km (80 ha each; same tile counts triple; at most 3 farms a tile). The nearer the better: half as good 30 km away (12 km from a
   landing place). Judged ±10 %. Only known land; what is known grows by 3 km a year inland, 10 km along the coast.
-- *A farm's year:* 270 days of work for a grown person, less housework; hay 4.5 days/t, a cow 11 days, barley 35 days/ha, clearing
+- *A farm's year:* 270 days of work for a grown person, less housework; goods from step E, hay 4.5 days/t, a cow 11 days, barley 35 days/ha, clearing
   55 days/ha of dense forest. A cow gives 400 Mcal a year; barley as in step A less seed (180 kg/ha) and 15 %, on no more than the manure
   allows (0.6 ha a cow). Fish and game cover what is missing, falling as the grounds fill up. Days left over go to
   clearing (at most 2 ha a year) until an average year gives 1.3 times what they need. Summers are the seasons' own weather.
-  Those with food to spare help the hungry within ~8 km; three lean years and they look for a better place.
+  Three lean years and they look for a better place.
 - *Lives:* a wife in her twenties has a child about every 2½ years (0.8 a year once 1.2 years have passed; less with age and
   hunger); deaths by age as in step C, 1 % of births, hunger. Couples marry within 30–60 km if there is a farm to take over,
   parents who need an heir, or a site for a new farm; otherwise they wait. Single people move to farms short of hands.
 - *Ships:* none for two years, then up to 2.2 a year as word spreads (~10 years), falling when good free sites run out.
-- *Result (four seeds):* ~60 people in year 6, 800–1,100 in 20, 3,000–4,000 in 40, 7,500–9,000 in 60 on ~1,500 farms, about 70 % of them within 3 km of
+- *Result (four seeds, before step E; now about 8,000 in year 60, 23,000–33,000 in 100 and 30,000–58,000 in 140, two seeds):* ~60 people in year 6, 800–1,100 in 20, 3,000–4,000 in 40, 7,500–9,000 in 60 on ~1,500 farms, about 70 % of them within 3 km of
   the sea; then up the valleys and round the lakes. Ships stop around year 85–100, when the good land is taken; growth then slows. In year 140
   there are 32,000–56,000 people on 7,000–9,000 farms, 2.5–4 per km², and two of the seeds still grow over 1 % a year; births ~47 and deaths 34–43 per 1000, and a third of the farms short of food in
   an ordinary year.
 - *Checks:* a farm has 5 people, 6–7 cows, 2 ha of barley and 12 ha of cleared meadow. Iceland had about 4,500 farms by 1096 and Norway some
   450,000 people around 1300 (rough estimates, seen only in search results). **All the work days, milk, seed and birth figures above are my own estimates**: searches for them found nothing usable. The full island
-  is probably too crowded and too hungry; to be balanced in step G.
+  is probably too crowded and too hungry; to be balanced in step G. With step E it still grows after year 140 (41,000–69,000 in year 180), mostly as farms with 10 people.
 - *Not counted yet:* fallow and forest growing back on abandoned land, slash-and-burn, summer pastures, renting and rank
   (all farms are equal), epidemics, farms' hunting doesn't touch the animals of the *Wildlife* map.
+
+**Step E, goods, trade and roads** (`Trade`, run by `Farms` after each harvest). In the People mode a menu shows farms and roads, all goods, or
+one good (`&goods=salt`, `all`): green places sell it, orange ones buy. The People box tells what the tile's district has enough of, sells, buys (and from where)
+and lacks. Roads, places and boat routes show on all maps; the Travel mode uses the roads.
+- *Goods* (`GOODS`; need a person and year, best days of work a kg): grain, butter/cheese/meat and dried fish (they want at least 25, 20 and 6 % of
+  their diet of each); wool cloth 2 kg, 3.5 d; iron tools 0.6 kg, 1.2 d + 1.3 kg of iron at 2.5 d; salt 2.5 kg, 0.25 d; timber and fuel 1500 kg,
+  0.0015 d; tar 1 kg, 0.4 d; pots 0.8 kg, 0.5 d; querns and whetstones 1.2 kg, 0.25 d. Food comes from the farms' own harvests, wool from
+  their sheep (22 % of the livestock in dense forest, 77 % in open country), the rest from the *Resources* layers within 4 hours of the
+  district's meeting place: iron from bogs and lakes with wood for charcoal, salt from open coasts with fuel, pots of soapstone or (poorer) clay, tar from pine,
+  stones from schist, timber from growth or peat. Not used yet: copper, flint, furs, hides.
+- *Meeting places:* the first is the old landing. Where about nine farms lie far from any (1.3–3 hours, sooner in districts
+  with over 40 farms) they get one of their own, by the shore, fresh water, ploughable ground and existing ways. Every tile belongs to the one that is quickest to reach.
+- *Exchange:* each district buys from where making + carriage costs least; makers serve their own first; sold out → the next seller.
+  What costs over about 3–20 times the best price they do without. Carriage a tonne-hour: 4 man-hours by packhorse, 1.6 by cart (on cart roads), 1.4 by boat, plus 2 for each
+  loading, and 6 % of the goods' worth for every day on the way. So timber goes nowhere, stones and tools across the island, and most goods
+  by boat. Prices are in days of work; buyers pay with what they make themselves, which isn't followed. The cost of all these goods
+  (14–25 days a person and year) is taken from the farms' working days. Smiths work cheaper where many live and iron is near, so ~10–20 districts forge for all.
+- *Hunger:* those with food to spare send it to the hungry through the same network (replaces step D's help within 8 km).
+- *Ways:* every other year the easiest ways to and between the meeting places are found (Dijkstra from all places at once, for people by time, for goods by work),
+  and the journeys counted: 20 errands a farm, visits between neighbouring places, goods in loads of 100 kg. Use wears a path (from 10 journeys a year), a bridleway
+  (150: streams bridged, ferries over rivers above 30 m³/s) and a cart road (600); below 40 % of that they grow over. Better
+  ways are quicker and draw more traffic, so it gathers into few roads.
+- *Result (seed strategy, year 100):* 23,000 people, 140 meeting places of ~35 farms, ~3,500 km of paths, 860 km of bridleways and 30 km of cart roads; 300–400 boat and land
+  links. Of 140 places, 130 buy tools (forged in the other 10, with iron from 21), 128 pots, 110 cloth, 102 stones, 95 grain, 90 tar and 73 salt. A third of
+  the grain needed, 40 % of the salt, three quarters of the stones and nearly all pots and tools come from elsewhere. Cloth covers 80 % of the need. A third of the farms
+  are short of food that winter (none in year 60).
+- *Sources:* searches found next to nothing usable. A woman's 260 days a year to clothe a family of four (attributed to Michèle Hayeur Smith, seen only second-hand)
+  would be ~65 days a person; we count 7, as most spinning is done alongside other work and our budget has no room for more. Experimental smelts took
+  ~70 kg of charcoal for a 4 kg bloom. **Needs, days of work, freight costs and road thresholds are my own estimates.**
+- *Changed in step D along the way:* the memory of the fishing grounds is longer (they swung between good and bad years); summer grazing is shared (60 % of
+  what the land gives); meadow cleared from forest gives 0.7 t/ha at best, not 1.1; illness kills up to 60 % more where over 3–15 people live per km²; hunger lowers births and kills more;
+  people over 75 die sooner.
+- *Not counted yet:* sledges on snow (the cheapest way over land in winter), upkeep of roads and bridges, trade with abroad, who gets rich on it, merchants, tolls, theft.
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
 about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:

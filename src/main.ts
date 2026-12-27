@@ -9,12 +9,14 @@ import { World } from './core/world';
 import type { FineTerrain } from './core/gen/fineTerrain';
 import { buildFineMap } from './core/gen/fineWater';
 import { LAND_VALUE_BY_ID, type LandValueId, LandValues } from './core/people/land';
+import { GOOD_BY_ID } from './core/people/goods';
 import { type Reach, Travel, TRAVEL_MODE_BY_ID, type TravelMode } from './core/people/travel';
 import { RESOURCE_BY_ID, type ResourceId, Resources } from './core/resources';
 import { SPECIES_BY_ID, type SpeciesId, Wildlife } from './core/wildlife';
 import { Camera } from './render/camera';
 import { attachNavigation, type ScreenPoint } from './render/input';
 import { MAP_MODES, MapView, type MapMode } from './render/mapView';
+import type { TradeView } from './render/roads';
 import { Panel, type GeneratorSettings } from './ui/panel';
 import { INFO_BOXES, TileInfo } from './ui/tileInfo';
 import { TimeBar } from './ui/timeBar';
@@ -61,6 +63,7 @@ async function main() {
   const updateTravel = (redraw = true, mode = view.currentMode) => {
     if (!travel || mode !== 'travel') return;
     travel.setSeason(season);
+    travel.setRoads(world?.people.state.farming?.trade.road ?? null);
     reach = travelStart >= 0 ? travel.reach(travelMode, travelStart) : null;
     view.setTravel(travel, travelMode, reach, redraw);
   };
@@ -130,7 +133,7 @@ async function main() {
   let timer: number | undefined;
   const startSeasons = (): World => {
     if (!world && current) {
-      world = new World(current.map, current.params, land!, wildlife!, travel!);
+      world = new World(current.map, current.params, land!, wildlife!, travel!, resources!);
       season = world.season;
       view.setSeason(season);
     }
@@ -285,6 +288,10 @@ async function main() {
       updateHover();
       setParam('travel', id);
     },
+    onTradeViewChange: (id) => {
+      view.setTradeView(id as TradeView);
+      setParam('goods', id === 'roads' ? null : id);
+    },
     onGridToggle: (on) => view.setGridVisible(on),
     onShadingToggle: (on) => view.setShadingVisible(on),
     onIceToggle: (on) => view.setIceVisible(on),
@@ -407,6 +414,11 @@ async function main() {
   if (means && means in TRAVEL_MODE_BY_ID) {
     travelMode = means as TravelMode;
     panel.setTravelMode(means);
+  }
+  const goods = q.get('goods');
+  if (goods && (goods === 'all' || goods in GOOD_BY_ID)) {
+    view.setTradeView(goods as TradeView);
+    panel.setTradeView(goods);
   }
   const mode = q.get('mode');
   if (mode && (MAP_MODES as readonly string[]).includes(mode)) {

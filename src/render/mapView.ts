@@ -30,6 +30,7 @@ import {
 import { Shores } from './coast';
 import { FineRivers, fineReliefSprite } from './fineLayer';
 import { PeopleLayer } from './people';
+import { RoadLayer, type TradeView } from './roads';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
 import { hillshade } from './shading';
@@ -89,6 +90,8 @@ export class MapView {
   private ice = new Graphics();
   private highlight = new Graphics();
   private people = new PeopleLayer();
+  private roads = new RoadLayer();
+  private tradeView: TradeView = 'roads';
   private settling: Settling | null = null;
   private map: HexMap | null = null;
   private size = 1;
@@ -103,7 +106,7 @@ export class MapView {
 
   constructor() {
     // The grid lies on top of everything on the map.
-    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.people.root, this.highlight);
+    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.roads.roads, this.people.root, this.roads.places, this.highlight);
     this.ice.visible = false;
   }
 
@@ -180,6 +183,7 @@ export class MapView {
     this.mode = mode;
     if (this.map) this.drawTerrain();
     this.updateFine();
+    this.setPeople(this.settling);
   }
 
   /** The fine heightmap of the current map (shown in the fine relief mode). */
@@ -273,7 +277,16 @@ export class MapView {
   /** The settlers, drawn on every map; the people mode also shows what land they know. Redraws the markers. */
   setPeople(settling: Settling | null): void {
     this.settling = settling;
-    if (this.map) this.people.draw(settling, this.map, this.size, this.scale);
+    if (!this.map) return;
+    this.people.draw(settling, this.map, this.size, this.scale);
+    const farming = settling?.state.farming ?? null;
+    this.roads.draw(farming?.trade ?? null, farming?.years.length ?? 0, this.mode === 'people' ? this.tradeView : null, this.map, this.size, this.scale);
+  }
+
+  /** What the people mode shows on top of the farms: roads, or the goods on their way. */
+  setTradeView(view: TradeView): void {
+    this.tradeView = view;
+    this.setPeople(this.settling);
   }
 
   get currentSpecies(): SpeciesId {

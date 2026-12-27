@@ -98,6 +98,8 @@ const OPEN_GROUND: Partial<Record<number, { hay: number; graze: number }>> = {
 const GRASS = { hay: 0.8, graze: 900 };
 /** Meadows in the forest: flooded river banks, seashores and glades (t/ha, kg/ha). */
 const MEADOW = { hay: 1.1, graze: 1100 };
+/** Meadow cleared from the forest gets no silt or seaweed as the natural ones do, and little manure: the grass soon grows thinner (t/ha at best). */
+const CLEARED_HAY = 0.7;
 /** Share of a wooded tile that is meadow: glades everywhere, more on flat shores and river flats. */
 const GLADES = 0.01;
 const SHORE_MEADOWS = 0.07;
@@ -278,7 +280,7 @@ export class LandValues {
     this.open[i] = bare + meadow;
     const mow = 1 - smoothstep(MOW_SLOPE[0], MOW_SLOPE[1], slope);
     this.value.hay[i] = 100 * mow * growth * (bare * open.hay * moist + meadow * MEADOW.hay);
-    this.meadowTHa[i] = MEADOW.hay * growth * moist * (0.5 + 0.5 * fertility);
+    this.meadowTHa[i] = CLEARED_HAY * growth * moist * (0.5 + 0.5 * fertility);
     this.clearable[i] = Math.max(0, trees - meadow) * mow * soft;
     const underTrees = GRAZE_CONIFER * map.conifer[i]! + GRAZE_LEAFY * (1 - map.conifer[i]!);
     this.value.grazing[i] = ((100 * growth) / COW_SUMMER_KG) * (bare * open.graze * moist + meadow * MEADOW.graze + (trees - meadow) * underTrees);

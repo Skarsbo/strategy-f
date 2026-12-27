@@ -2,7 +2,7 @@ import { Container, Graphics, Text } from 'pixi.js';
 import { hexToPixel } from '../core/hex';
 import type { HexMap } from '../core/map';
 import type { Farm } from '../core/people/farms';
-import type { Person } from '../core/people/person';
+import type { Settler } from '../core/people/person';
 import type { Settling } from '../core/people/settling';
 
 const DARK = 0x14202f;
@@ -78,9 +78,9 @@ export class PeopleLayer {
       g.stroke({ width: 1.5 * px, color: TRAIL, alpha: 0.8, cap: 'round', join: 'round' });
     }
 
-    const out = new Map<number, Person[]>();
+    const out = new Map<number, Settler[]>();
     let home = 0;
-    for (const p of state.people) {
+    for (const p of settling.settlers) {
       if (p.tile === camp.tile) home++;
       else out.set(p.tile, [...(out.get(p.tile) ?? []), p]);
     }

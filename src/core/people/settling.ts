@@ -2,12 +2,13 @@ import { hexToPixel, sizeForWidth } from '../hex';
 import { DRY, type HexMap, OCEAN } from '../map';
 import { clamp01, smoothstep } from '../math';
 import { forEachWithin, stepDistance } from '../neighbourhood';
+import type { Resources } from '../resources';
 import { createRng, type Rng } from '../rng';
 import { type SeasonSim, WEEKS_PER_YEAR } from '../season';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../wildlife';
 import { type Community, COW_MCAL, type FarmingState, Farms, HAY_DAYS, SHIP_HERD, SLAUGHTER_MCAL, STEP_WEEKS } from './farms';
 import { HAY_PER_COW_T, type LandValues } from './land';
-import { ADULT_AGE, ageOf, HELPER_AGE, needKcal, newborn, type Person, shipload, type Skill, SMALL_CHILD_AGE, type Task, workShare, yearlyBirths, yearlyDeathRisk } from './person';
+import { ADULT_AGE, ageOf, asFarmer, asSettler, describe, HELPER_AGE, needKcal, newborn, type Person, type Settler, shipload, type Skill, SMALL_CHILD_AGE, type Task, workShare, yearlyBirths, yearlyDeathRisk } from './person';
 import { type Reach, type Travel, type TravelMode } from './travel';
 import { type FoodOption, foodOptions, type FoodSource, takeFood } from './wildFood';
 
@@ -76,6 +77,7 @@ export interface LogEvent {
 
 /** Everything that changes, as plain data, so that it can be put aside and taken back. */
 export interface SettlingState {
+  /** Settlers with skills and health of their own until the camp breaks up; from then on just people. */
   people: Person[];
   dead: { person: Person; week: number; cause: string }[];
   ship: Ship | null;
@@ -214,6 +216,7 @@ export class Settling {
     private readonly wildlife: Wildlife,
     private readonly travel: Travel,
     private readonly season: SeasonSim,
+    private readonly resources: Resources,
     options: SettlingOptions = {},
   ) {
     this.rng = createRng(p.seed).fork('people');
@@ -256,10 +259,17 @@ export class Settling {
     }
     const rng = this.rng.fork(`week ${this.week}`);
     this.travel.setSeason(season);
+    // There are no roads yet, whatever the map showed last.
+    this.travel.setRoads(null);
     if (this.week === this.arrivalWeek) this.arrive(rng.fork('ship'));
     else if (state.ship && !state.ship.ashore) this.sailAlong();
     else if (state.camp) this.campWeek(state.camp, rng);
     this.wildlife.refreshTaken();
+  }
+
+  /** The people of the ship and the camp; none once they live on farms. */
+  get settlers(): readonly Settler[] {
+    return this.state.farming ? [] : (this.state.people as Settler[]);
   }
 
   /** Whether the years go by without the weeks: they live on farms, or nobody is left. */
@@ -285,7 +295,7 @@ export class Settling {
   }
 
   private get farms(): Farms {
-    return (this.farmsCache ??= new Farms(this.map, this.tileKm, this.land, this.season, this.rng.fork('farms')));
+    return (this.farmsCache ??= new Farms(this.map, this.tileKm, this.land, this.season, this.resources, this.travel, this.rng.fork('farms')));
   }
 
   private community(farming: FarmingState): Community {
@@ -300,9 +310,15 @@ export class Settling {
     state.parties = [];
     state.camp = null;
     state.farming = this.farms.begin();
-    const c = this.community(state.farming);
+    this.restore({ ...state, people: state.people.map(asFarmer) });
+    const c = this.community(this.state.farming!);
     this.farms.leaveCamp(c, this.season.year, camp.tile, stores.provisions + stores.dried + stores.fresh, camp.herd);
     this.farms.step(c, 0, this.season.year);
+  }
+
+  /** The week they have come to, counted from the start of year 0. */
+  get now(): number {
+    return this.week;
   }
 
   /** People's age in years this week. */
@@ -350,7 +366,7 @@ export class Settling {
       if (along > far) [tile, far] = [i, along];
     }
     if (tile < 0) return;
-    this.restore({ ...state, people: shipload(rng, this.week, tile), ship: { tile, trail: [tile], days: 0, ashore: false } });
+    this.restore({ ...state, people: shipload(rng, this.week, tile).map((p) => asSettler(p, rng, 'sail')), ship: { tile, trail: [tile], days: 0, ashore: false } });
     // The week ends as they reach the first coast.
     const ship = this.state.ship!;
     const reach = this.travel.reach('ship', tile);
@@ -419,7 +435,7 @@ export class Settling {
 
   /** The provisions counted are what is left on arrival at the island plus the weeks along the coast, so nobody goes hungry aboard. */
   private eatAboard(): void {
-    for (const p of this.state.people) p.reserve = Math.min(1, p.reserve + 0.01);
+    for (const p of this.settlers) p.reserve = Math.min(1, p.reserve + 0.01);
   }
 
   /** Sail there, looking at the coast on the way; returns the days it took. */
@@ -529,15 +545,15 @@ export class Settling {
 
   private haveChildren(rng: Rng): void {
     const { state } = this;
-    for (const p of [...state.people]) {
+    for (const p of [...this.settlers]) {
       const chance = yearlyBirths(p, this.week) / WEEKS_PER_YEAR;
       if (rng.next() >= chance || p.reserve < 0.6) continue;
       const id = Math.max(...state.people.map((q) => q.id), ...state.dead.map((d) => d.person.id)) + 1;
-      const child = newborn(p, id, this.week, rng);
+      const child: Settler = { ...asSettler(newborn(p, id, this.week, rng), rng, 'child'), reserve: 1 };
       state.people.push(child);
       this.byId.set(id, child);
       state.births++;
-      this.tell('good', `${p.name} has a ${child.sex === 'm' ? 'son' : 'daughter'}, ${child.name}.`, p.tile);
+      this.tell('good', `${capital(this.who(p))} has a ${child.sex === 'm' ? 'son' : 'daughter'}.`, p.tile);
     }
   }
 
@@ -574,7 +590,7 @@ export class Settling {
   private work(camp: Camp, away: ReadonlySet<number>, storm: number, rng: Rng): void {
     const { state, season, map, travel } = this;
     const week = season.shownWeek;
-    const home = state.people.filter((p) => !away.has(p.id));
+    const home = this.settlers.filter((p) => !away.has(p.id));
     const hours = Math.min(LONGEST_WORKDAY_H, travel.hoursPerDay('foot') + 1);
     const chunkH = hours * DAYS_PER_CHUNK;
 
@@ -588,15 +604,15 @@ export class Settling {
       p.task = age < HELPER_AGE ? 'child' : p.sick > 0 ? 'sick' : 'camp';
       if (p.task === 'camp') free.set(p.id, 2);
     }
-    const assign = (p: Person, task: Task) => {
+    const assign = (p: Settler, task: Task) => {
       free.set(p.id, free.get(p.id)! - 1);
       const d = doing.get(p.id) ?? {};
       d[task] = (d[task] ?? 0) + 1;
       doing.set(p.id, d);
       if (p.task === 'camp' || d[task]! > 1) p.task = task;
     };
-    const pick = (score: (p: Person) => number): Person | null => {
-      let best: Person | null = null;
+    const pick = (score: (p: Settler) => number): Settler | null => {
+      let best: Settler | null = null;
       let most = 0;
       for (const p of home) {
         if (!(free.get(p.id)! > 0)) continue;
@@ -650,7 +666,7 @@ export class Settling {
     const haymaking = week >= HAY_WEEKS[0] && week <= HAY_WEEKS[1];
     const hayWanted = Math.min(camp.herd * HAY_PER_COW_T, this.land.hayNearT[camp.tile]!);
     const winterNear = smoothstep(22, 38, week) + (week < SPRING_WEEK ? 1 : 0);
-    const catches: { p: Person; o: FoodOption; hours: number }[] = [];
+    const catches: { p: Settler; o: FoodOption; hours: number }[] = [];
     let scouts = state.parties.length;
 
     for (let k = 0; k < 2 * home.length; k++) {
@@ -669,7 +685,7 @@ export class Settling {
         if (urgency <= 0) break;
         if (what === 'food') {
           // Each would do best at something; those whose best is worth most against other work go first.
-          let who: Person | null = null;
+          let who: Settler | null = null;
           let at: FoodOption | null = null;
           let most = 0;
           for (const q of home) {
@@ -729,7 +745,7 @@ export class Settling {
       camp.caught[o.source] = (camp.caught[o.source] ?? 0) + c.mcal;
       for (const kill of c.kills) {
         kills.set(kill.id, (kills.get(kill.id) ?? 0) + kill.count);
-        if (kill.id !== 'seal') this.once(`first ${kill.id}`, 'good', `${p.name} brings home the first ${SINGULAR[kill.id] ?? SPECIES_BY_ID[kill.id].name}.`, o.tile);
+        if (kill.id !== 'seal') this.once(`first ${kill.id}`, 'good', `${capital(this.who(p))} brings home the first ${SINGULAR[kill.id] ?? SPECIES_BY_ID[kill.id].name}.`, o.tile);
       }
     }
     camp.wood = wood;
@@ -743,18 +759,18 @@ export class Settling {
     this.accidents(catches, doing, camp, storm, rng.fork('accidents'));
   }
 
-  private strength(p: Person): number {
+  private strength(p: Settler): number {
     const sex = p.sex === 'f' && this.age(p) >= ADULT_AGE ? 0.75 : 1;
     return workShare(this.age(p)) * sex * this.vigour(p);
   }
 
   /** Hungry people get less done. */
-  private vigour(p: Person): number {
+  private vigour(p: Settler): number {
     return 0.35 + 0.65 * smoothstep(0.2, 0.8, p.reserve);
   }
 
   /** How much of a skilled adult's catch a person makes at a kind of food. */
-  private foodPower(p: Person, o: FoodOption): number {
+  private foodPower(p: Settler, o: FoodOption): number {
     const age = this.age(p);
     const share = workShare(age) * this.vigour(p);
     switch (o.source) {
@@ -779,7 +795,7 @@ export class Settling {
   }
 
   /** People get better at what they do, slowly. */
-  private practise(p: Person, skill: Skill): void {
+  private practise(p: Settler, skill: Skill): void {
     p.skill[skill] = Math.min(1.5, p.skill[skill] + 0.001);
   }
 
@@ -799,7 +815,7 @@ export class Settling {
   /** Two people, or a loner, set out to where there is most unknown land for the time. */
   private sendScouts(camp: Camp, free: Map<number, number>, nursing: ReadonlySet<number>, rng: Rng): boolean {
     const { state, map, travel } = this;
-    const able = state.people
+    const able = this.settlers
       .filter((p) => free.get(p.id) === 2 && !nursing.has(p.id) && this.age(p) >= ADULT_AGE && this.age(p) < 55 && p.reserve > 0.6)
       .sort((a, b) => b.bold + 0.3 * b.skill.hunt - (a.bold + 0.3 * a.skill.hunt));
     if (able.length < 6) return false;
@@ -833,7 +849,7 @@ export class Settling {
     const route = travel.route(reach, goal).map((s) => s.tile);
     state.parties.push({ members: members.map((p) => p.id), mode, route, at: route.map((i) => reach.days[i]!), days: 0 });
     for (const p of members) p.task = 'scout';
-    this.once('scouts', 'news', `${names(members)} set${members.length > 1 ? '' : 's'} out to explore the land.`, camp.tile);
+    this.once('scouts', 'news', `${this.whoAll(members)} set${members.length > 1 ? '' : 's'} out to explore the land.`, camp.tile);
     this.walkOn(state.parties.at(-1)!, 7);
     return true;
   }
@@ -862,7 +878,7 @@ export class Settling {
       if (rng.next() < risk) {
         const lost = party.members.map((id) => this.byId.get(id)!);
         for (const p of lost) this.die(p, 'lost while exploring', false);
-        this.tell('death', `${names(lost)} never come${lost.length > 1 ? '' : 's'} back from exploring.`, camp.tile);
+        this.tell('death', `${this.whoAll(lost)} never come${lost.length > 1 ? '' : 's'} back from exploring.`, camp.tile);
         party.members = [];
         continue;
       }
@@ -893,7 +909,7 @@ export class Settling {
       if (best < 0 || land.value.farm[i]! > land.value.farm[best]!) best = i;
     }
     for (const id of party.members) this.byId.get(id)!.tile = camp.tile;
-    const who = names(party.members.map((id) => this.byId.get(id)!));
+    const who = this.whoAll(party.members.map((id) => this.byId.get(id)!));
     const km2 = Math.round((fresh * land.tileKm2) / 10) * 10;
     const better = best >= 0 && land.value.farm[best]! > state.bestFarm + 0.03;
     if (better) state.bestFarm = land.value.farm[best]!;
@@ -941,7 +957,7 @@ export class Settling {
     if (ration < 0.7 && camp.ration >= 0.7) this.tell('bad', `Food is running out: only ${Math.round(days)} days left. Everybody goes hungry.`, camp.tile);
     camp.ration = ration;
     let wanted = 0;
-    const needs = state.people.map((p) => {
+    const needs = this.settlers.map((p) => {
       const n = (7 * needKcal(p.sex, this.age(p)) * (1 + 0.25 * cold) * (0.65 + 0.35 * p.reserve)) / 1000;
       // Thin people eat more when there is plenty.
       const extra = ration === 1 ? 0.35 * n * (1 - p.reserve) : 0;
@@ -977,7 +993,7 @@ export class Settling {
   private fallIllAndDie(camp: Camp, cold: number, rng: Rng): void {
     const { state } = this;
     let hungry = 0;
-    for (const p of [...state.people]) {
+    for (const p of [...this.settlers]) {
       const hunger = 1 - smoothstep(0.3, 0.85, p.reserve);
       if (p.reserve < 0.6) hungry++;
       const illness = rng.next();
@@ -1014,7 +1030,7 @@ export class Settling {
       const lost = boat.filter(() => rng.next() < 0.6);
       for (const p of lost) this.die(p, 'drowned', false);
       camp.boats = Math.max(0, camp.boats - 1);
-      if (lost.length) this.tell('death', `A boat goes down at sea. ${names(lost)} drown${lost.length > 1 ? '' : 's'}.`, catches.find((c) => c.p === boat[0])!.o.tile);
+      if (lost.length) this.tell('death', `A boat goes down at sea. ${this.whoAll(lost)} drown${lost.length > 1 ? '' : 's'}.`, catches.find((c) => c.p === boat[0])!.o.tile);
       else this.tell('bad', 'A boat is wrecked, but the crew gets ashore.', camp.tile);
     }
     for (const [id, d] of doing) {
@@ -1033,12 +1049,21 @@ export class Settling {
     state.dead.push({ person: p, week: this.week, cause });
     for (const q of state.people) if (q.partner === p.id) q.partner = -1;
     if (!tell) return;
-    const age = Math.floor(this.age(p));
-    this.tell('death', `${p.name} (${age < 1 ? 'under 1' : age}) ${cause.startsWith('killed') ? `is ${cause}` : `dies of ${cause}`}.`, p.tile);
+    this.tell('death', `${capital(this.who(p))} ${cause.startsWith('killed') ? `is ${cause}` : `dies of ${cause}`}.`, p.tile);
+  }
+
+  private who(p: Person): string {
+    return describe(p, this.week);
+  }
+
+  /** Several people, at the start of a sentence. */
+  private whoAll(people: readonly Person[]): string {
+    const all = people.map((p) => this.who(p));
+    return capital(all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`);
   }
 
   private moveAll(tile: number, task: Task): void {
-    for (const p of this.state.people) {
+    for (const p of this.settlers) {
       p.tile = tile;
       p.task = task;
     }
@@ -1059,7 +1084,6 @@ export class Settling {
 
 const SINGULAR: Partial<Record<SpeciesId, string>> = { deer: 'deer', moose: 'moose', boar: 'wild boar', reindeer: 'reindeer' };
 
-function names(people: readonly Person[]): string {
-  const n = people.map((p) => p.name);
-  return n.length < 2 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`;
+function capital(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

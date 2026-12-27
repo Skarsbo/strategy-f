@@ -14,7 +14,7 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
   `--mode` picks the map mode (natural, relief, fine, temperature, rain, soil, geology, sun, wildlife, resources, land, travel, people); `--week` shows that week (0–51) of year 1, or of year `--year` (up to 500; without `--week` the start of that year, drawn as a typical summer);
   `--species` the animal shown in
   the wildlife mode (hare, deer, moose, boar, reindeer, beaver, marten, fox, squirrel, otter, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal); `--resource` the resource shown in the resources mode (bogIron, lakeIron, copper, clay,
-  soapstone, whetstone, flint, oak, pine, wood, peat, salt); `--land` what the land use mode shows (farm, landing, grain, hay, grazing, wood, hunting, fishing); `--travel` the means of travel in the travel mode (foot, ski, horse, boat, ship), `--from`/`--to` a start and goal tile. `--params` appends further URL parameters (`temp`, `swing`, `rain`, `cool`, `kyr`, `snow` change the game's fixed climate and ice age, e.g. `temp=2&swing=12`). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the
+  soapstone, whetstone, flint, oak, pine, wood, peat, salt); `--land` what the land use mode shows (farm, landing, grain, hay, grazing, wood, hunting, fishing); `--travel` the means of travel in the travel mode (foot, ski, horse, boat, ship), `--from`/`--to` a start and goal tile. `--params` appends further URL parameters (`temp`, `swing`, `rain`, `cool`, `kyr`, `snow` change the game's fixed climate and ice age, e.g. `temp=2&swing=12`; `goods=salt` or `goods=all` shows trade in the people mode). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the
   biggest confluence or the highest waterfall.
   Use this to check rendering changes visually. It exits non-zero on page errors.
   `--touch` emulates a phone and runs pinch/drag/tap/double-tap, logging the camera state after each.
@@ -43,6 +43,7 @@ then check the workflow run succeeded. Docs-only or tooling-only changes can wai
 - `World` (`src/core/world.ts`) steps seasons, people and wildlife together. What changes for the people is plain data in
   `Settling.state`, copied at New Year so the time bar can go back; keep anything that changes there, not in fields.
   Once people live on farms (`Farms`), they go through a year in four steps that must not depend on the weekly seasons, so that
-  `World.advanceYears` can skip the weeks and still give the same history.
+  `World.advanceYears` can skip the weeks and still give the same history. Trade and roads (`Trade`, `RoadNet`) are part of the autumn step.
+- There can be tens of thousands of people: `Person` holds only what every one of them needs. No names.
 - After changing generation or rendering, run the tests and take a screenshot.
 - Input must keep working for both mouse and touch; check UI changes with `--touch` as well.

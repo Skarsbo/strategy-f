@@ -1,5 +1,6 @@
 import type { MapStats } from '../core/gen';
 import { DEFAULT_PARAMS } from '../core/params';
+import { GOOD_BY_ID, GOODS, type GoodId } from '../core/people/goods';
 import { LAND_VALUE_BY_ID, LAND_VALUE_GROUPS, LAND_VALUES, type LandValueId } from '../core/people/land';
 import { TRAVEL_MODE_BY_ID, TRAVEL_MODES, type TravelMode } from '../core/people/travel';
 import { RESOURCE_BY_ID, RESOURCE_GROUPS, RESOURCES, type ResourceId } from '../core/resources';
@@ -22,11 +23,16 @@ export interface PanelCallbacks {
   onResourceChange(id: string): void;
   onLandValueChange(id: string): void;
   onTravelModeChange(id: string): void;
+  onTradeViewChange(id: string): void;
   onGridToggle(visible: boolean): void;
   onShadingToggle(visible: boolean): void;
   onIceToggle(visible: boolean): void;
   onFit(): void;
 }
+
+const PEOPLE_NOTE = 'Farms, and the paths and roads people have worn between them; squares are meeting places, dotted lines boat routes. Land nobody has seen is dark. Press ▶: the first ship comes in May of year 1. Choose “Years” to see the island fill up.';
+const TRADE_NOTE = 'Green places sell it, orange ones buy; the wider the line, the more goes that way.';
+const TRADE_ALL_NOTE = 'All goods between the meeting places: the wider the line, the more weight goes that way.';
 
 /** The settings panel: generator controls, map modes and map statistics. */
 export class Panel {
@@ -45,6 +51,8 @@ export class Panel {
   private travel = $<HTMLSelectElement>('travel');
   private travelLabel = $<HTMLLabelElement>('travel-label');
   private travelNote = $<HTMLDivElement>('travel-note');
+  private goods = $<HTMLSelectElement>('goods');
+  private goodsLabel = $<HTMLLabelElement>('goods-label');
   private peopleNote = $<HTMLDivElement>('people-note');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
@@ -103,6 +111,12 @@ export class Panel {
       cb.onTravelModeChange(this.travel.value);
     });
     this.setTravelMode('foot');
+    this.goods.append(new Option('Farms and roads', 'roads'), new Option('Trade: all goods', 'all'));
+    for (const g of GOODS) this.goods.append(new Option(`Trade: ${g.name}`, g.id));
+    this.goods.addEventListener('change', () => {
+      this.showModeOptions();
+      cb.onTradeViewChange(this.goods.value);
+    });
     this.grid.addEventListener('change', () => cb.onGridToggle(this.grid.checked));
     this.shading.addEventListener('change', () => cb.onShadingToggle(this.shading.checked));
     this.ice.addEventListener('change', () => cb.onIceToggle(this.ice.checked));
@@ -160,6 +174,11 @@ export class Panel {
     this.showModeOptions();
   }
 
+  setTradeView(id: string): void {
+    this.goods.value = id;
+    this.showModeOptions();
+  }
+
   setTravelMode(id: string): void {
     this.travel.value = id;
     this.showModeOptions();
@@ -186,7 +205,9 @@ export class Panel {
     const value = LAND_VALUE_BY_ID[this.land.value as LandValueId];
     this.landNote.hidden = mode !== 'land' || !value;
     if (value) this.landNote.textContent = value.note;
-    this.peopleNote.hidden = mode !== 'people';
+    this.goodsLabel.hidden = this.peopleNote.hidden = mode !== 'people';
+    const good = GOOD_BY_ID[this.goods.value as GoodId];
+    this.peopleNote.textContent = good ? `${good.note} ${TRADE_NOTE}` : this.goods.value === 'all' ? TRADE_ALL_NOTE : PEOPLE_NOTE;
     this.travelLabel.hidden = mode !== 'travel';
     const travel = TRAVEL_MODE_BY_ID[this.travel.value as TravelMode];
     this.travelNote.hidden = mode !== 'travel' || !travel;

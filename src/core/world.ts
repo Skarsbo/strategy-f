@@ -2,6 +2,7 @@ import type { HexMap } from './map';
 import type { LandValues } from './people/land';
 import { Settling, type SettlingOptions, type SettlingState } from './people/settling';
 import type { Travel } from './people/travel';
+import type { Resources } from './resources';
 import { type SeasonParams, SeasonSim, WEEKS_PER_YEAR } from './season';
 import type { Wildlife, WildlifeState } from './wildlife';
 
@@ -18,10 +19,10 @@ export class World {
   private ahead: number | null = null;
   private yearStart: { people: SettlingState; wildlife: WildlifeState };
 
-  constructor(map: HexMap, params: SeasonParams, land: LandValues, wildlife: Wildlife, travel: Travel, options: SettlingOptions = {}) {
+  constructor(map: HexMap, params: SeasonParams, land: LandValues, wildlife: Wildlife, travel: Travel, resources: Resources, options: SettlingOptions = {}) {
     this.wildlife = wildlife;
     this.season = new SeasonSim(map, params);
-    this.people = new Settling(map, params, land, wildlife, travel, this.season, options);
+    this.people = new Settling(map, params, land, wildlife, travel, this.season, resources, options);
     this.untouched = wildlife.save();
     this.yearStart = { people: structuredClone(this.people.state), wildlife: this.untouched };
   }
