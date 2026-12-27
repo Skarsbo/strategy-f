@@ -192,6 +192,10 @@ export class LandValues {
   readonly freshWater: Float32Array;
   /** Shelter from the sea on coastal land, 0–1; 0 elsewhere. */
   readonly shelter: Float32Array;
+  /** Hay (t/ha) from meadow cleared from the forest and kept open. */
+  readonly meadowTHa: Float32Array;
+  /** Share of the tile that is wooded today, but could be cleared and mown. */
+  readonly clearable: Float32Array;
   /** Hay (t) on all the open ground within a farm's reach. */
   readonly hayNearT: Float32Array;
   /**
@@ -212,6 +216,8 @@ export class LandValues {
     this.open = array();
     this.freshWater = array();
     this.shelter = array();
+    this.meadowTHa = array();
+    this.clearable = array();
     this.hayNearT = array();
     this.value = { farm: array(), landing: array(), grain: array(), hay: array(), grazing: array(), wood: array(), hunting: array(), fishing: array() };
 
@@ -272,6 +278,8 @@ export class LandValues {
     this.open[i] = bare + meadow;
     const mow = 1 - smoothstep(MOW_SLOPE[0], MOW_SLOPE[1], slope);
     this.value.hay[i] = 100 * mow * growth * (bare * open.hay * moist + meadow * MEADOW.hay);
+    this.meadowTHa[i] = MEADOW.hay * growth * moist * (0.5 + 0.5 * fertility);
+    this.clearable[i] = Math.max(0, trees - meadow) * mow * soft;
     const underTrees = GRAZE_CONIFER * map.conifer[i]! + GRAZE_LEAFY * (1 - map.conifer[i]!);
     this.value.grazing[i] = ((100 * growth) / COW_SUMMER_KG) * (bare * open.graze * moist + meadow * MEADOW.graze + (trees - meadow) * underTrees);
 

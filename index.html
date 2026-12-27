@@ -62,7 +62,7 @@
         <select id="travel"></select>
       </label>
       <div id="travel-note" class="muted" hidden></div>
-      <div id="people-note" class="muted" hidden>The land the settlers know; what nobody has seen is dark. Press ▶: the first ship comes in May of year 1.</div>
+      <div id="people-note" class="muted" hidden>The land the settlers know; what nobody has seen is dark. Press ▶: the first ship comes in May of year 1. Choose “Years” to see the island fill up.</div>
       <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
       <label class="check"><input id="shading" type="checkbox" checked /> Hill shading</label>
       <label class="check"><input id="ice" type="checkbox" /> Ice-age glaciers</label>
@@ -81,10 +81,11 @@
       <button type="button" id="time-play" title="Play or pause (Space)" aria-label="Play">▶</button>
       <input id="time-week" type="range" min="0" max="51" step="1" value="28" aria-label="Week of the year" />
       <span id="time-label">Typical summer</span>
-      <select id="time-speed" aria-label="Speed" title="Weeks per second">
+      <select id="time-speed" aria-label="Speed" title="How fast time passes">
         <option value="2">2 wk/s</option>
         <option value="5" selected>5 wk/s</option>
         <option value="10">10 wk/s</option>
+        <option value="year">Years</option>
       </select>
       <button type="button" id="time-off" title="Back to the typical summer view" aria-label="Stop seasons">✕</button>
     </div>

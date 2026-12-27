@@ -25,7 +25,7 @@ const seed = opt('seed', 'strategy');
 const size = opt('size', '275');
 const mode = opt('mode', null);
 const week = opt('week', null);
-// --year Y: with --week, that week of year Y (1–20) instead of the first.
+// --year Y: year Y (1–500) of the settlers' story; with --week, that week of it.
 const year = opt('year', null);
 const species = opt('species', null);
 const resource = opt('resource', null);

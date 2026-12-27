@@ -5,6 +5,7 @@ import type { MapParams } from '../src/core/params';
 import { LandValues } from '../src/core/people/land';
 import { ADULT_AGE, ageOf, needKcal, shipload } from '../src/core/people/person';
 import type { SettlingOptions, SettlingState } from '../src/core/people/settling';
+import { forEachWithin } from '../src/core/neighbourhood';
 import { Travel } from '../src/core/people/travel';
 import { createRng } from '../src/core/rng';
 import { WEEKS_PER_YEAR } from '../src/core/season';
@@ -54,7 +55,7 @@ describe('the first ship', () => {
   });
 
   const w = real.world();
-  const spring: SettlingState[] = [];
+  const autumn: SettlingState[] = [];
   let eaten = 0;
 
   it('comes in May and finds a good landing place within a few weeks', () => {
@@ -85,11 +86,12 @@ describe('the first ship', () => {
     expect(real.wildlife.density.shellfish).toEqual(fish);
   });
 
-  it('gets most of the people through two winters on what they catch, housed and fed', () => {
-    const start = w.people.state.people.length + w.people.state.dead.length;
-    live(w, 2 * WEEKS_PER_YEAR, (s) => {
+  it('gets most of the people through the first winter on what they catch, housed and fed', () => {
+    const start = w.people.state.people.length + w.people.state.dead.length - w.people.state.births;
+    // From October until the camp breaks up in spring.
+    live(w, WEEKS_PER_YEAR - 40 + 16, (s) => {
       const camp = s.camp!;
-      for (const v of [...Object.values(camp.stores), camp.wood, camp.huts, camp.boats]) {
+      for (const v of [...Object.values(camp.stores), camp.wood, camp.huts, camp.boats, camp.herd, camp.hay]) {
         expect(v).toBeGreaterThanOrEqual(0);
         expect(Number.isFinite(v)).toBe(true);
       }
@@ -99,17 +101,17 @@ describe('the first ship', () => {
         // Out at sea to fish, or somewhere on land.
         expect(map.waterBody[p.tile] === DRY || p.task !== 'camp').toBe(true);
       }
-      expect(s.people.length + s.dead.length).toBe(start);
+      expect(s.people.length + s.dead.length - s.births).toBe(start);
       eaten += Object.values(camp.caught).reduce((a, b) => a + b, 0);
-      if (w.season.shownWeek === 20) spring.push(structuredClone(s));
+      if (w.season.shownWeek === 48) autumn.push(structuredClone(s));
     });
     const { people, camp, known } = w.people.state;
     expect(people.length).toBeGreaterThan(0.75 * start);
     expect(camp!.huts).toBeGreaterThanOrEqual(people.length);
     expect(w.people.foodDays()).toBeGreaterThan(30);
-    // The ship's food would have lasted 80 days: they live off the land.
-    expect(eaten).toBeGreaterThan(1.5 * 365 * w.people.dailyNeed());
-    expect(known.reduce((a, b) => a + b, 0)).toBeGreaterThan(spring[0]!.known.reduce((a, b) => a + b, 0) - 1);
+    // They live off the land by now, not off what the ship brought.
+    expect(eaten).toBeGreaterThan(0.6 * 7 * (WEEKS_PER_YEAR - 24) * w.people.dailyNeed());
+    expect(known.reduce((a, b) => a + b, 0)).toBeGreaterThan(autumn[0]!.known.reduce((a, b) => a + b, 0) - 1);
   });
 
   it('leaves the wildlife as it was when the story ends', () => {
@@ -145,10 +147,108 @@ describe('a late ship with little food', () => {
   }, 60000);
 });
 
+describe('the farms', () => {
+  const w = real.world();
+  const farming = () => w.people.state.farming!;
+
+  it('are founded in the spring after the landing, on good land that is known', () => {
+    w.advanceYears(2);
+    expect(w.year).toBe(3);
+    const { farms } = farming();
+    expect(w.people.state.camp).toBeNull();
+    expect(farms.length).toBeGreaterThan(2);
+    for (const f of farms) {
+      expect(map.waterBody[f.tile]).toBe(DRY);
+      expect(w.people.state.known[f.tile]).toBe(1);
+      expect(real.land.value.farm[f.tile]!).toBeGreaterThan(0.15);
+    }
+  });
+
+  it('give the same history week by week as by whole years', () => {
+    const slow = real.world();
+    slow.goToWeek(0);
+    while (slow.year < 5) slow.step();
+    // The worlds share the animals: give them back as they were.
+    slow.end();
+    const fast = real.world();
+    fast.advanceYears(4);
+    expect(fast.year).toBe(5);
+    fast.goToWeek(slow.season.shownWeek);
+    expect(fast.people.state).toEqual(slow.people.state);
+    // And going back within a year of farms changes nothing.
+    slow.goToWeek(45);
+    const before = structuredClone(slow.people.state);
+    slow.goToWeek(10);
+    slow.goToWeek(45);
+    expect(slow.people.state).toEqual(before);
+  }, 30000);
+
+  it('spread, first along the coast, with births, deaths and new ships', () => {
+    w.advanceYears(57);
+    const { farms, years, ships } = farming();
+    const { people } = w.people.state;
+    expect(people.length).toBeGreaterThan(2000);
+    expect(people.length).toBeLessThan(20000);
+    expect(ships).toBeGreaterThan(20);
+    const size = people.length / farms.length;
+    expect(size).toBeGreaterThan(4);
+    expect(size).toBeLessThan(8);
+    const last = years.slice(-10);
+    const rate = (k: 'born' | 'died') => last.reduce((a, y) => a + y[k], 0) / last.reduce((a, y) => a + y.people, 0);
+    expect(rate('born')).toBeGreaterThan(0.035);
+    expect(rate('born')).toBeLessThan(0.065);
+    expect(rate('died')).toBeGreaterThan(0.015);
+    expect(rate('died')).toBeLessThan(0.045);
+    const coastal = farms.filter((f) => {
+      let near = false;
+      forEachWithin(map, f.tile, 3, (j) => (near ||= map.waterBody[j] === OCEAN));
+      return near;
+    });
+    expect(coastal.length / farms.length).toBeGreaterThan(0.6);
+  }, 30000);
+
+  it('keep the books: people, homes and land add up', () => {
+    const f = farming();
+    const { people } = w.people.state;
+    const byId = new Map(people.map((p) => [p.id, p]));
+    expect(byId.size).toBe(people.length);
+    const farms = new Map(f.farms.map((x) => [x.id, x]));
+    const lived = new Set<number>();
+    for (const p of people) {
+      expect(farms.get(p.household)?.tile).toBe(p.tile);
+      lived.add(p.household);
+      if (p.partner >= 0) expect(byId.get(p.partner)?.partner).toBe(p.id);
+    }
+    expect(lived.size).toBe(f.farms.length);
+    const field = new Float64Array(map.count);
+    const used = new Float64Array(map.count);
+    const homes = new Uint8Array(map.count);
+    for (const x of f.farms) {
+      expect(byId.get(x.head)?.household).toBe(x.id);
+      expect(x.herd).toBeGreaterThanOrEqual(0);
+      expect(x.stores).toBeGreaterThanOrEqual(0);
+      homes[x.tile]!++;
+      for (const p of x.plots) {
+        field[p.tile]! += p.field;
+        used[p.tile]! += p.field + p.meadow;
+      }
+    }
+    expect(homes).toEqual(f.homes);
+    for (let i = 0; i < map.count; i++) {
+      expect(Math.abs(field[i]! - f.ploughed[i]!)).toBeLessThan(0.01);
+      expect(Math.abs(used[i]! + f.idle[i]! - f.cleared[i]!)).toBeLessThan(0.01);
+      expect(f.hayFree[i]!).toBeGreaterThan(-0.01);
+      expect(f.cleared[i]!).toBeLessThan(90);
+    }
+  });
+});
+
 describe('odd worlds', () => {
   it('copes with a tiny map', () => {
     const w = island({ ...GAME_PARAMS, tilesAcross: 11 }).world();
     live(w, 60, () => {});
     expect(w.season.year).toBe(2);
+    w.advanceYears(30);
+    expect(w.year).toBe(32);
   });
 });

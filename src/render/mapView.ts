@@ -398,11 +398,24 @@ export class MapView {
       const lake = lakeColor(map.depth(i));
       return sim ? seasonalLake(sim, i, lake) : lake;
     }
-    let c = this.landBase(i);
+    let c = this.farmland(i, this.landBase(i));
     if (sim && (this.mode === 'natural' || this.mode === 'relief' || this.mode === 'people')) c = snowOn(map, sim, i, c);
     if (this.shading) c = shade(c, this.relief[i]!);
     // The other modes keep the colours of their scales.
     return this.mode === 'natural' || this.mode === 'relief' || this.mode === 'people' ? liftDark(c) : c;
+  }
+
+  /** Fields and meadows the farms have cleared, by their share of the tile. */
+  private farmland(i: number, c: number): number {
+    const farming = this.settling?.state.farming;
+    if (!farming || !(this.mode === 'natural' || this.mode === 'people')) return c;
+    const cleared = farming.cleared[i]!;
+    if (cleared < 0.5) return c;
+    const ha = 100 * this.tileKm * this.tileKm * (SQRT3 / 2);
+    const field = Math.min(farming.ploughed[i]!, cleared);
+    // Shown a little larger than they are, to be seen between the trees.
+    const share = Math.min(0.9, (1.4 * cleared) / ha);
+    return lerpColor(c, lerpColor(MEADOW, FIELD, field / cleared), share);
   }
 
   private landBase(i: number): number {
@@ -496,6 +509,9 @@ export class MapView {
   }
 }
 
+/** Mown meadow, and barley fields. */
+const MEADOW = 0x9db45c;
+const FIELD = 0xcfa850;
 /** Colour of land and sea the settlers don't know. */
 const UNKNOWN = 0x1b222c;
 

@@ -7,8 +7,8 @@ export interface TimeBarCallbacks {
   onPlay(playing: boolean): void;
   /** The user moved the week slider. */
   onWeek(week: number): void;
-  /** Weeks per second changed. */
-  onSpeed(weeksPerSecond: number): void;
+  /** Another speed was chosen. */
+  onSpeed(): void;
   /** Back to the typical-summer view. */
   onOff(): void;
 }
@@ -28,7 +28,7 @@ export class TimeBar {
       cb.onPlay(this.playing);
     });
     this.week.addEventListener('input', () => cb.onWeek(Number(this.week.value)));
-    this.speed.addEventListener('change', () => cb.onSpeed(Number(this.speed.value)));
+    this.speed.addEventListener('change', () => cb.onSpeed());
     this.off.addEventListener('click', () => cb.onOff());
     // Don't keep focus on the buttons, so Space goes to the map's shortcut, not a second click.
     for (const el of [this.play, this.off]) el.addEventListener('click', () => el.blur());
@@ -36,6 +36,11 @@ export class TimeBar {
 
   get weeksPerSecond(): number {
     return Number(this.speed.value);
+  }
+
+  /** Whether to go by whole years rather than weeks. */
+  get byYears(): boolean {
+    return this.speed.value === 'year';
   }
 
   /** The week on the slider. */
@@ -53,10 +58,10 @@ export class TimeBar {
     this.play.setAttribute('aria-label', on ? 'Pause' : 'Play');
   }
 
-  /** Show a simulated week, or null for the typical-summer view. */
-  show(year: number | null, week: number): void {
+  /** Show a simulated week, or null for the typical-summer view; with `whole`, a year without its weeks. */
+  show(year: number | null, week: number, whole = false): void {
     this.week.value = String(week);
-    this.label.textContent = year === null ? 'Typical summer' : `Year ${year} · ${weekLabel(week)}`;
+    this.label.textContent = year === null ? 'Typical summer' : whole ? `Year ${year}` : `Year ${year} · ${weekLabel(week)}`;
     this.off.hidden = year === null;
   }
 }

@@ -1,0 +1,1113 @@
+import { DRY, type HexMap, OCEAN } from '../map';
+import { clamp, clamp01, smoothstep } from '../math';
+import { forEachWithin } from '../neighbourhood';
+import type { Rng } from '../rng';
+import type { SeasonSim } from '../season';
+import { SquareGrid, type TileCentres, tileCentres } from '../squareGrid';
+import { HAY_PER_COW_T, PERSON_MCAL, type LandValues } from './land';
+import { ADULT_AGE, ageOf, CHILDBIRTH_DEATH, needKcal, newborn, type Person, shipload, SMALL_CHILD_AGE, workShare, yearlyBirths, yearlyDeathRisk } from './person';
+
+/**
+ * Farms: where they are founded, what they grow, and how the people on them
+ * live, marry, have children and die.
+ *
+ * Everybody is still a person of their own, but the farms go through a year in
+ * four steps, not week by week, so that centuries take seconds:
+ * spring (ships come, couples marry and found farms), summer, autumn (hay,
+ * harvest, slaughter, clearing for next year) and midwinter.
+ *
+ * Land is counted in hectares and tonnes of hay per tile, and each farm holds
+ * its share, so good tiles carry several farms. Livestock is counted as cows:
+ * one stands for a cow, or about six sheep or goats. Food is in Mcal. Figures
+ * and sources are in PLAN.md (step D).
+ */
+
+/** Land a farm holds in a tile. */
+export interface Plot {
+  tile: number;
+  /** Natural grass it mows (t of hay a year). */
+  hay: number;
+  /** Cleared land: ploughed, and mown (ha). */
+  field: number;
+  meadow: number;
+}
+
+export interface Farm {
+  id: number;
+  tile: number;
+  founded: number;
+  /** The person who runs it. */
+  head: number;
+  plots: Plot[];
+  /** Livestock over the winter (cows). */
+  herd: number;
+  /** Food in store (Mcal). */
+  stores: number;
+  /** What the last year gave, against what they needed. */
+  plenty: number;
+  /** Share of their needs they went short of since the harvest. */
+  hunger: number;
+  /** Lean years in a row. */
+  lean: number;
+}
+
+/** The island at the end of a year. */
+export interface YearRecord {
+  year: number;
+  people: number;
+  farms: number;
+  born: number;
+  died: number;
+  came: number;
+}
+
+export interface FarmingState {
+  farms: Farm[];
+  nextFarm: number;
+  /** Per tile: hay on open ground nobody mows yet (t), cleared land nobody uses (ha), cleared land in all (ha), ploughed land in use (ha). */
+  hayFree: Float32Array;
+  idle: Float32Array;
+  cleared: Float32Array;
+  ploughed: Float32Array;
+  /** Farmhouses per tile. */
+  homes: Uint8Array;
+  /** Livestock for sale. */
+  market: number;
+  /** Wild food taken in the last years, on the grid of fishing and hunting grounds (Mcal). */
+  taken: Float64Array;
+  /** Share of the food people usually go short of after the harvest. */
+  usualShort: number;
+  ships: number;
+  years: YearRecord[];
+  /** This year so far. */
+  born: number;
+  died: number;
+  came: number;
+}
+
+/** Weeks of the year of the four steps: spring, summer, autumn, midwinter. */
+export const STEP_WEEKS = [17, 28, 39, 51] as const;
+
+/** What the farms need from the simulation they are part of. */
+export interface Community {
+  people: Person[];
+  byId: Map<number, Person>;
+  known: Uint8Array;
+  farming: FarmingState;
+  now: number;
+  tell(kind: 'news' | 'good' | 'bad' | 'death', text: string, tile: number): void;
+}
+
+// ---- Work and food --------------------------------------------------------------
+
+/** Days of work a grown person does in a year. */
+const WORK_DAYS = 270;
+/** Of which cooking, clothes, firewood and repairs: for each farm, and for each person on it. */
+const HOUSE_DAYS = 50;
+const HOUSE_DAYS_EACH = 12;
+/** Mowing, drying and bringing in a tonne of hay; keeping a cow for a year; a hectare of barley from plough to flour (days). */
+export const HAY_DAYS = 4.5;
+const COW_DAYS = 11;
+const FIELD_DAYS = 35;
+/** Clearing a hectare: open ground, dense forest, and land that has been cleared before (days). */
+const CLEAR_OPEN_DAYS = 12;
+const CLEAR_FOREST_DAYS = 55;
+const CLEAR_IDLE_DAYS = 6;
+/** Milk, butter and the meat of the young from a cow in a year (Mcal); a slaughtered one. */
+export const COW_MCAL = 400;
+export const SLAUGHTER_MCAL = 130;
+/** Barley: seed (kg/ha), what's left after threshing and mice, and its food value (Mcal/kg). */
+const SEED_KG = 180;
+const GRAIN_KEPT = 0.85;
+const GRAIN_MCAL = 3.3;
+/** Fields one cow manures (ha); without manure the soil is soon worn out. */
+const MANURE_HA = 0.6;
+/** Fishing and hunting for a farm (Mcal a day), where the grounds are good. */
+const FISH_MCAL_DAY = 11;
+const HUNT_MCAL_DAY = 5;
+/** People the fish and game within reach must be able to feed for grounds to count as good. */
+const GOOD_FISHING = 40;
+const GOOD_HUNTING = 8;
+/** They fish and hunt over an area some twice this across (km). */
+const WILD_CELL_KM = 8;
+/** A herd grows by at most this share in a year, slaughter aside. */
+const HERD_GROWTH = 0.22;
+/** A cow sold is paid with this much food (Mcal). */
+const COW_PRICE = 200;
+
+/** Farms with more than this in store (years) give this share of it to hungry neighbours. */
+const KEEP_STORES = 0.25;
+const HELPFUL = 0.5;
+/** It is a bad year when people go short of this much more of their food than usual. */
+const BAD_YEAR = 0.05;
+
+/** Farms want land enough for this many times their needs in an average year, to come through the bad ones. */
+const SAFETY = 1.3;
+/** Fields for each person (ha), if the ground is good for grain. */
+const FIELD_EACH = 0.35;
+/** Clearing in a year (ha), at most. */
+const CLEAR_MOST = 2;
+
+// ---- Sites and settlers -----------------------------------------------------------
+
+/** How far a farm's land reaches (km), and its fishing and hunting. */
+const LAND_KM = 2;
+/** Farmhouses in one tile, at most. */
+const HOMES_PER_TILE = 3;
+/** The farms this near (km) share the woods and rough pasture; ha for each: with less, a site is worth less. */
+const OUTFIELD_KM = 1.1;
+const OUTFIELD_HA = 80;
+/** Neighbours in the same tile count as this many. */
+const CLOSE_NEIGHBOUR = 3;
+/** Nobody founds a farm on a worse site than this; people coming by ship are choosier. */
+const POOREST_SITE = 0.36;
+const NEWCOMERS_SITE = 0.42;
+/** Sites this far away (km) count half: for the children of a farm, and for people off a ship from the landing place. */
+const NEAR_HOME_KM = 30;
+const NEAR_LANDING_KM = 12;
+/** Land is looked through in squares this wide (km). */
+const BLOCK_KM = 10;
+/** Judging a site: right to within this share. */
+const SITE_ERROR = 0.1;
+/** They look for a new place after so many lean years. */
+const LEAN_YEARS = 3;
+
+/** Ships: at most this many a year, once word has spread (it takes about WORD_YEARS). */
+const SHIPS_A_YEAR = 2.2;
+const WORD_YEARS = 10;
+const FIRST_YEARS_ALONE = 2;
+/** Free land on which ships come at full strength (good sites, as a share of what there was). */
+const LAND_HO = 0.8;
+/** Livestock on a later ship (cows). */
+export const SHIP_HERD = 7;
+
+/** Couples marry within this distance (km). */
+const COURTING_KM = 30;
+/** Chance that a single person of the right age marries in a year, if there is somebody and somewhere to live. */
+const MARRY = 0.45;
+/** A married couple can live with parents if the farm gives this much more than it needs. */
+const ROOM_FOR_ANOTHER = 1.15;
+const CROWDED = 14;
+/** From this age on the head of a farm wants a married child to stay and take over. */
+const HEIR_AGE = 45;
+
+/** Drowning, falling, sleighs, fights: a year, for grown people, on top of illness and age. */
+const ACCIDENTS = 0.003;
+/** How much hunger adds to the risk of dying: this many times for people without any food. */
+const HUNGER_KILLS = 15;
+
+/** New land seen in a year (km): on foot, and along the coast. */
+const SEE_INLAND_KM = 3;
+const SEE_COAST_KM = 10;
+
+const MILESTONES = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000];
+
+export class Farms {
+  private readonly pos: TileCentres;
+  private readonly dry: number[] = [];
+  private readonly tileHa: number;
+  private readonly rings: number;
+  /** Tiles a farm's land may lie in, for each tile: itself first, then ring by ring (-1: off the map), and how far they are (tiles). */
+  private readonly near: Int32Array;
+  private readonly nearDist: number[] = [];
+  /** Land tiles by squares of BLOCK_KM, to look for sites outwards from a place. */
+  private readonly blocks: number[][];
+  private readonly blockCols: number;
+  private readonly blockRows: number;
+  private readonly blockOf: Int32Array;
+  /** The best site in each square; NaN: to be worked out again. */
+  private readonly blockBest: Float32Array;
+  /** Food the wild gives in reach of each tile, for a day's work (Mcal), and in a year on the grid (Mcal). */
+  private readonly wildDay: Float32Array;
+  private readonly wildGrid: SquareGrid;
+  private readonly wildYear: Float64Array;
+  /** What a site is worth now (0–1); NaN: to be worked out again. */
+  private readonly score: Float32Array;
+  private readonly judgement: Float32Array;
+  /** Good sites there were in the beginning. */
+  private readonly goodSites: number;
+  private scoredFor: FarmingState | null = null;
+  /** Everybody by farm, for the step at hand. */
+  private households = new Map<number, Person[]>();
+
+  constructor(
+    private readonly map: HexMap,
+    private readonly tileKm: number,
+    private readonly land: LandValues,
+    private readonly season: SeasonSim,
+    private readonly rng: Rng,
+  ) {
+    const n = map.count;
+    this.pos = tileCentres(map, tileKm);
+    this.tileHa = 100 * land.tileKm2;
+    this.rings = Math.max(1, Math.round(LAND_KM / tileKm));
+    for (let i = 0; i < n; i++) if (map.waterBody[i] === DRY) this.dry.push(i);
+
+    const offsets: { dq: number; dr: number; dist: number }[] = [];
+    for (let dq = -this.rings; dq <= this.rings; dq++) {
+      for (let dr = Math.max(-this.rings, -dq - this.rings); dr <= Math.min(this.rings, -dq + this.rings); dr++) {
+        offsets.push({ dq, dr, dist: Math.sqrt(dq * dq + dr * dr + dq * dr) });
+      }
+    }
+    offsets.sort((a, b) => a.dist - b.dist);
+    this.nearDist = offsets.map((o) => o.dist);
+    this.near = new Int32Array(n * offsets.length).fill(-1);
+    for (const i of this.dry) offsets.forEach(({ dq, dr }, k) => (this.near[i * offsets.length + k] = map.indexOf(map.q[i]! + dq, map.r[i]! + dr)));
+    const { xs, ys, minX, minY, maxX, maxY } = this.pos;
+    this.blockCols = Math.floor((maxX - minX) / BLOCK_KM) + 1;
+    this.blockRows = Math.floor((maxY - minY) / BLOCK_KM) + 1;
+    this.blocks = Array.from({ length: this.blockCols * this.blockRows }, () => []);
+    this.blockBest = new Float32Array(this.blocks.length).fill(NaN);
+    this.blockOf = new Int32Array(n);
+    for (const i of this.dry) {
+      this.blockOf[i] = Math.floor((ys[i]! - minY) / BLOCK_KM) * this.blockCols + Math.floor((xs[i]! - minX) / BLOCK_KM);
+      this.blocks[this.blockOf[i]!]!.push(i);
+    }
+
+    this.wildGrid = new SquareGrid(this.pos, Math.max(WILD_CELL_KM, tileKm), 1, 4);
+    const fish = new Float64Array(this.wildGrid.nodes);
+    const game = new Float64Array(this.wildGrid.nodes);
+    for (let i = 0; i < n; i++) {
+      const c = this.wildGrid.nearest[i]!;
+      fish[c]! += land.value.fishing[i]! * land.tileKm2;
+      game[c]! += land.value.hunting[i]! * land.tileKm2;
+    }
+    const kernel = [0.25, 0.5, 0.25];
+    this.wildGrid.blur(fish, kernel);
+    this.wildGrid.blur(game, kernel);
+    this.wildYear = fish.map((f, c) => (f + game[c]!) * PERSON_MCAL);
+    this.wildDay = new Float32Array(n);
+    this.score = new Float32Array(n).fill(NaN);
+    this.judgement = new Float32Array(n);
+    const eye = rng.fork('sites');
+    for (const i of this.dry) {
+      // Four grid cells lie within a day's work.
+      const f = 2 * this.wildGrid.at(fish, i);
+      const g = 2 * this.wildGrid.at(game, i);
+      this.wildDay[i] = Math.max(FISH_MCAL_DAY * (1 - Math.exp(-f / GOOD_FISHING)), HUNT_MCAL_DAY * (1 - Math.exp(-g / GOOD_HUNTING)));
+      this.judgement[i] = 1 + SITE_ERROR * (2 * eye.next() - 1);
+    }
+    const untouched = this.begin();
+    this.goodSites = this.freeSites(untouched, null);
+    this.scoredFor = null;
+  }
+
+  /** The untouched land, before the first farm. */
+  begin(): FarmingState {
+    const { map, land } = this;
+    const n = map.count;
+    return {
+      farms: [],
+      nextFarm: 0,
+      hayFree: Float32Array.from(land.value.hay, (t) => t * land.tileKm2),
+      idle: new Float32Array(n),
+      cleared: new Float32Array(n),
+      ploughed: new Float32Array(n),
+      homes: new Uint8Array(n),
+      market: 0,
+      taken: new Float64Array(this.wildGrid.nodes),
+      usualShort: 0,
+      ships: 0,
+      years: [],
+      born: 0,
+      died: 0,
+      came: 0,
+    };
+  }
+
+  /** One of the four steps of the year. */
+  step(c: Community, k: number, year: number): void {
+    const rng = this.rng.fork(`farms ${year} ${k}`);
+    this.gather(c);
+    if (k === 0) this.spring(c, year, rng);
+    if (k === 2) this.autumn(c, year);
+    this.livesAndDeaths(c, rng.fork('lives'));
+    if (k === 3) this.newYear(c, year);
+  }
+
+  // ---- The land ----------------------------------------------------------------------
+
+  /** What a farm founded here now would have to live on (0–1), as LandValues' farm sites, but counting only land that is still free. */
+  private siteScore(s: FarmingState, i: number): number {
+    if (this.scoredFor !== s) {
+      this.forgetSites();
+      this.scoredFor = s;
+    }
+    const known = this.score[i]!;
+    if (known === known) return known;
+    const { land } = this;
+    let hay = 0;
+    let wood = 0;
+    let field = 0;
+    // Woods and pasture around the farm are shared with the neighbours.
+    let around = 0;
+    let homes = 1;
+    const { near, nearDist } = this;
+    for (let k = 0; k < nearDist.length; k++) {
+      const j = near[i * nearDist.length + k]!;
+      if (j < 0) continue;
+      const km = nearDist[k]! * this.tileKm;
+      const w = 1 - 0.3 * Math.min(1, km / LAND_KM);
+      hay += w * (s.hayFree[j]! + (s.idle[j]! + 0.12 * this.roomToClear(s, j)) * land.meadowTHa[j]!);
+      wood += w * land.value.wood[j]! * land.tileKm2;
+      if (k > 0 && km > OUTFIELD_KM) continue;
+      field += (k === 0 ? 1 : 0.4) * Math.max(0, land.ploughable[j]! * this.tileHa - s.ploughed[j]!);
+      if (this.map.waterBody[j] !== DRY) continue;
+      around += this.tileHa;
+      homes += (k === 0 ? CLOSE_NEIGHBOUR : 1) * s.homes[j]!;
+    }
+    const wild = (this.wildDay[i]! / FISH_MCAL_DAY) * (1 - this.crowding(s, i));
+    const enough = (x: number, scale: number) => 0.05 + 0.95 * (1 - Math.exp(-x / scale));
+    const fields = clamp01(land.grainKgHa[i]! / 900) * smoothstep(0, 8, field);
+    const v =
+      s.homes[i]! >= HOMES_PER_TILE
+        ? 0
+        : (0.05 + 0.95 * fields) ** 0.3 * enough(hay, 14) ** 0.3 * (0.1 + 0.9 * wild) ** 0.3 * enough(wood, 300) ** 0.1 * enough(around / homes, OUTFIELD_HA) ** 0.6 * (0.4 + 0.6 * land.freshWater[i]!);
+    this.score[i] = v;
+    return v;
+  }
+
+  /** Land in a tile that could be cleared of forest and isn't yet (ha). */
+  private roomToClear(s: FarmingState, j: number): number {
+    return Math.max(0, this.land.clearable[j]! * this.tileHa - s.cleared[j]!);
+  }
+
+  /** Share of the fish and game around a tile that is taken already. */
+  private crowding(s: FarmingState, i: number): number {
+    const there = this.wildGrid.at(this.wildYear, i);
+    return there > 0 ? clamp01(this.wildGrid.at(s.taken, i) / there) : 1;
+  }
+
+  /** Every tile a farm here may have land in, the nearest first. */
+  private forEachNear(i: number, fn: (j: number, dist: number) => void): void {
+    const k0 = i * this.nearDist.length;
+    for (let k = 0; k < this.nearDist.length; k++) {
+      const j = this.near[k0 + k]!;
+      if (j >= 0) fn(j, this.nearDist[k]!);
+    }
+  }
+
+  private forgetSites(): void {
+    this.score.fill(NaN);
+    this.blockBest.fill(NaN);
+  }
+
+  /** The best site in a square. */
+  private bestIn(s: FarmingState, block: number): number {
+    if (this.scoredFor !== s) this.siteScore(s, this.dry[0]!);
+    let best = this.blockBest[block]!;
+    if (best === best) return best;
+    best = 0;
+    for (const i of this.blocks[block]!) best = Math.max(best, this.siteScore(s, i));
+    return (this.blockBest[block] = best);
+  }
+
+  private landChanged(j: number): void {
+    this.forEachNear(j, (i) => {
+      this.score[i] = NaN;
+      this.blockBest[this.blockOf[i]!] = NaN;
+    });
+  }
+
+  private freeSites(s: FarmingState, known: Uint8Array | null): number {
+    let n = 0;
+    for (const i of this.dry) if ((!known || known[i]) && this.siteScore(s, i) >= NEWCOMERS_SITE) n++;
+    return n;
+  }
+
+  /** The best known site for people starting from a tile, the nearer the better; -1 if there is none good enough. */
+  private chooseSite(c: Community, from: number, nearKm: number, poorest: number): number {
+    const { xs, ys, minX, minY } = this.pos;
+    const x = xs[from]!;
+    const y = ys[from]!;
+    const { blockCols: cols, blockRows: rows } = this;
+    const c0 = Math.floor((x - minX) / BLOCK_KM);
+    const r0 = Math.floor((y - minY) / BLOCK_KM);
+    let best = -1;
+    let most = 0;
+    // Outwards, until even a perfect site would be too far away.
+    for (let ring = 0; ring < Math.max(cols, rows); ring++) {
+      if ((1 + SITE_ERROR) / (1 + ((ring - 1) * BLOCK_KM) / nearKm) <= most && ring > 0) break;
+      for (let r = Math.max(0, r0 - ring); r <= Math.min(rows - 1, r0 + ring); r++) {
+        const edge = Math.abs(r - r0) === ring;
+        for (let col = c0 - ring; col <= c0 + ring; col += edge || ring === 0 ? 1 : 2 * ring) {
+          if (col < 0 || col >= cols) continue;
+          const best0 = this.bestIn(c.farming, r * cols + col);
+          if (best0 < poorest || best0 * (1 + SITE_ERROR) <= most) continue;
+          for (const i of this.blocks[r * cols + col]!) {
+            if (!c.known[i]) continue;
+            const v = this.siteScore(c.farming, i);
+            if (v < poorest) continue;
+            const worth = (v * this.judgement[i]!) / (1 + Math.hypot(xs[i]! - x, ys[i]! - y) / nearKm);
+            if (worth > most) [best, most] = [i, worth];
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private plotAt(farm: Farm, tile: number): Plot {
+    let p = farm.plots.find((q) => q.tile === tile);
+    if (!p) farm.plots.push((p = { tile, hay: 0, field: 0, meadow: 0 }));
+    return p;
+  }
+
+  private found(c: Community, tile: number, year: number, head: Person): Farm {
+    const s = c.farming;
+    const farm: Farm = { id: s.nextFarm++, tile, founded: year, head: head.id, plots: [], herd: 0, stores: 0, plenty: 1, hunger: 0, lean: 0 };
+    s.farms.push(farm);
+    s.homes[tile]!++;
+    this.landChanged(tile);
+    this.households.set(farm.id, []);
+    return farm;
+  }
+
+  private moveIn(farm: Farm, p: Person): void {
+    if (p.household === farm.id && p.tile === farm.tile) return;
+    const old = this.households.get(p.household);
+    if (old) {
+      const k = old.indexOf(p);
+      if (k >= 0) old.splice(k, 1);
+    }
+    p.household = farm.id;
+    p.tile = farm.tile;
+    p.task = 'farm';
+    this.households.get(farm.id)!.push(p);
+  }
+
+  /** The farm is left: its land lies open to others. */
+  private abandon(c: Community, farm: Farm): void {
+    const s = c.farming;
+    for (const p of farm.plots) {
+      s.hayFree[p.tile]! += p.hay;
+      s.idle[p.tile]! += p.field + p.meadow;
+      s.ploughed[p.tile]! -= p.field;
+      this.landChanged(p.tile);
+    }
+    s.homes[farm.tile]!--;
+    this.landChanged(farm.tile);
+    s.market += farm.herd;
+    s.farms.splice(s.farms.indexOf(farm), 1);
+    this.households.delete(farm.id);
+  }
+
+  /** Mow more of the open ground around, the nearest first (t of hay). */
+  private claimHay(s: FarmingState, farm: Farm, wanted: number): void {
+    this.forEachNear(farm.tile, (j) => {
+      if (wanted <= 0.1 || s.hayFree[j]! <= 0.1) return;
+      const t = Math.min(wanted, s.hayFree[j]!);
+      s.hayFree[j]! -= t;
+      this.plotAt(farm, j).hay += t;
+      wanted -= t;
+      this.landChanged(j);
+    });
+  }
+
+  /** Clear land for fields or meadow around the farm with so many days of work; returns the days left. */
+  private clear(s: FarmingState, farm: Farm, kind: 'field' | 'meadow', wantedHa: number, days: number): number {
+    const { land, map } = this;
+    this.forEachNear(farm.tile, (j) => {
+      if (wantedHa <= 0.02 || days <= 1 || map.waterBody[j] !== DRY) return;
+      const field = kind === 'field';
+      if (field && land.grainKgHa[j]! < 0.7 * land.grainKgHa[farm.tile]!) return;
+      if (!field && land.meadowTHa[j]! < 0.2) return;
+      const arable = field ? land.ploughable[j]! * this.tileHa - s.ploughed[j]! : Infinity;
+      // Land cleared before is the easiest; then the forest, or for fields the open ground.
+      const idle = Math.min(wantedHa, arable, s.idle[j]!, days / CLEAR_IDLE_DAYS);
+      if (idle > 0) {
+        s.idle[j]! -= idle;
+        days -= idle * CLEAR_IDLE_DAYS;
+      }
+      const trees = map.treeCover[j]!;
+      const cost = field ? CLEAR_OPEN_DAYS + (CLEAR_FOREST_DAYS - CLEAR_OPEN_DAYS) * trees : CLEAR_FOREST_DAYS;
+      const room = field ? this.tileHa * 0.9 - s.cleared[j]! : this.roomToClear(s, j);
+      const fresh = Math.max(0, Math.min(wantedHa - idle, arable - idle, room, days / cost));
+      const ha = Math.max(0, idle) + fresh;
+      if (ha <= 0.01) return;
+      s.cleared[j]! += fresh;
+      days -= fresh * cost;
+      wantedHa -= ha;
+      this.plotAt(farm, j)[kind] += ha;
+      if (field) s.ploughed[j]! += ha;
+      this.landChanged(j);
+    });
+    return days;
+  }
+
+  // ---- Spring: ships, weddings, new farms -------------------------------------------------
+
+  /** The camp of the first settlers breaks up; its families each found a farm, the others go with them. */
+  leaveCamp(c: Community, year: number, tile: number, stores: number, herd: number): void {
+    this.gather(c);
+    const farms = this.settle(c, c.people, tile, year, NEAR_LANDING_KM, POOREST_SITE);
+    this.share(c, farms, stores, herd);
+    c.tell('good', `The camp breaks up: they found ${farms.length} farm${farms.length > 1 ? 's' : ''}.`, tile);
+  }
+
+  /** Families off a ship or out of the camp choose their sites; single people go along with one of them. */
+  private settle(c: Community, people: readonly Person[], from: number, year: number, nearKm: number, poorest: number): Farm[] {
+    const families = new Map<number, Person[]>();
+    for (const p of people) {
+      const f = families.get(p.household);
+      if (f) f.push(p);
+      else families.set(p.household, [p]);
+    }
+    const grown = (p: Person) => ageOf(p, c.now) >= ADULT_AGE;
+    const groups = [...families.values()];
+    for (const p of people) p.household = -1;
+    const couples = groups.filter((g) => g.some((p) => p.partner >= 0));
+    const others = groups.filter((g) => !couples.includes(g));
+    const founders = couples.length ? couples : others.splice(0, 1);
+    const farms: Farm[] = [];
+    for (const g of founders) {
+      let at = this.chooseSite(c, from, nearKm, poorest);
+      if (at < 0 && !farms.length) at = from;
+      if (at < 0) {
+        others.push(g);
+        continue;
+      }
+      const farm = this.found(c, at, year, g.find((p) => grown(p) && p.partner >= 0) ?? g.find(grown) ?? g[0]!);
+      for (const p of g) this.moveIn(farm, p);
+      farms.push(farm);
+      // Hold on to the best grass before the next family chooses.
+      this.claimHay(c.farming, farm, 3 * HAY_PER_COW_T);
+    }
+    // The rest go where there are fewest grown people.
+    for (const g of others) {
+      const hands = (f: Farm) => this.households.get(f.id)!.filter(grown).length;
+      const farm = farms.reduce((a, b) => (hands(b) < hands(a) ? b : a));
+      for (const p of g) this.moveIn(farm, p);
+    }
+    return farms;
+  }
+
+  private share(c: Community, farms: readonly Farm[], stores: number, herd: number): void {
+    const total = farms.reduce((a, f) => a + this.households.get(f.id)!.length, 0);
+    for (const f of farms) {
+      const part = this.households.get(f.id)!.length / Math.max(1, total);
+      f.stores += stores * part;
+      f.herd += herd * part;
+      this.claimHay(c.farming, f, Math.max(0, f.herd * 1.3 * HAY_PER_COW_T - f.plots.reduce((a, p) => a + p.hay, 0)));
+    }
+  }
+
+  private spring(c: Community, year: number, rng: Rng): void {
+    this.explore(c);
+    this.ships(c, year, rng.fork('ships'));
+    this.leavePoorFarms(c, year);
+    this.weddings(c, year, rng.fork('weddings'));
+    this.findWork(c);
+  }
+
+  private ships(c: Community, year: number, rng: Rng): void {
+    const s = c.farming;
+    const alone = s.years.length;
+    if (alone < FIRST_YEARS_ALONE) return;
+    const word = 1 - Math.exp(-(alone - FIRST_YEARS_ALONE + 1) / WORD_YEARS);
+    const free = this.freeSites(s, null) / Math.max(1, this.goodSites);
+    const mean = SHIPS_A_YEAR * word * smoothstep(0.25, LAND_HO, free);
+    // Poisson.
+    let n = 0;
+    for (let p = rng.next(); p > Math.exp(-mean) && n < 8; p *= rng.next()) n++;
+    for (let k = 0; k < n; k++) this.shipComes(c, year, rng.fork(`ship ${k}`));
+  }
+
+  private shipComes(c: Community, year: number, rng: Rng): void {
+    const s = c.farming;
+    // They land where they have heard, or seen, that there is good land left, each ship on a coast of its own choice.
+    let at = -1;
+    let most = 0;
+    const { xs, ys } = this.pos;
+    const a = rng.range(0, 2 * Math.PI);
+    for (const i of this.dry) {
+      const landing = this.land.value.landing[i]!;
+      if (landing < 0.3) continue;
+      const v = this.siteScore(s, i);
+      if (v < NEWCOMERS_SITE) continue;
+      const side = 1 + 0.25 * ((xs[i]! * Math.sin(a) - ys[i]! * Math.cos(a)) / Math.max(1, Math.hypot(xs[i]!, ys[i]!)));
+      const worth = Math.sqrt(landing) * v * side * this.judgement[i]! * (c.known[i] ? 1 : 0.9);
+      if (worth > most) [at, most] = [i, worth];
+    }
+    if (at < 0) return;
+    const people = shipload(rng, c.now, at, c.people.reduce((m, p) => Math.max(m, p.id), -1) + 1);
+    forEachWithin(this.map, at, Math.max(1, Math.round((1.5 * NEAR_LANDING_KM) / this.tileKm)), (j) => {
+      c.known[j] = 1;
+    });
+    for (const p of people) {
+      // The names of their households are their own, not farms.
+      p.household = -2 - p.household;
+      c.people.push(p);
+      c.byId.set(p.id, p);
+    }
+    const farms = this.settle(c, people, at, year, NEAR_LANDING_KM, NEWCOMERS_SITE);
+    this.share(c, farms, 60 * people.reduce((sum, p) => sum + needKcal(p.sex, ageOf(p, c.now)) / 1000, 0), SHIP_HERD);
+    s.ships++;
+    s.came += people.length;
+    if (s.ships <= 5 || s.ships % 10 === 0) {
+      c.tell('news', `${s.ships <= 5 ? 'A ship' : `Ship number ${s.ships + 1}`} with ${people.length} people lands. They found ${farms.length} farm${farms.length > 1 ? 's' : ''}.`, at);
+    }
+  }
+
+  /** After years of want a household tries its luck elsewhere, if there is anything better. */
+  private leavePoorFarms(c: Community, year: number): void {
+    const s = c.farming;
+    for (const farm of [...s.farms]) {
+      if (farm.lean < LEAN_YEARS) continue;
+      farm.lean = 0;
+      const people = this.households.get(farm.id) ?? [];
+      const head = c.byId.get(farm.head);
+      if (!people.length || !head) continue;
+      const at = this.chooseSite(c, farm.tile, NEAR_HOME_KM, Math.max(NEWCOMERS_SITE, 1.15 * this.siteScore(s, farm.tile)));
+      if (at < 0) continue;
+      const next = this.found(c, at, year, head);
+      for (const p of [...people]) this.moveIn(next, p);
+      next.herd = farm.herd;
+      next.stores = farm.stores;
+      farm.herd = 0;
+      this.abandon(c, farm);
+      this.claimHay(s, next, 1.3 * HAY_PER_COW_T * Math.max(1, next.herd));
+    }
+  }
+
+  private weddings(c: Community, year: number, rng: Rng): void {
+    const s = c.farming;
+    const farms = new Map(s.farms.map((f) => [f.id, f]));
+    const { xs, ys } = this.pos;
+    // Single men by district.
+    const cell = (i: number) => `${Math.floor(xs[i]! / COURTING_KM)},${Math.floor(ys[i]! / COURTING_KM)}`;
+    const men = new Map<string, Person[]>();
+    const women: Person[] = [];
+    for (const p of c.people) {
+      if (p.partner >= 0) continue;
+      const age = ageOf(p, c.now);
+      if (p.sex === 'm' ? age < 19 || age > 55 : age < 17 || age > 43) continue;
+      if (rng.next() > MARRY) continue;
+      if (p.sex === 'f') women.push(p);
+      else {
+        const k = cell(p.tile);
+        const list = men.get(k);
+        if (list) list.push(p);
+        else men.set(k, [p]);
+      }
+    }
+    for (const bride of women) {
+      const age = ageOf(bride, c.now);
+      const bx = Math.floor(xs[bride.tile]! / COURTING_KM);
+      const by = Math.floor(ys[bride.tile]! / COURTING_KM);
+      let groom: Person | null = null;
+      let most = 0;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const m of men.get(`${bx + dx},${by + dy}`) ?? []) {
+            if (m.partner >= 0 || (m.mother >= 0 && m.mother === bride.mother) || (m.father >= 0 && m.father === bride.father) || m.mother === bride.id || bride.father === m.id) continue;
+            const older = ageOf(m, c.now) - age;
+            const near = 1 / (1 + Math.hypot(xs[m.tile]! - xs[bride.tile]!, ys[m.tile]! - ys[bride.tile]!) / 10);
+            const worth = near / (1 + Math.abs(older - 4) / 5) * (0.5 + rng.next());
+            if (worth > most) [groom, most] = [m, worth];
+          }
+        }
+      }
+      if (!groom) continue;
+      const his = farms.get(groom.household);
+      const hers = farms.get(bride.household);
+      if (!his || !hers) continue;
+      // A farm of their own to run, land for a new one, or room with the parents; otherwise they wait.
+      const heir = (f: Farm, p: Person) => f.head === p.id;
+      let home: Farm | null = heir(his, groom) ? his : heir(hers, bride) ? hers : null;
+      if (!home) home = this.needsHeir(c, his, groom) ? his : this.needsHeir(c, hers, bride) ? hers : null;
+      if (!home) {
+        const at = this.chooseSite(c, groom.tile, NEAR_HOME_KM, POOREST_SITE);
+        if (at >= 0) {
+          home = this.found(c, at, year, groom);
+          farms.set(home.id, home);
+          this.dowry(s, home, his, hers);
+        } else {
+          const roomy = (f: Farm) => f.plenty >= ROOM_FOR_ANOTHER && this.households.get(f.id)!.length < CROWDED;
+          home = roomy(his) ? his : roomy(hers) ? hers : null;
+        }
+      }
+      if (!home) continue;
+      groom.partner = bride.id;
+      bride.partner = groom.id;
+      // A widow or widower brings the small children along.
+      for (const [parent, from] of [[groom, his], [bride, hers]] as const) {
+        const leaves = from !== home && !heir(from, parent);
+        const heads = from !== home && heir(from, parent);
+        if (heads) {
+          // The old farm goes to somebody else on it, or everybody comes along.
+          const next = this.successor(c, from, parent);
+          if (next) from.head = next.id;
+          else {
+            for (const p of [...this.households.get(from.id)!]) this.moveIn(home, p);
+            home.herd += from.herd;
+            home.stores += from.stores;
+            from.herd = 0;
+            this.abandon(c, from);
+            farms.delete(from.id);
+          }
+        }
+        if (leaves || heads) {
+          for (const p of [...(this.households.get(from.id) ?? [])]) {
+            if ((p.mother === parent.id || p.father === parent.id) && ageOf(p, c.now) < ADULT_AGE) this.moveIn(home, p);
+          }
+          this.moveIn(home, parent);
+        }
+      }
+    }
+  }
+
+  /** Whether this child is to take over the farm: the parents are getting on, and no other couple lives there. */
+  private needsHeir(c: Community, farm: Farm, child: Person): boolean {
+    const head = c.byId.get(farm.head);
+    if (!head || (child.mother !== head.id && child.father !== head.id) || ageOf(head, c.now) < HEIR_AGE) return false;
+    return !this.households.get(farm.id)!.some((p) => p.partner >= 0 && p !== head && p.partner !== head.id);
+  }
+
+  /** Animals and food from both farms for the new one. */
+  private dowry(s: FarmingState, home: Farm, his: Farm, hers: Farm): void {
+    for (const f of new Set([his, hers])) {
+      const cows = Math.min(1.5, f.herd / 5);
+      f.herd -= cows;
+      home.herd += cows;
+      const food = 0.25 * f.stores;
+      f.stores -= food;
+      home.stores += food;
+    }
+    this.claimHay(s, home, HAY_PER_COW_T * 1.5 * Math.max(1.5, home.herd));
+  }
+
+  /** Who takes over a farm: the spouse, the eldest grown child, or somebody else grown who lives there. */
+  private successor(c: Community, farm: Farm, after: Person | undefined): Person | null {
+    let best: Person | null = null;
+    let most = 0;
+    for (const p of this.households.get(farm.id) ?? []) {
+      if (p === after) continue;
+      const age = ageOf(p, c.now);
+      if (age < ADULT_AGE) continue;
+      const kin = after && p.id === after.partner ? 3 : after && (p.mother === after.id || p.father === after.id) ? 2 : 1;
+      const rank = kin * 1000 + (age < 70 ? age : 0);
+      if (rank > most) [best, most] = [p, rank];
+    }
+    return best;
+  }
+
+  /** Single people leave farms with too many mouths for the nearest one short of hands. */
+  private findWork(c: Community): void {
+    const s = c.farming;
+    const hands = (f: Farm) => this.households.get(f.id)!.reduce((a, p) => a + workShare(ageOf(p, c.now)), 0);
+    const have = new Map(s.farms.map((f) => [f, hands(f)]));
+    const short = s.farms.filter((f) => have.get(f)! < 2.6 && f.hunger < 0.05);
+    if (!short.length) return;
+    const { xs, ys } = this.pos;
+    const cell = (i: number, dx = 0, dy = 0) => 1000 * (Math.floor(xs[i]! / COURTING_KM) + dx) + Math.floor(ys[i]! / COURTING_KM) + dy;
+    const byCell = new Map<number, Farm[]>();
+    for (const f of short) {
+      const list = byCell.get(cell(f.tile));
+      if (list) list.push(f);
+      else byCell.set(cell(f.tile), [f]);
+    }
+    for (const farm of s.farms) {
+      if (have.get(farm)! < 3.6) continue;
+      const spare = this.households.get(farm.id)!.filter((p) => p.partner < 0 && p.id !== farm.head && ageOf(p, c.now) >= ADULT_AGE && ageOf(p, c.now) < 50);
+      while (spare.length && hands(farm) >= 3.6) {
+        let best: Farm | null = null;
+        let near = COURTING_KM;
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            for (const f of byCell.get(cell(farm.tile, dx, dy)) ?? []) {
+              const d = Math.hypot(xs[f.tile]! - xs[farm.tile]!, ys[f.tile]! - ys[farm.tile]!);
+              if (d < near) [best, near] = [f, d];
+            }
+          }
+        }
+        if (!best) break;
+        this.moveIn(best, spare.pop()!);
+        if (hands(best) >= 2.6) {
+          const list = byCell.get(cell(best.tile))!;
+          list.splice(list.indexOf(best), 1);
+        }
+      }
+    }
+  }
+
+  /** People get to know the land around that which they know. */
+  private explore(c: Community): void {
+    const { map } = this;
+    const spread = (rings: number, coast: boolean) => {
+      for (let r = 0; r < rings; r++) {
+        const next: number[] = [];
+        for (let i = 0; i < map.count; i++) {
+          if (c.known[i]) continue;
+          if (coast && !(map.waterBody[i] === OCEAN ? map.hasNeighbour(i, (j) => map.waterBody[j] !== OCEAN) : map.hasNeighbour(i, (j) => map.waterBody[j] === OCEAN))) continue;
+          if (map.hasNeighbour(i, (j) => c.known[j] === 1)) next.push(i);
+        }
+        if (!next.length) return;
+        for (const i of next) c.known[i] = 1;
+      }
+    };
+    spread(Math.max(1, Math.round(SEE_INLAND_KM / this.tileKm)), false);
+    spread(Math.max(1, Math.round(SEE_COAST_KM / this.tileKm)), true);
+  }
+
+  // ---- Autumn: the year's work and what it gave ------------------------------------------------
+
+  private autumn(c: Community, year: number): void {
+    const s = c.farming;
+    const weather = this.season.growingSeason(year);
+    const before = s.taken.slice();
+    // Grounds recover over a couple of years.
+    s.taken.forEach((t, node) => (s.taken[node] = t / 2));
+    let short = 0;
+    let need = 0;
+    const needs = new Map<Farm, number>();
+    for (const farm of s.farms) {
+      const people = this.households.get(farm.id)!;
+      if (!people.length) continue;
+      const n = this.work(s, farm, people, c.now, before, weather.warmer(farm.tile), weather.rain(farm.tile));
+      need += n;
+      needs.set(farm, n);
+    }
+    this.helpNeighbours(needs);
+    for (const [farm, n] of needs) {
+      short += farm.hunger * n;
+      farm.lean = farm.hunger > 0.05 ? farm.lean + 1 : 0;
+    }
+    // Fish and game are scarcer where many took them this year.
+    this.forgetSites();
+    // Animals nobody buys are eaten.
+    s.market *= 0.5;
+    const share = need > 0 ? short / need : 0;
+    if (share > s.usualShort + BAD_YEAR) c.tell('bad', `A bad harvest: ${Math.round(100 * share)}% too little food for the winter.`, s.farms[0]!.tile);
+    s.usualShort += (share - s.usualShort) / 5;
+  }
+
+  /** Those with food to spare help the hungry of their district. */
+  private helpNeighbours(needs: ReadonlyMap<Farm, number>): void {
+    const spare = new Map<number, number>();
+    const wanted = new Map<number, number>();
+    const add = (m: Map<number, number>, k: number, x: number) => m.set(k, (m.get(k) ?? 0) + x);
+    const over = (f: Farm, need: number) => Math.max(0, f.stores - KEEP_STORES * need) * HELPFUL;
+    for (const [f, need] of needs) {
+      const k = this.wildGrid.nearest[f.tile]!;
+      if (f.hunger > 0) add(wanted, k, f.hunger * need);
+      else add(spare, k, over(f, need));
+    }
+    for (const [f, need] of needs) {
+      const k = this.wildGrid.nearest[f.tile]!;
+      const [w, h] = [wanted.get(k) ?? 0, spare.get(k) ?? 0];
+      if (w <= 0 || h <= 0) continue;
+      if (f.hunger > 0) f.hunger *= 1 - Math.min(1, h / w);
+      else f.stores -= over(f, need) * Math.min(1, w / h);
+    }
+  }
+
+  /** A year on a farm; returns what its people need (Mcal). */
+  private work(s: FarmingState, farm: Farm, people: readonly Person[], now: number, taken: Float64Array, warmer: number, rain: number): number {
+    const { land } = this;
+    let hands = 0;
+    let need = 0;
+    for (const p of people) {
+      const age = ageOf(p, now);
+      hands += workShare(age);
+      need += (365 * needKcal(p.sex, age)) / 1000;
+    }
+    hands *= 1 - 0.5 * farm.hunger;
+    let days = Math.max(0, hands * WORK_DAYS - HOUSE_DAYS - HOUSE_DAYS_EACH * people.length);
+
+    let hay = 0;
+    let field = 0;
+    for (const p of farm.plots) {
+      hay += p.hay + p.meadow * land.meadowTHa[p.tile]!;
+      field += p.field;
+    }
+    const hayWeather = clamp(1 + 0.08 * warmer + 0.35 * (rain - 1), 0.5, 1.3);
+
+    // Hay first: it decides how many animals live through the winter.
+    const mown = Math.min(hay * hayWeather, (0.55 * days) / HAY_DAYS);
+    days -= mown * HAY_DAYS;
+    const grown = farm.herd * (1 + HERD_GROWTH);
+    const fed = mown / HAY_PER_COW_T;
+    let food = 0;
+    let herd = Math.min(grown, fed);
+    const spare = grown - herd;
+    if (spare > 0) {
+      s.market += spare / 2;
+      food += (spare / 2) * SLAUGHTER_MCAL;
+    } else if (fed > herd + 0.5 && s.market > 0) {
+      const bought = Math.min(fed - herd, s.market, farm.stores / COW_PRICE, 2);
+      herd += bought;
+      s.market -= bought;
+      farm.stores -= bought * COW_PRICE;
+    }
+    food += farm.herd * COW_MCAL * (0.7 + 0.3 * hayWeather);
+    days -= Math.min(days, herd * COW_DAYS);
+
+    // Then the fields, as far as there is manure for them.
+    const kg = land.grainKgHa[farm.tile]!;
+    // Where barley barely ripens, a cold summer ruins it.
+    const risky = 1 - smoothstep(300, 900, kg);
+    const grainWeather = clamp(1 + (0.1 + 0.35 * risky) * warmer - 0.3 * Math.abs(rain - 1), 0.2, 1.25);
+    const manured = 0.4 + MANURE_HA * farm.herd;
+    const sown = Math.min(field, manured, (0.7 * days) / FIELD_DAYS);
+    const grain = (perHa: number) => Math.max(0, perHa * GRAIN_KEPT - SEED_KG) * GRAIN_MCAL;
+    food += sown * grain(kg * grainWeather);
+    days -= sown * FIELD_DAYS;
+
+    // Fish and game for what is missing, and some for the store.
+    const perDay = this.wildDay[farm.tile]! * (1 - clamp01(this.wildGrid.at(taken, farm.tile) / Math.max(1, this.wildGrid.at(this.wildYear, farm.tile))) ** 2);
+    const missing = Math.max(0, 1.35 * need - food - farm.stores);
+    const out = perDay > 0.5 ? Math.min(0.85 * days, missing / perDay) : 0;
+    food += out * perDay;
+    days -= out;
+    this.wildGrid.around(farm.tile, (node, w) => {
+      s.taken[node]! += (w * out * perDay) / 2;
+    });
+
+    farm.plenty = food / Math.max(1, need);
+    let left = farm.stores * 0.85 + food - need;
+    if (left < 0) {
+      // They eat animals before they starve, but keep some to go on with.
+      const eaten = Math.min(0.4 * herd, -left / SLAUGHTER_MCAL);
+      herd -= eaten;
+      left += eaten * SLAUGHTER_MCAL;
+    }
+    farm.herd = herd;
+    farm.hunger = left < 0 ? Math.min(1, -left / Math.max(1, need)) : 0;
+    farm.stores = clamp(left, 0, need);
+
+    // With the days left: more land, if an average year wouldn't feed them well.
+    const good = grain(kg);
+    const usual = farm.herd * COW_MCAL + Math.min(field, manured) * good;
+    if (usual < SAFETY * need) {
+      const wantedHay = (farm.herd * 1.25 + 1) * HAY_PER_COW_T;
+      if (hay < wantedHay) this.claimHay(s, farm, wantedHay - hay);
+      let most = CLEAR_MOST;
+      days *= 0.7;
+      const wantedField = good > 600 ? Math.min(FIELD_EACH * people.length, manured + 0.3) - field : 0;
+      if (wantedField > 0) {
+        const ha = Math.min(wantedField, most);
+        days = this.clear(s, farm, 'field', ha, days);
+        most -= ha;
+      }
+      let hayNow = 0;
+      for (const p of farm.plots) hayNow += p.hay + p.meadow * land.meadowTHa[p.tile]!;
+      const perHa = Math.max(0.2, land.meadowTHa[farm.tile]!);
+      if (hayNow < wantedHay && most > 0) this.clear(s, farm, 'meadow', Math.min(most, (wantedHay - hayNow) / perHa), days);
+    }
+    return need;
+  }
+
+  // ---- Lives -------------------------------------------------------------------------------------
+
+  /** Everybody by the farm they live on. */
+  private gather(c: Community): void {
+    const h = new Map<number, Person[]>();
+    for (const f of c.farming.farms) h.set(f.id, []);
+    for (const p of c.people) h.get(p.household)?.push(p);
+    this.households = h;
+  }
+
+  /** A quarter of a year of births and deaths. */
+  private livesAndDeaths(c: Community, rng: Rng): void {
+    const s = c.farming;
+    const farms = new Map(s.farms.map((f) => [f.id, f]));
+    const quarter = 1 / 4;
+    const born: Person[] = [];
+    const gone = new Set<Person>();
+    let nextId = -1;
+    for (const p of c.people) {
+      const farm = farms.get(p.household);
+      const hunger = farm?.hunger ?? 0;
+      const age = ageOf(p, c.now);
+      const weak = age < SMALL_CHILD_AGE || age > 55 ? 1.5 : 1;
+      const risk = (yearlyDeathRisk(age) + (age >= ADULT_AGE ? ACCIDENTS : 0)) * (1 + HUNGER_KILLS * weak * hunger ** 1.5);
+      if (rng.next() < risk * quarter) {
+        gone.add(p);
+        continue;
+      }
+      if (p.sex !== 'f' || p.partner < 0) continue;
+      if (rng.next() < yearlyBirths(p, c.now) * quarter * (1 - Math.min(0.9, 2 * hunger))) {
+        if (nextId < 0) nextId = c.people.reduce((m, q) => Math.max(m, q.id), 0) + 1;
+        const child = newborn(p, nextId++, c.now, rng);
+        child.household = p.household;
+        born.push(child);
+        if (rng.next() < CHILDBIRTH_DEATH) gone.add(p);
+      }
+    }
+    for (const p of born) {
+      c.people.push(p);
+      c.byId.set(p.id, p);
+      this.households.get(p.household)?.push(p);
+    }
+    s.born += born.length;
+    s.died += gone.size;
+    if (gone.size) this.bury(c, gone);
+    this.takeOver(c);
+  }
+
+  private bury(c: Community, gone: ReadonlySet<Person>): void {
+    let k = 0;
+    for (const p of c.people) if (!gone.has(p)) c.people[k++] = p;
+    c.people.length = k;
+    for (const p of gone) {
+      c.byId.delete(p.id);
+      const partner = c.byId.get(p.partner);
+      if (partner) partner.partner = -1;
+      const house = this.households.get(p.household);
+      if (house) house.splice(house.indexOf(p), 1);
+      const farm = c.people.length < 60 ? c.farming.farms.find((f) => f.id === p.household) : null;
+      if (farm) c.tell('death', `${p.name} (${Math.max(0, Math.floor(ageOf(p, c.now)))}) dies.`, farm.tile);
+    }
+  }
+
+  /** Farms whose head has died or moved go to the next in line; empty ones, and children alone, to the neighbours. */
+  private takeOver(c: Community): void {
+    const s = c.farming;
+    for (const farm of [...s.farms]) {
+      const head = c.byId.get(farm.head);
+      if (head && head.household === farm.id) continue;
+      const next = this.successor(c, farm, head) ?? null;
+      if (next) {
+        farm.head = next.id;
+        continue;
+      }
+      const orphans = this.households.get(farm.id)!;
+      if (orphans.length) {
+        const { xs, ys } = this.pos;
+        let best: Farm | null = null;
+        let near = Infinity;
+        for (const f of s.farms) {
+          const d = Math.hypot(xs[f.tile]! - xs[farm.tile]!, ys[f.tile]! - ys[farm.tile]!);
+          if (f !== farm && d < near && c.byId.has(f.head)) [best, near] = [f, d];
+        }
+        if (!best) continue;
+        for (const p of [...orphans]) this.moveIn(best, p);
+      }
+      this.abandon(c, farm);
+    }
+  }
+
+  private newYear(c: Community, year: number): void {
+    const s = c.farming;
+    const people = c.people.length;
+    const last = s.years.at(-1)?.people ?? 0;
+    s.years.push({ year, people, farms: s.farms.length, born: s.born, died: s.died, came: s.came });
+    s.born = s.died = s.came = 0;
+    if (!s.farms.length) return;
+    const top = s.years.reduce((m, y) => (y.year < year ? Math.max(m, y.people) : m), 0);
+    for (const m of MILESTONES) if (people >= m && last < m && top < m) c.tell('good', `${m.toLocaleString('en')} people live on the island, on ${s.farms.length.toLocaleString('en')} farms.`, s.farms[0]!.tile);
+  }
+
+  /** What a week looks like on the farms, by the calendar. */
+  static season(week: number): string {
+    if (week < 13) return 'feeding the animals, felling trees, fishing';
+    if (week < 17) return 'fishing, clearing land';
+    if (week < 22) return 'ploughing and sowing';
+    if (week < 27) return 'herding, peat and firewood';
+    if (week < 34) return 'making hay';
+    if (week < 39) return 'harvesting barley';
+    if (week < 44) return 'threshing, slaughtering';
+    return 'spinning, mending, feeding the animals';
+  }
+}

@@ -129,7 +129,7 @@ Map help bottom right.
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
 | 8 | Web deployment: GitHub Pages via Actions on every push to main (https://skarsbo.github.io/strategy-f/) | done |
 | 9 | Desktop packaging (Electron or Tauri) | todo |
-| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | steps A–C done |
+| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | steps A–D done |
 
 ## Glaciation model (`src/core/gen/glaciation.ts`)
 
@@ -467,8 +467,8 @@ Next steps:
 
 ## Settling simulation (`src/core/people/`)
 
-**Goal:** a fully automatic simulation that gives a roughly realistic human presence on the island: where people
-live, how many, what they build and what they do. No player control yet. The island is empty at first. People are
+**Goal:** a map of a populated island, with farms, roads, towns etc. in reasonable places, made by a fully automatic
+simulation: where people live, how many, what they build and what they do. No player control yet. The island is empty at first. People are
 simulated as **individuals**, so there can be solitary trappers and explorers; reconsider if the numbers get into the
 thousands and it is too slow.
 
@@ -497,17 +497,20 @@ better farm site → iron, boats, summer pastures → children and new ships sta
   boat and by ship, week by week; tap a tile to see how far one gets in a day.
 - **C. The first ship (done, `settling.ts`, `person.ts`, `wildFood.ts`, `core/world.ts`; see below):** ~30 people choose a landing place, camp, scout, fish and gather week by week; stores, hunger,
   deaths. People on the map, a People box and a log of events.
-- **D. The first farms:** site choice, houses, livestock, hay, clearing, fields; the group lasts for years.
-- **E. Generations:** births, ageing, illness, marriage, new households and farms; more ships.
-- **F. Specialists and works:** trappers and their huts, explorers, iron and charcoal, summer pastures, boathouses,
-  paths worn by use.
+- **D. Farms and generations (done, `farms.ts`; see below):** site choice, livestock, hay, clearing, fields; births, marriage, new
+  farms, more ships; whole years at a time, so the island fills up in half a minute.
+- **E. Paths and roads:** people walk to neighbours, church or thing, mills and harbours along the easiest ways (`Travel`); the
+  ways most used become paths, then roads, with fords, ferries and bridges.
+- **F. Trade, crafts and towns:** surplus (dried fish, butter, furs, iron, timber, soapstone) against grain and goods from ships; markets
+  where most ways meet a good harbour; craftsmen and traders settle there and towns grow. Also iron and charcoal,
+  summer pastures, fishing stations, trappers and their huts.
 - **G. Balance** on several seeds against the targets below.
 
 **Step A, what the land gives** (`LandValues`, worked out once from the untouched land, ~120 ms; map mode *Land use* with
 its own menu, *Land use* info box, key 6). Rough figures for small, unimproved breeds and iron-age tools:
 - *Grain:* barley up to 1100 kg/ha × fertility × warmth (degree-days above 5 °C: none at 700, full at 1050; the limit falls
   at ~600–750 m) × not too wet × not too dry; and the share of the tile that could be ploughed (slope, soil). Lowland
-  average 400–900 kg/ha, seed included. That is a yearly harvest without fallow or manuring limits: labour and manure come in step D.
+  average 400–900 kg/ha, seed included. That is a yearly harvest without fallow or manuring limits; step D adds labour and manure.
 - *Hay today:* open ground (grass 0.8 t/ha, less where dry; bog 0.5; tundra, heath 0.2) and the meadows within a wooded
   tile (glades 1 %, flat seashores +7 %, river flats +10 %, lake shores +4 %; 1.1 t/ha). A forest tile keeps no cow or one;
   the dry east side of the default map has the big natural grasslands. *Summer grazing:* 1 t of fodder per cow.
@@ -577,8 +580,37 @@ Every week draws from its own random stream, so the story is the same however on
 - *Result:* over six seeds, 0–1 of ~30 die in the first half year and about 1 a year after; food for 60–100 days at New Year. A ship
   that comes in November with food for 15 days loses 1–7 in its first 14 months, most to illness in the first winter. The Mayflower, landing in November–December, lost about half its 102 passengers
   in the first winter, partly to scurvy, which isn't counted: our wild food is probably still too easy.
-- *Not counted yet:* births (step E), livestock and hay (step D), scurvy, quarrels, stores spoiling in bad huts, wood used up near the camp,
+- *Not counted yet:* scurvy, quarrels, stores spoiling in bad huts, wood used up near the camp,
   hunting trips of several days.
+
+**Step D, farms and generations** (`Farms`, run by `Settling`; still every person an individual). The camp breaks up in the first
+spring after a winter there (week 17) and its families found farms. From then on nothing depends on the weekly weather: the farms take four steps a
+year (weeks 17, 28, 39, 51), so `World.advanceYears` can skip the weeks, with the same history as week by week (tested);
+`catchUp` brings the seasons after when somebody wants to see a week. In the time bar choose *Years*; in the address `?year=90`
+(up to 500), with `&week=` for a week of it. A century takes ~30 s to watch, ~8 s without drawing (desktop; phone not measured).
+- *Camp:* the ship now brings 7 cows (one "cow" is a cow or ~6 sheep); they make hay in July–August and slaughter what they can't feed. Children are born there too.
+- *Sites:* like the farm sites of step A, but counting only land still free: hay within 2 km (natural, abandoned, a share of
+  what could be cleared), fields, wild food not yet taken by others, wood, water, and woods and pasture shared with
+  neighbours within 1 km (80 ha each; same tile counts triple; at most 3 farms a tile). The nearer the better: half as good 30 km away (12 km from a
+  landing place). Judged ±10 %. Only known land; what is known grows by 3 km a year inland, 10 km along the coast.
+- *A farm's year:* 270 days of work for a grown person, less housework; hay 4.5 days/t, a cow 11 days, barley 35 days/ha, clearing
+  55 days/ha of dense forest. A cow gives 400 Mcal a year; barley as in step A less seed (180 kg/ha) and 15 %, on no more than the manure
+  allows (0.6 ha a cow). Fish and game cover what is missing, falling as the grounds fill up. Days left over go to
+  clearing (at most 2 ha a year) until an average year gives 1.3 times what they need. Summers are the seasons' own weather.
+  Those with food to spare help the hungry within ~8 km; three lean years and they look for a better place.
+- *Lives:* a wife in her twenties has a child about every 2½ years (0.8 a year once 1.2 years have passed; less with age and
+  hunger); deaths by age as in step C, 1 % of births, hunger. Couples marry within 30–60 km if there is a farm to take over,
+  parents who need an heir, or a site for a new farm; otherwise they wait. Single people move to farms short of hands.
+- *Ships:* none for two years, then up to 2.2 a year as word spreads (~10 years), falling when good free sites run out.
+- *Result (four seeds):* ~60 people in year 6, 800–1,100 in 20, 3,000–4,000 in 40, 7,500–9,000 in 60 on ~1,500 farms, about 70 % of them within 3 km of
+  the sea; then up the valleys and round the lakes. Ships stop around year 85–100, when the good land is taken; growth then slows. In year 140
+  there are 32,000–56,000 people on 7,000–9,000 farms, 2.5–4 per km², and two of the seeds still grow over 1 % a year; births ~47 and deaths 34–43 per 1000, and a third of the farms short of food in
+  an ordinary year.
+- *Checks:* a farm has 5 people, 6–7 cows, 2 ha of barley and 12 ha of cleared meadow. Iceland had about 4,500 farms by 1096 and Norway some
+  450,000 people around 1300 (rough estimates, seen only in search results). **All the work days, milk, seed and birth figures above are my own estimates**: searches for them found nothing usable. The full island
+  is probably too crowded and too hungry; to be balanced in step G.
+- *Not counted yet:* fallow and forest growing back on abandoned land, slash-and-burn, summer pastures, renting and rank
+  (all farms are equal), epidemics, farms' hunting doesn't touch the animals of the *Wildlife* map.
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
 about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:

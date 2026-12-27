@@ -8,7 +8,7 @@ import { WEEKS_PER_YEAR } from '../season';
 
 export type Skill = 'fish' | 'hunt' | 'craft' | 'farm';
 
-export type Task = 'sail' | 'fish' | 'shore' | 'hunt' | 'gather' | 'wood' | 'build' | 'craft' | 'scout' | 'care' | 'camp' | 'sick' | 'child';
+export type Task = 'sail' | 'fish' | 'shore' | 'hunt' | 'gather' | 'wood' | 'build' | 'craft' | 'scout' | 'hay' | 'farm' | 'care' | 'camp' | 'sick' | 'child';
 
 /** What people are doing, as in "5 fishing". */
 export const TASK_NAMES: Record<Task, string> = {
@@ -21,6 +21,8 @@ export const TASK_NAMES: Record<Task, string> = {
   build: 'building huts',
   craft: 'building boats',
   scout: 'exploring',
+  hay: 'making hay',
+  farm: 'working on the farm',
   care: 'minding the small children',
   camp: 'busy in camp',
   sick: 'ill',
@@ -37,6 +39,7 @@ export interface Person {
   mother: number;
   father: number;
   partner: number;
+  /** Those they came with on the ship; later, the farm they live on (-1: none). */
   household: number;
   /** How well they do each kind of work, around 1. */
   skill: Record<Skill, number>;
@@ -47,10 +50,15 @@ export interface Person {
   reserve: number;
   /** Weeks of illness left. */
   sick: number;
+  /** Week a woman's youngest child was born (NEVER: none). */
+  lastBirth: number;
   /** Where they spent the week, and what they mostly did. */
   tile: number;
   task: Task;
 }
+
+/** Long ago. */
+export const NEVER = -1e6;
 
 export function ageOf(p: Person, absWeek: number): number {
   return (absWeek - p.born) / WEEKS_PER_YEAR;
@@ -96,19 +104,65 @@ export function yearlyDeathRisk(age: number): number {
   return 0.07;
 }
 
+/** Time between a birth and the earliest next one (years): nursing, and carrying the next. */
+const CHILD_SPACING = 1.2;
+/** Dying in childbirth, per birth. */
+export const CHILDBIRTH_DEATH = 0.01;
+
+/**
+ * Births per year for a married woman who isn't nursing, by age: with the
+ * spacing, a child every 2½ years or so in her twenties, seven or eight in a
+ * marriage that lasts from 20 to 45 (as where nobody limits births).
+ */
+export function yearlyBirths(mother: Person, absWeek: number): number {
+  if (mother.sex !== 'f' || mother.partner < 0 || absWeek - mother.lastBirth < CHILD_SPACING * WEEKS_PER_YEAR) return 0;
+  const age = ageOf(mother, absWeek);
+  if (age < 17 || age >= 46) return 0;
+  return age < 20 ? 0.5 : age < 30 ? 0.8 : age < 35 ? 0.65 : age < 40 ? 0.45 : 0.18;
+}
+
+/** A newborn child of this mother. */
+export function newborn(mother: Person, id: number, absWeek: number, rng: Rng): Person {
+  const sex = rng.next() < 0.512 ? 'm' : 'f';
+  const names = sex === 'm' ? MEN : WOMEN;
+  mother.lastBirth = absWeek;
+  return {
+    id,
+    name: names[rng.int(0, names.length - 1)]!,
+    sex,
+    born: absWeek,
+    mother: mother.id,
+    father: mother.partner,
+    partner: -1,
+    household: mother.household,
+    skill: randomSkills(rng),
+    bold: rng.next(),
+    solitary: rng.next(),
+    reserve: 1,
+    sick: 0,
+    lastBirth: NEVER,
+    tile: mother.tile,
+    task: 'child',
+  };
+}
+
+function randomSkills(rng: Rng): Record<Skill, number> {
+  const skill = () => 0.7 + 0.6 * ((rng.next() + rng.next()) / 2);
+  return { fish: skill(), hunt: skill(), craft: skill(), farm: skill() };
+}
+
 const MEN = ['Arne', 'Asgeir', 'Bjarne', 'Bjørn', 'Brand', 'Dag', 'Egil', 'Einar', 'Eirik', 'Erling', 'Finn', 'Frode', 'Geir', 'Gorm', 'Grim', 'Gunnar', 'Halvard', 'Harald', 'Helge', 'Håkon', 'Ivar', 'Kåre', 'Ketil', 'Leif', 'Odd', 'Olav', 'Orm', 'Ragnar', 'Roald', 'Rolf', 'Sigurd', 'Skjalg', 'Snorre', 'Stein', 'Svein', 'Tore', 'Torgeir', 'Trygve', 'Ulf', 'Vidar'];
 const WOMEN = ['Alfhild', 'Alva', 'Astrid', 'Aud', 'Bergljot', 'Bergtora', 'Borghild', 'Dagny', 'Eir', 'Embla', 'Frida', 'Gerd', 'Gjertrud', 'Gro', 'Gudrun', 'Gunnhild', 'Gyda', 'Halldis', 'Helga', 'Hild', 'Idunn', 'Inga', 'Ingrid', 'Jorunn', 'Liv', 'Ragna', 'Ragnhild', 'Randi', 'Runa', 'Signe', 'Sigrid', 'Siv', 'Solveig', 'Svanhild', 'Tora', 'Tordis', 'Torunn', 'Tyra', 'Unn', 'Yngvild'];
 
-/** The people of one ship: families, and young people on their own, more men than women. */
-export function shipload(rng: Rng, absWeek: number, tile: number): Person[] {
+/** The people of one ship: families, and young people on their own, more men than women. Ids count up from `firstId`. */
+export function shipload(rng: Rng, absWeek: number, tile: number, firstId = 0): Person[] {
   const men = shuffled(MEN, rng);
   const women = shuffled(WOMEN, rng);
   const people: Person[] = [];
   let household = 0;
   const add = (sex: 'm' | 'f', age: number, more: Partial<Person> = {}): Person => {
-    const skill = () => 0.7 + 0.6 * ((rng.next() + rng.next()) / 2);
     const p: Person = {
-      id: people.length,
+      id: firstId + people.length,
       name: (sex === 'm' ? men : women).pop()!,
       sex,
       born: Math.floor(absWeek - age * WEEKS_PER_YEAR),
@@ -116,11 +170,12 @@ export function shipload(rng: Rng, absWeek: number, tile: number): Person[] {
       father: -1,
       partner: -1,
       household,
-      skill: { fish: skill(), hunt: skill(), craft: skill(), farm: skill() },
+      skill: randomSkills(rng),
       bold: rng.next(),
       solitary: rng.next(),
       reserve: rng.range(0.85, 1),
       sick: 0,
+      lastBirth: NEVER,
       tile,
       task: 'sail',
       ...more,
@@ -140,7 +195,10 @@ export function shipload(rng: Rng, absWeek: number, tile: number): Person[] {
       let next = rng.range(0, 3);
       while (next < Math.min(14, herAge - 18) && people.length < size) {
         // Some have died, some stayed behind.
-        if (rng.next() < 0.6) add(rng.next() < 0.51 ? 'm' : 'f', next, { mother: wife.id, father: husband.id });
+        if (rng.next() < 0.6) {
+          const child = add(rng.next() < 0.51 ? 'm' : 'f', next, { mother: wife.id, father: husband.id });
+          wife.lastBirth = Math.max(wife.lastBirth, child.born);
+        }
         next += rng.range(1.8, 3.5);
       }
     } else {

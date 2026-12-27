@@ -81,6 +81,8 @@ const RAIN_VARIABILITY = 0.9;
 const RAIN_SEASONALITY = 0.3;
 const COASTAL_RAIN_PEAK_WEEK = 45;
 const INLAND_RAIN_PEAK_WEEK = 28;
+/** The weeks that decide the harvest: May to August. */
+const GROWING_SEASON: [number, number] = [18, 34];
 /** Weather noise is sampled on a grid this coarse (km) and interpolated. */
 const WEATHER_GRID_KM = 15;
 
@@ -349,6 +351,36 @@ export class SeasonSim {
     }
   }
 
+  /**
+   * How a year's growing season (May to August) turns out: degrees warmer than
+   * usual, and rain as a share of the usual. The same weather the weekly
+   * simulation goes through, without having to live through it.
+   */
+  growingSeason(year: number): { warmer: (i: number) => number; rain: (i: number) => number } {
+    const { grid } = this;
+    const warm = new Float32Array(grid.nodes);
+    const wet = new Float32Array(grid.nodes);
+    const [first, last] = GROWING_SEASON;
+    const n = last - first + 1;
+    if (this.weather) {
+      for (let w = first; w <= last; w++) {
+        const t = year * WEEKS_PER_YEAR + w;
+        grid.add(warm, TEMP_ANOMALY_C / n, (x, y) => this.noiseTemp(x / WEATHER_TEMP_KM, y / WEATHER_TEMP_KM, t / TEMP_ANOMALY_WEEKS));
+        grid.add(warm, SLOW_ANOMALY_C / n, (x, y) => this.noiseSlow(x / WEATHER_TEMP_KM, y / WEATHER_TEMP_KM, t / SLOW_ANOMALY_WEEKS));
+        grid.add(wet, RAIN_VARIABILITY / n, (x, y) => this.noiseRain(x / WEATHER_RAIN_KM, y / WEATHER_RAIN_KM, t));
+      }
+    }
+    return { warmer: (i) => grid.interpolate(warm, i), rain: (i) => 1 + grid.interpolate(wet, i) };
+  }
+
+  /** Go to the start of a year far ahead, without living through the weeks between; snow and water as after the year before. */
+  jumpToYear(year: number): void {
+    this.year = year - 1;
+    this.week = 0;
+    for (let w = 0; w < WEEKS_PER_YEAR; w++) this.step();
+    this.nextYear();
+  }
+
   private save(): State {
     return {
       year: this.year,
@@ -459,5 +491,21 @@ class WeatherGrid {
 
   at(field: number, i: number): number {
     return this.grid.at(this.fields[field]!, i);
+  }
+
+  get nodes(): number {
+    return this.grid.nodes;
+  }
+
+  /** Add `weight` × fn to values on the grid's nodes. */
+  add(out: Float32Array, weight: number, fn: (xKm: number, yKm: number) => number): void {
+    const { cols, rows, x0, y0, cellKm } = this.grid;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) out[r * cols + c]! += weight * fn(x0 + c * cellKm, y0 + r * cellKm);
+    }
+  }
+
+  interpolate(nodes: Float32Array, i: number): number {
+    return this.grid.at(nodes, i);
   }
 }

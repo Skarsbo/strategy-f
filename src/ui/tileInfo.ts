@@ -7,6 +7,7 @@ import type { FineTerrain } from '../core/gen/fineTerrain';
 import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type Resources } from '../core/resources';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
 import { FARM_REACH_KM, HAY_PER_COW_T, siteLabel, type LandValues } from '../core/people/land';
+import { type Farm, type FarmingState, Farms } from '../core/people/farms';
 import { ADULT_AGE, SMALL_CHILD_AGE, TASK_NAMES, type Task } from '../core/people/person';
 import type { EventKind, Settling } from '../core/people/settling';
 import { FOOD_SOURCE_NAMES, type FoodSource } from '../core/people/wildFood';
@@ -473,7 +474,7 @@ function peopleRows(i: number, settling: Settling | null, touch: boolean): Row[]
     const men = people.filter((p) => p.sex === 'm' && settling.age(p) >= ADULT_AGE).length;
     const women = people.filter((p) => p.sex === 'f' && settling.age(p) >= ADULT_AGE).length;
     const children = people.length - men - women;
-    rows.push({ text: `${people.length} people: ${[plural(men, 'man', 'men'), plural(women, 'woman', 'women'), plural(children, 'child', 'children')].join(', ')}.` });
+    rows.push({ text: `${people.length.toLocaleString()} people: ${[plural(men, 'man', 'men'), plural(women, 'woman', 'women'), plural(children, 'child', 'children')].join(', ')}.` });
   }
   if (!people.length) rows.push({ text: `All ${s.dead.length} have died.` });
   if (camp && people.length) {
@@ -494,19 +495,51 @@ function peopleRows(i: number, settling: Settling | null, touch: boolean): Row[]
     rows.push({ heading: 'This week' }, { text: `${cap(tasks.join(', '))}.${food}` });
   }
 
-  const here = i >= 0 ? people.filter((p) => p.tile === i) : [];
+  if (s.farming && people.length) rows.push(...farmingRows(s.farming, settling, i));
+  const here = i >= 0 && !s.farming ? people.filter((p) => p.tile === i) : [];
   if (here.length && camp) {
     rows.push({ heading: i === camp.tile ? 'In the camp' : 'Here' });
     const who = here.map((p) => `${p.name} (${Math.floor(settling.age(p))})`);
     rows.push({ text: i === camp.tile ? who.join(', ') : here.map((p, k) => `${who[k]}, ${TASK_NAMES[p.task]}`).join('; ') });
   } else if (i >= 0 && !s.known[i]) rows.push({ text: 'Nobody has seen this place yet.', muted: true });
 
-  rows.push({ heading: `What happened${s.dead.length ? ` (${plural(s.dead.length, 'death')} so far)` : ''}` });
+  rows.push({ heading: `What happened${s.dead.length ? ` (${plural(s.dead.length, 'death')} in the camp)` : ''}` });
   for (const e of s.log.slice(touch ? -EVENTS_ON_PHONE : -EVENTS_SHOWN).reverse()) {
     const month = weekLabel(e.week % WEEKS_PER_YEAR).split(' ')[1]!.slice(0, 3);
     rows.push({ event: e.text, when: `${month}, year ${Math.floor(e.week / WEEKS_PER_YEAR)}:`, kind: e.kind });
   }
   return rows;
+}
+
+/** The farms on the island, and those in the tile. */
+function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[] {
+  const { farms, years } = farming;
+  let herd = 0;
+  let hungry = 0;
+  for (const f of farms) {
+    herd += f.herd;
+    if (f.hunger > 0.05) hungry++;
+  }
+  const rows: Row[] = [{ cells: [plural(farms.length, 'farm'), `${plural(Math.round(herd), 'cow')}`] }];
+  const last = years.at(-1);
+  if (last) rows.push({ text: `Last year: ${last.born} born, ${last.died} died${last.came ? `, ${last.came} came by ship` : ''}.` });
+  if (hungry) rows.push({ text: `${plural(hungry, 'farm')} short of food this winter.` });
+  if (settling.weekOfYear !== null) rows.push({ text: `Now: ${Farms.season(settling.weekOfYear)}.`, muted: true });
+  if (i < 0) return rows;
+
+  const here = farms.filter((f) => f.tile === i);
+  if (here.length) rows.push({ heading: here.length > 1 ? `${here.length} farms here` : 'Farm here' });
+  for (const f of here) rows.push({ text: farmText(f, settling) });
+  const { cleared, ploughed } = farming;
+  if (cleared[i]! > 0.5) rows.push({ text: `Cleared here: ${Math.round(ploughed[i]!)} ha of fields, ${Math.round(cleared[i]! - ploughed[i]!)} ha of meadow.`, muted: true });
+  return rows;
+}
+
+function farmText(f: Farm, settling: Settling): string {
+  const people = settling.state.people.filter((p) => p.household === f.id);
+  const head = people.find((p) => p.id === f.head);
+  const sum = (k: 'field' | 'meadow') => f.plots.reduce((a, p) => a + p[k], 0);
+  return `${head?.name ?? 'Nobody'}${head ? ` (${Math.floor(settling.age(head))})` : ''}: ${people.length} people since year ${f.founded}, ${plural(Math.round(f.herd), 'cow')}, ${sum('field').toFixed(1)} ha of barley, ${Math.round(sum('meadow'))} ha of cleared meadow${f.hunger > 0.05 ? '; short of food' : ''}.`;
 }
 
 /** An amount of hay (t), and the cows it keeps over the winter. */

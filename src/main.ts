@@ -143,7 +143,15 @@ async function main() {
     view.setPeople(null);
   };
   const showSeason = () => {
-    if (season) timeBar.show(season.year, Math.max(0, season.shownWeek));
+    // When years go by without their weeks, the land shows a typical summer.
+    const shown = world && !world.skipping ? world.season : null;
+    if (shown !== season) {
+      season = shown;
+      view.setSeason(season);
+    }
+    view.setPeople(world?.people ?? null);
+    if (world?.skipping) timeBar.show(world.year, SUMMER_WEEK, true);
+    else if (season) timeBar.show(season.year, Math.max(0, season.shownWeek));
     else timeBar.show(null, SUMMER_WEEK);
     updateTravel(false);
     view.seasonChanged();
@@ -159,23 +167,30 @@ async function main() {
     if (!on || !current) return;
     const sim = startSeasons();
     // The story begins in spring, just before the first ship.
-    if (sim.season.shownWeek < 0) sim.goToWeek(FIRST_WEEK);
+    if (!sim.skipping && sim.season.shownWeek < 0) sim.goToWeek(FIRST_WEEK);
     showSeason();
     // One frame per week. Chained timeouts rather than an interval, so a slow
     // device skips nothing and never builds up a backlog of frames.
     const tick = () => {
       const t0 = performance.now();
-      sim.step();
+      if (!timeBar.byYears) sim.step();
+      else if (sim.people.settled) sim.advanceYears(1);
+      else {
+        // The first year has to be lived week by week.
+        for (let k = 0; k < WEEKS_AT_ONCE && !sim.people.settled; k++) sim.step();
+      }
       showSeason();
       const spent = performance.now() - t0;
-      timer = window.setTimeout(tick, Math.max(0, 1000 / timeBar.weeksPerSecond - spent));
+      timer = window.setTimeout(tick, Math.max(timeBar.byYears ? BREATH_MS : 0, pace() - spent));
     };
-    timer = window.setTimeout(tick, 1000 / timeBar.weeksPerSecond);
+    const pace = () => (!timeBar.byYears ? 1000 / timeBar.weeksPerSecond : sim.people.settled ? YEAR_MS : 0);
+    timer = window.setTimeout(tick, pace());
   };
   const stepWeek = (delta: number) => {
     if (!current) return;
     play(false);
     const sim = startSeasons();
+    sim.catchUp();
     const target = Math.max(-1, sim.season.shownWeek) + delta;
     if (target >= WEEKS_PER_YEAR) sim.step();
     else sim.goToWeek(Math.max(0, target));
@@ -365,12 +380,12 @@ async function main() {
   const from = q.get('from');
   const to = q.get('to');
   generate({ seed: q.get('seed') || randomSeed(), tilesAcross: numberParam(q, 'size') ?? DEFAULT_PARAMS.tilesAcross });
-  const week = q.get('week');
-  if (week !== null && Number.isFinite(Number(week))) {
+  const week = numberParam(q, 'week');
+  const year = numberParam(q, 'year');
+  if (week !== null || year !== null) {
     const sim = startSeasons();
-    const year = clamp(numberParam(q, 'year') ?? 1, 1, MAX_START_YEAR);
-    while (sim.season.year < year) sim.step();
-    sim.goToWeek(Number(week));
+    sim.advanceYears(clamp(Math.floor(year ?? 1), 1, MAX_START_YEAR) - sim.year);
+    if (week !== null) sim.goToWeek(week);
     showSeason();
   }
   const species = q.get('species');
@@ -475,8 +490,13 @@ function readTile(gen: GeneratedMap, value: string | null): number {
   return m ? gen.map.indexOf(Number(m[1]), Number(m[2])) : -1;
 }
 
-/** The address can ask for a year up to this one (`?year=3&week=20`); each takes a second or two to live through. */
-const MAX_START_YEAR = 20;
+/** The address can ask for a year up to this one (`?year=60`, `?year=3&week=20`). */
+const MAX_START_YEAR = 500;
+
+/** By years: time for each (ms), pause between two for touches and drawing, and weeks at once before there are farms. */
+const YEAR_MS = 250;
+const BREATH_MS = 20;
+const WEEKS_AT_ONCE = 3;
 
 /** Playing starts here (late April of year 1): the first ship comes in May. */
 const FIRST_WEEK = 16;

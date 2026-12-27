@@ -5,8 +5,9 @@ import { forEachWithin, stepDistance } from '../neighbourhood';
 import { createRng, type Rng } from '../rng';
 import { type SeasonSim, WEEKS_PER_YEAR } from '../season';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../wildlife';
-import type { LandValues } from './land';
-import { ADULT_AGE, ageOf, HELPER_AGE, needKcal, type Person, shipload, type Skill, SMALL_CHILD_AGE, type Task, workShare, yearlyDeathRisk } from './person';
+import { type Community, COW_MCAL, type FarmingState, Farms, HAY_DAYS, SHIP_HERD, SLAUGHTER_MCAL, STEP_WEEKS } from './farms';
+import { HAY_PER_COW_T, type LandValues } from './land';
+import { ADULT_AGE, ageOf, HELPER_AGE, needKcal, newborn, type Person, shipload, type Skill, SMALL_CHILD_AGE, type Task, workShare, yearlyBirths, yearlyDeathRisk } from './person';
 import { type Reach, type Travel, type TravelMode } from './travel';
 import { type FoodOption, foodOptions, type FoodSource, takeFood } from './wildFood';
 
@@ -14,7 +15,8 @@ import { type FoodOption, foodOptions, type FoodSource, takeFood } from './wildF
  * The first settlers, week by week. A ship with some thirty people comes to the
  * empty island, sails along the coast until they find a place to land, and they
  * live there on what the ship brought and what they can catch, while they build
- * huts, lay up food and wood for the winter, and explore.
+ * huts, lay up food and wood for the winter, and explore. The next spring they
+ * break up the camp and found farms; from then on `Farms` has the story.
  *
  * Nothing here is a script: every week the camp weighs what it is short of, and
  * people take the work they are best at. They know only the land they have seen.
@@ -31,6 +33,9 @@ export interface Camp {
   stores: Record<StoreKind, number>;
   /** Firewood (t). */
   wood: number;
+  /** Livestock (cows; six sheep or goats count as one), and hay for the winter (t). */
+  herd: number;
+  hay: number;
   /** Room in huts (people). */
   huts: number;
   boats: number;
@@ -76,6 +81,10 @@ export interface SettlingState {
   ship: Ship | null;
   camp: Camp | null;
   parties: Party[];
+  /** The farms, once the camp has broken up. */
+  farming: FarmingState | null;
+  /** Children born in the camp. */
+  births: number;
   /** 1 where the group knows the land. */
   known: Uint8Array;
   /** The best farm site known (LandValues.value.farm). */
@@ -167,6 +176,16 @@ const FATAL_HUNGER = 8;
 const NEWCOMERS = 0.6;
 const LEARNING_WEEKS = 45;
 
+/** Weeks of haymaking, of milk, and the week when the animals there is no hay for are slaughtered. */
+const HAY_WEEKS: [number, number] = [26, 36];
+const MILK_WEEKS: [number, number] = [19, 42];
+const SLAUGHTER_WEEK = 41;
+/** Livestock on a ship that comes too late to make hay (cows). */
+const LATE_HERD = 2;
+
+/** The camp breaks up in this week of spring. */
+const FARMS_WEEK = STEP_WEEKS[0];
+
 const LOG_LENGTH = 200;
 
 export class Settling {
@@ -184,6 +203,9 @@ export class Settling {
   private readonly sight: Float32Array;
   private readonly byId = new Map<number, Person>();
   private week = 0;
+  private whole = false;
+  /** Worked out when the first farms are founded. */
+  private farmsCache: Farms | null = null;
 
   constructor(
     private readonly map: HexMap,
@@ -207,7 +229,7 @@ export class Settling {
     for (let i = 0; i < map.count; i++) {
       this.sight[i] = SEE_ON_FOOT_KM[0] + (SEE_ON_FOOT_KM[1] - SEE_ON_FOOT_KM[0]) * (map.isWater(i) ? 1 : 1 - map.treeCover[i]!);
     }
-    this.state = { people: [], dead: [], ship: null, camp: null, parties: [], known: new Uint8Array(map.count), bestFarm: 0, scoutsRestUntil: 0, log: [], told: [] };
+    this.state = { people: [], dead: [], ship: null, camp: null, parties: [], farming: null, births: 0, known: new Uint8Array(map.count), bestFarm: 0, scoutsRestUntil: 0, log: [], told: [] };
   }
 
   /** Go on from a state saved earlier (a copy of `state`). */
@@ -220,14 +242,67 @@ export class Settling {
   /** Live through the week the seasons have just simulated. */
   step(): void {
     const { season, state } = this;
+    this.whole = false;
     this.week = season.year * WEEKS_PER_YEAR + season.shownWeek;
     if (this.week < this.arrivalWeek || (this.week > this.arrivalWeek && !state.people.length)) return;
+    if (state.farming) {
+      const k = (STEP_WEEKS as readonly number[]).indexOf(season.shownWeek);
+      if (k >= 0) this.farms.step(this.community(state.farming), k, season.year);
+      return;
+    }
+    if (state.camp && season.shownWeek === FARMS_WEEK && this.week - state.camp.since > 20) {
+      this.foundFarms(state.camp);
+      return;
+    }
     const rng = this.rng.fork(`week ${this.week}`);
     this.travel.setSeason(season);
     if (this.week === this.arrivalWeek) this.arrive(rng.fork('ship'));
     else if (state.ship && !state.ship.ashore) this.sailAlong();
     else if (state.camp) this.campWeek(state.camp, rng);
     this.wildlife.refreshTaken();
+  }
+
+  /** Whether the years go by without the weeks: they live on farms, or nobody is left. */
+  get settled(): boolean {
+    return this.state.farming !== null || (this.week > this.arrivalWeek && !this.state.people.length);
+  }
+
+  /** The week of the year, or null when the years go by without their weeks. */
+  get weekOfYear(): number | null {
+    return this.whole ? null : this.week % WEEKS_PER_YEAR;
+  }
+
+  /** Live through the rest of a year after the given week, without the seasons; only once they are settled. */
+  restOfYear(year: number, afterWeek: number): void {
+    const { farming } = this.state;
+    STEP_WEEKS.forEach((w, k) => {
+      if (w <= afterWeek) return;
+      this.week = year * WEEKS_PER_YEAR + w;
+      if (farming) this.farms.step(this.community(farming), k, year);
+    });
+    this.week = (year + 1) * WEEKS_PER_YEAR;
+    this.whole = true;
+  }
+
+  private get farms(): Farms {
+    return (this.farmsCache ??= new Farms(this.map, this.tileKm, this.land, this.season, this.rng.fork('farms')));
+  }
+
+  private community(farming: FarmingState): Community {
+    const { people, known } = this.state;
+    return { people, byId: this.byId, known, farming, now: this.week, tell: (kind, text, tile) => this.tell(kind, text, tile) };
+  }
+
+  /** The camp breaks up. */
+  private foundFarms(camp: Camp): void {
+    const { state } = this;
+    const { stores } = camp;
+    state.parties = [];
+    state.camp = null;
+    state.farming = this.farms.begin();
+    const c = this.community(state.farming);
+    this.farms.leaveCamp(c, this.season.year, camp.tile, stores.provisions + stores.dried + stores.fresh, camp.herd);
+    this.farms.step(c, 0, this.season.year);
   }
 
   /** People's age in years this week. */
@@ -400,6 +475,8 @@ export class Settling {
       since: this.week,
       stores: { provisions: this.provisionDays * this.dailyNeed(), dried: 0, fresh: 0 },
       wood: 0,
+      herd: this.season.shownWeek > HAY_WEEKS[0] ? LATE_HERD : SHIP_HERD,
+      hay: this.season.shownWeek > HAY_WEEKS[0] ? LATE_HERD * HAY_PER_COW_T : 0,
       huts: 0,
       boats,
       boatWork: 0,
@@ -423,15 +500,44 @@ export class Settling {
     const away = this.scoutsTravel(camp, storm, rng.fork('scouts'));
     if (this.moveCamp(camp, away.size > 0)) return;
     this.work(camp, away, storm, rng.fork('work'));
+    this.keepAnimals(camp);
     const cold = this.keepWarm(camp, t);
     this.eat(camp, cold);
     this.keepStores(camp, t);
     this.fallIllAndDie(camp, cold, rng.fork('health'));
+    this.haveChildren(rng.fork('births'));
 
     if (!state.people.length) this.tell('bad', 'Nobody is left. The island is empty again.', camp.tile);
     else if (season.shownWeek === 0) {
       const n = state.dead.filter((d) => d.week > this.week - WEEKS_PER_YEAR).length;
       this.tell('news', `New year: ${state.people.length} people, ${n === 0 ? 'nobody died' : `${n} died`} last year. Food for ${Math.round(this.foodDays())} days.`, camp.tile);
+    }
+  }
+
+  /** Milk in summer; in autumn they slaughter the animals they have no hay for. */
+  private keepAnimals(camp: Camp): void {
+    const week = this.season.shownWeek;
+    const [from, to] = MILK_WEEKS;
+    if (week >= from && week <= to) camp.stores.fresh += (camp.herd * COW_MCAL) / (to - from + 1);
+    if (week !== SLAUGHTER_WEEK) return;
+    const kept = Math.min(camp.herd, camp.hay / HAY_PER_COW_T);
+    camp.stores.dried += (camp.herd - kept) * SLAUGHTER_MCAL;
+    if (kept < camp.herd - 0.5) this.tell('news', `There is hay for ${Math.round(kept)} of ${Math.round(camp.herd)} cows; they slaughter the rest.`, camp.tile);
+    camp.herd = kept;
+    camp.hay = 0;
+  }
+
+  private haveChildren(rng: Rng): void {
+    const { state } = this;
+    for (const p of [...state.people]) {
+      const chance = yearlyBirths(p, this.week) / WEEKS_PER_YEAR;
+      if (rng.next() >= chance || p.reserve < 0.6) continue;
+      const id = Math.max(...state.people.map((q) => q.id), ...state.dead.map((d) => d.person.id)) + 1;
+      const child = newborn(p, id, this.week, rng);
+      state.people.push(child);
+      this.byId.set(id, child);
+      state.births++;
+      this.tell('good', `${p.name} has a ${child.sex === 'm' ? 'son' : 'daughter'}, ${child.name}.`, p.tile);
     }
   }
 
@@ -541,6 +647,8 @@ export class Settling {
     let food = this.foodDays();
     let wood = camp.wood;
     let huts = camp.huts;
+    const haymaking = week >= HAY_WEEKS[0] && week <= HAY_WEEKS[1];
+    const hayWanted = Math.min(camp.herd * HAY_PER_COW_T, this.land.hayNearT[camp.tile]!);
     const winterNear = smoothstep(22, 38, week) + (week < SPRING_WEEK ? 1 : 0);
     const catches: { p: Person; o: FoodOption; hours: number }[] = [];
     let scouts = state.parties.length;
@@ -552,6 +660,7 @@ export class Settling {
         ['wood', trees > 0.02 ? (wood < woodWeek ? 1.6 : clamp01((woodWanted - wood) / woodWanted) * 0.8) : 0],
         ['build', trees > 0.02 && huts < people ? 0.35 + winterNear * Math.max(0.35, 1 - huts / people) : 0],
         ['scout', scouts < 2 && this.week >= state.scoutsRestUntil && week >= SPRING_WEEK && week < 38 && food > 20 ? 0.62 - 0.25 * scouts : 0],
+        ['hay', haymaking && camp.hay < hayWanted ? 0.4 + 0.8 * (1 - camp.hay / hayWanted) : 0],
         ['craft', camp.boats * PEOPLE_PER_BOAT < people ? 0.2 : 0.1],
       ];
       wants.sort((a, b) => b[1] - a[1]);
@@ -593,7 +702,8 @@ export class Settling {
           if (what === 'wood') {
             // Wood gets further away in open country.
             wood += WOOD_T_HOUR * chunkH * this.strength(p) * Math.min(1, 0.25 + 2 * trees);
-          } else if (what === 'build') huts = Math.min(people, huts + (power * DAYS_PER_CHUNK * (hours / LONGEST_WORKDAY_H)) / HUT_DAYS);
+          } else if (what === 'hay') camp.hay += (this.strength(p) * p.skill.farm * DAYS_PER_CHUNK) / HAY_DAYS;
+          else if (what === 'build') huts = Math.min(people, huts + (power * DAYS_PER_CHUNK * (hours / LONGEST_WORKDAY_H)) / HUT_DAYS);
           else if (camp.boats * PEOPLE_PER_BOAT < people) camp.boatWork += power * DAYS_PER_CHUNK;
           else {
             // Nothing pressing: mending, carving, spinning.
@@ -602,7 +712,7 @@ export class Settling {
             break;
           }
           assign(p, what as Task);
-          this.practise(p, 'craft');
+          this.practise(p, what === 'hay' ? 'farm' : 'craft');
           done = true;
         }
         if (done) break;
