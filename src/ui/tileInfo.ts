@@ -2,20 +2,23 @@ import { BIOME_NAMES } from '../core/gen/biome';
 import { ROCK_INFO, type RockType } from '../core/gen/geology';
 import { Soil, SOIL_INFO, soilFertility } from '../core/gen/soil';
 import { DRY, OCEAN, type HexMap } from '../core/map';
-import { snowDepthM, weekLabel, type SeasonSim } from '../core/season';
+import { snowDepthM, WEEKS_PER_YEAR, weekLabel, type SeasonSim } from '../core/season';
 import type { FineTerrain } from '../core/gen/fineTerrain';
 import { peltLabel, peltQuality, RESOURCE_GROUPS, RESOURCES, richnessLabel, type Resources } from '../core/resources';
 import { abundanceLabel, SPECIES, SPECIES_GROUPS, type Wildlife } from '../core/wildlife';
 import { FARM_REACH_KM, HAY_PER_COW_T, siteLabel, type LandValues } from '../core/people/land';
+import { ADULT_AGE, SMALL_CHILD_AGE, TASK_NAMES, type Task } from '../core/people/person';
+import type { EventKind, Settling } from '../core/people/settling';
+import { FOOD_SOURCE_NAMES, type FoodSource } from '../core/people/wildFood';
 import { type Reach, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
 import { REACH_BANDS } from '../render/palette';
-import { cap, fmtC, fmtDepth, fmtFlow, fmtHours, fmtIce, fmtM, fmtMm, fmtPct } from './format';
+import { cap, fmtC, fmtDepth, fmtFlow, fmtHours, fmtIce, fmtM, fmtMm, fmtPct, plural } from './format';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources' | 'land' | 'travel';
+export type InfoId = 'terrain' | 'water' | 'climate' | 'wildlife' | 'resources' | 'land' | 'travel' | 'people';
 
-/** The info boxes, in order; keys 1–7 toggle them. */
+/** The info boxes, in order; keys 1–8 toggle them. */
 export const INFO_BOXES: readonly { id: InfoId; title: string }[] = [
   { id: 'terrain', title: 'Terrain' },
   { id: 'water', title: 'Water' },
@@ -24,6 +27,7 @@ export const INFO_BOXES: readonly { id: InfoId; title: string }[] = [
   { id: 'resources', title: 'Resources' },
   { id: 'land', title: 'Land use' },
   { id: 'travel', title: 'Travel' },
+  { id: 'people', title: 'People' },
 ];
 
 /** What the boxes describe: a tile of a map, with the season and wildlife if there are any. */
@@ -36,6 +40,7 @@ export interface TileContext {
   resources: Resources | null;
   land: LandValues | null;
   travel: TravelContext | null;
+  people: Settling | null;
   /** The fine heightmap, once built. */
   fine: FineTerrain | null;
 }
@@ -49,8 +54,8 @@ export interface TravelContext {
   reach: Reach | null;
 }
 
-/** A box line: a label and value, a subheading, a line of text, a colour scale, or short texts side by side. */
-type Row = [string, string] | { heading: string } | { text: string; muted?: boolean } | { legend: readonly { label: string; color: number }[] } | { cells: string[] };
+/** A box line: a label and value, a subheading, a line of text, a colour scale, short texts side by side, or something that happened. */
+type Row = [string, string] | { heading: string } | { text: string; muted?: boolean } | { legend: readonly { label: string; color: number }[] } | { cells: string[] } | { event: string; when: string; kind: EventKind };
 
 const STORAGE_KEY = 'strategy.info';
 
@@ -62,7 +67,7 @@ export class TileInfo {
   private readonly boxes = $<HTMLDivElement>('info-boxes');
   private readonly buttons = new Map<InfoId, HTMLButtonElement>();
   private open: InfoId | null;
-  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, land: null, travel: null, fine: null };
+  private ctx: TileContext = { map: null, tile: -1, riverMinFlow: Infinity, season: null, wildlife: null, resources: null, land: null, travel: null, people: null, fine: null };
   private readonly touch = window.matchMedia('(pointer: coarse)').matches;
 
   constructor() {
@@ -112,7 +117,9 @@ export class TileInfo {
     for (const { id, title } of INFO_BOXES) {
       if (this.open !== id) continue;
       let rows: Row[];
-      if (!map || tile < 0) rows = [{ text: this.touch ? 'Tap a tile.' : 'Point at a tile.', muted: true }];
+      // The people are the same wherever one points; only the last part is about the tile.
+      if (map && id === 'people') rows = peopleRows(tile, this.ctx.people, this.touch);
+      else if (!map || tile < 0) rows = [{ text: this.touch ? 'Tap a tile.' : 'Point at a tile.', muted: true }];
       else rows = this.rows(id, map, tile);
       boxes.push(box(id, title, rows));
     }
@@ -135,6 +142,8 @@ export class TileInfo {
         return landRows(map, i, this.ctx.land);
       case 'travel':
         return travelRows(map, i, this.ctx.travel, this.ctx.season, this.touch);
+      case 'people':
+        return peopleRows(i, this.ctx.people, this.touch);
     }
   }
 }
@@ -181,6 +190,14 @@ function box(id: InfoId, title: string, rows: Row[]): HTMLElement {
         item.textContent = text;
         div.append(item);
       }
+      dl.append(div);
+    } else if ('event' in row) {
+      const div = document.createElement('div');
+      div.className = `event ${row.kind}`;
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = row.when;
+      div.append(when, ` ${row.event}`);
       dl.append(div);
     } else {
       const div = document.createElement('div');
@@ -436,6 +453,58 @@ function travelRows(map: HexMap, i: number, ctx: TravelContext | null, season: S
         return `${name} ${fmtHours(h)}${Math.abs(rise) >= 10 ? ` ${rise > 0 ? '↑' : '↓'}${Math.abs(rise)} m` : ''}`;
       }),
     });
+  }
+  return rows;
+}
+
+/** The latest events shown. */
+const EVENTS_SHOWN = 6;
+const EVENTS_ON_PHONE = 2;
+
+/** The settlers: how many, what they do, what they have, what happened lately; and who is in the tile. */
+function peopleRows(i: number, settling: Settling | null, touch: boolean): Row[] {
+  const s = settling?.state;
+  if (!settling || !s || (!s.people.length && !s.dead.length)) {
+    return [{ text: 'Nobody lives here yet.' }, { text: 'Press ▶ to let time pass: the first ship comes in May of year 1.', muted: true }];
+  }
+  const rows: Row[] = [];
+  const { people, camp } = s;
+  if (people.length) {
+    const men = people.filter((p) => p.sex === 'm' && settling.age(p) >= ADULT_AGE).length;
+    const women = people.filter((p) => p.sex === 'f' && settling.age(p) >= ADULT_AGE).length;
+    const children = people.length - men - women;
+    rows.push({ text: `${people.length} people: ${[plural(men, 'man', 'men'), plural(women, 'woman', 'women'), plural(children, 'child', 'children')].join(', ')}.` });
+  }
+  if (!people.length) rows.push({ text: `All ${s.dead.length} have died.` });
+  if (camp && people.length) {
+    const days = Math.round(settling.foodDays());
+    const huts = Math.floor(camp.huts);
+    rows.push({ cells: [`Food: ${days} days`, `Firewood: ${camp.wood.toFixed(1)} t`] });
+    rows.push({ cells: [huts >= people.length ? 'Huts for all' : huts ? `Huts for ${huts}` : 'In tents', plural(camp.boats, 'rowing boat')] });
+    const weak = people.filter((p) => p.reserve < 0.6).length;
+    if (weak) rows.push(['Weak from hunger', String(weak)]);
+
+    const doing = new Map<Task, number>();
+    for (const p of people) if (settling.age(p) >= SMALL_CHILD_AGE && p.task !== 'child') doing.set(p.task, (doing.get(p.task) ?? 0) + 1);
+    const tasks = [...doing].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n} ${TASK_NAMES[t]}`);
+    const need = 7 * settling.dailyNeed();
+    const caught = (Object.entries(camp.caught) as [FoodSource, number][]).filter(([, m]) => m > 0.02 * need).sort((a, b) => b[1] - a[1]);
+    const got = Math.round((7 * caught.reduce((a, [, m]) => a + m, 0)) / need);
+    const food = got ? ` Got food for ${plural(got, 'day')}: ${caught.map(([k]) => FOOD_SOURCE_NAMES[k]).join(', ')}.` : '';
+    rows.push({ heading: 'This week' }, { text: `${cap(tasks.join(', '))}.${food}` });
+  }
+
+  const here = i >= 0 ? people.filter((p) => p.tile === i) : [];
+  if (here.length && camp) {
+    rows.push({ heading: i === camp.tile ? 'In the camp' : 'Here' });
+    const who = here.map((p) => `${p.name} (${Math.floor(settling.age(p))})`);
+    rows.push({ text: i === camp.tile ? who.join(', ') : here.map((p, k) => `${who[k]}, ${TASK_NAMES[p.task]}`).join('; ') });
+  } else if (i >= 0 && !s.known[i]) rows.push({ text: 'Nobody has seen this place yet.', muted: true });
+
+  rows.push({ heading: `What happened${s.dead.length ? ` (${plural(s.dead.length, 'death')} so far)` : ''}` });
+  for (const e of s.log.slice(touch ? -EVENTS_ON_PHONE : -EVENTS_SHOWN).reverse()) {
+    const month = weekLabel(e.week % WEEKS_PER_YEAR).split(' ')[1]!.slice(0, 3);
+    rows.push({ event: e.text, when: `${month}, year ${Math.floor(e.week / WEEKS_PER_YEAR)}:`, kind: e.kind });
   }
   return rows;
 }

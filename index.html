@@ -43,6 +43,7 @@
           <option value="resources">Resources</option>
           <option value="land">Land use</option>
           <option value="travel">Travel</option>
+          <option value="people">People</option>
         </select>
       </label>
       <label id="species-label" hidden>Species
@@ -61,6 +62,7 @@
         <select id="travel"></select>
       </label>
       <div id="travel-note" class="muted" hidden></div>
+      <div id="people-note" class="muted" hidden>The land the settlers know; what nobody has seen is dark. Press ▶: the first ship comes in May of year 1.</div>
       <label class="check"><input id="grid" type="checkbox" checked /> Grid lines</label>
       <label class="check"><input id="shading" type="checkbox" checked /> Hill shading</label>
       <label class="check"><input id="ice" type="checkbox" /> Ice-age glaciers</label>
@@ -76,7 +78,7 @@
     </form>
 
     <div id="time" class="hud">
-      <button type="button" id="time-play" title="Play or pause the seasons (Space)" aria-label="Play">▶</button>
+      <button type="button" id="time-play" title="Play or pause (Space)" aria-label="Play">▶</button>
       <input id="time-week" type="range" min="0" max="51" step="1" value="28" aria-label="Week of the year" />
       <span id="time-label">Typical summer</span>
       <select id="time-speed" aria-label="Speed" title="Weeks per second">
@@ -93,7 +95,7 @@
     </div>
 
     <div id="help" class="hud muted">
-      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · Space: seasons · ,/.: week · M: map · G: grid · H: shading · R: rivers · I: ice age · 1–7: info · F: fullscreen</span>
+      <span class="for-mouse">Middle-drag: pan · Wheel: zoom · Home: fit · Space: play · ,/.: week · M: map · G: grid · H: shading · R: rivers · I: ice age · 1–8: info · F: fullscreen</span>
       <span class="for-touch">Drag: pan · Pinch: zoom · Tap: inspect · Double-tap: zoom in</span>
     </div>
 

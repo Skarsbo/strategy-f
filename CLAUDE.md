@@ -9,9 +9,9 @@ A hex-map strategy game. Read PLAN.md for decisions, architecture and phase stat
 - `npm test`: Vitest unit tests
 - `npm run typecheck`: TypeScript strict check
 - `npm run build`: typecheck + production build
-- `npm run shot -- [--seed S] [--size N] [--mode M] [--week W] [--species S] [--resource R] [--land L] [--travel M] [--from Q,R] [--to Q,R] [--params K=V&K=V] [--ice] [--zoom] [--view X,Y,SCALE] [--river|--fall] [--touch]`: headless screenshot(s)
+- `npm run shot -- [--seed S] [--size N] [--mode M] [--week W] [--year Y] [--species S] [--resource R] [--land L] [--travel M] [--from Q,R] [--to Q,R] [--params K=V&K=V] [--ice] [--zoom] [--view X,Y,SCALE] [--river|--fall] [--touch]`: headless screenshot(s)
   into `shots/` using system Chromium. `--ice` shows the ice-age overlay;
-  `--mode` picks the map mode (natural, relief, fine, temperature, rain, soil, geology, sun, wildlife, resources, land, travel); `--week` shows that week (0–51) of year 1;
+  `--mode` picks the map mode (natural, relief, fine, temperature, rain, soil, geology, sun, wildlife, resources, land, travel, people); `--week` shows that week (0–51) of year 1, or of year `--year`;
   `--species` the animal shown in
   the wildlife mode (hare, deer, moose, boar, reindeer, beaver, marten, fox, squirrel, otter, wolf, bear, grouse, ptarmigan, duck, goose, eider, seabird, lakeFish, salmon, seaFish, shellfish, seal); `--resource` the resource shown in the resources mode (bogIron, lakeIron, copper, clay,
   soapstone, whetstone, flint, oak, pine, wood, peat, salt); `--land` what the land use mode shows (farm, landing, grain, hay, grazing, wood, hunting, fishing); `--travel` the means of travel in the travel mode (foot, ski, horse, boat, ship), `--from`/`--to` a start and goal tile. `--params` appends further URL parameters (`temp`, `swing`, `rain`, `cool`, `kyr`, `snow` change the game's fixed climate and ice age, e.g. `temp=2&swing=12`). `--view` adds a shot centred on (X, Y) km at SCALE px/km; `--river`/`--fall` add a close-up of the
@@ -40,5 +40,7 @@ then check the workflow run succeeded. Docs-only or tooling-only changes can wai
   Altitudes are in metres. `waterBody` is DRY, OCEAN or a lake id. `water` is the water surface for
   water tiles and the water table for land. Use `map.isWater(i)` / `map.surface(i)`; never test `water` for NaN.
   `downstream` and `flow` (m³/s) describe surface drainage.
+- `World` (`src/core/world.ts`) steps seasons, people and wildlife together. What changes for the people is plain data in
+  `Settling.state`, copied at New Year so the time bar can go back; keep anything that changes there, not in fields.
 - After changing generation or rendering, run the tests and take a screenshot.
 - Input must keep working for both mouse and touch; check UI changes with `--touch` as well.

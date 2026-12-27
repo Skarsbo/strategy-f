@@ -205,6 +205,9 @@ interface Ranges {
   spreader: Spreader;
 }
 
+/** Animals in each cell, by species. */
+export type WildlifeState = Map<SpeciesId, Float64Array>;
+
 export class Wildlife {
   /** Carrying capacity per tile (per km², in the species' unit) over the year, by species. */
   readonly habitat: Record<SpeciesId, Float32Array>;
@@ -224,6 +227,8 @@ export class Wildlife {
   private readonly sealBase: Float32Array;
   /** A salmon river tile next to each tile (or the tile itself), or -1. */
   private readonly salmonNear: Int32Array;
+  /** Species taken from since their densities were last worked out. */
+  private readonly taken = new Set<SpeciesId>();
   private readonly scratch: Float32Array;
   private readonly prey: Float32Array;
 
@@ -290,14 +295,37 @@ export class Wildlife {
    * With a week, a migrant can only be taken as far as it is there that week.
    */
   harvest(id: SpeciesId, tile: number, amount: number, week = -1): number {
+    const taken = this.take(id, tile, amount, week);
+    this.refreshTaken();
+    return taken;
+  }
+
+  /** Like harvest(), but the densities are only brought up to date by refreshTaken(), for many small catches in a row. */
+  take(id: SpeciesId, tile: number, amount: number, week = -1): number {
     let limit = 1;
     if (week >= 0 && SPECIES_BY_ID[id].migration) {
       const year = this.density[id][tile]!;
       limit = year > 0 ? Math.min(1, this.densityOf(id, tile, week) / year) : 0;
     }
-    const taken = this.pops[id].take(tile, amount, limit);
-    this.refresh(id);
-    return taken;
+    this.taken.add(id);
+    return this.pops[id].take(tile, amount, limit);
+  }
+
+  refreshTaken(): void {
+    for (const id of this.taken) this.refresh(id);
+    this.taken.clear();
+  }
+
+  /** The number of animals everywhere, to go back to with restore(). */
+  save(): WildlifeState {
+    return new Map(SPECIES.map((s) => [s.id, this.pops[s.id].save()]));
+  }
+
+  restore(state: WildlifeState): void {
+    for (const s of SPECIES) this.pops[s.id].restore(state.get(s.id)!);
+    this.updatePredators();
+    this.taken.clear();
+    for (const s of SPECIES) this.refresh(s.id);
   }
 
   /** Density per tile (per km²) in a week (0–51); the yearly density for week < 0. */
@@ -477,6 +505,14 @@ class PopulationGrid {
       const c = nearest[i]!;
       this.capacity[c] = this.capacity[c]! + habitat[i]! * this.tileKm2;
     }
+  }
+
+  save(): Float64Array {
+    return this.count.slice();
+  }
+
+  restore(count: Float64Array): void {
+    this.count.set(count);
   }
 
   fillToCapacity(): void {

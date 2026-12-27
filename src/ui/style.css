@@ -307,6 +307,30 @@ body {
   gap: 8px;
 }
 
+/* Things that happened, the date first. */
+.info-box .event {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  padding-left: 7px;
+  border-left: 2px solid rgba(255, 255, 255, 0.25);
+}
+
+.info-box .event.good {
+  border-color: #8fbf7a;
+}
+
+.info-box .event.bad {
+  border-color: #e0a040;
+}
+
+.info-box .event.death {
+  border-color: #d06a5c;
+}
+
+.info-box .event .when {
+  color: var(--muted);
+}
+
 /* Coloured bars over their labels, side by side. */
 .info-box .legend {
   grid-column: 1 / -1;

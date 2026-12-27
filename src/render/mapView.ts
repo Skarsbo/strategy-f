@@ -4,6 +4,7 @@ import { shoreEdges } from '../core/coastGeometry';
 import { hexCorners, hexToPixel, mapHalfExtent, SQRT3, sizeForWidth } from '../core/hex';
 import { OCEAN, type HexMap } from '../core/map';
 import { WEEKS_PER_YEAR, type SeasonSim } from '../core/season';
+import type { Settling } from '../core/people/settling';
 import type { LandValueId, LandValues } from '../core/people/land';
 import { relativeSpeed, type Reach, type Travel, type TravelMode } from '../core/people/travel';
 import type { ResourceId, Resources } from '../core/resources';
@@ -28,14 +29,15 @@ import {
 } from './palette';
 import { Shores } from './coast';
 import { FineRivers, fineReliefSprite } from './fineLayer';
+import { PeopleLayer } from './people';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
 import { hillshade } from './shading';
 import { TerrainMesh } from './terrainMesh';
 
 /** What the land tiles show. */
-export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources' | 'land' | 'travel';
-export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources', 'land', 'travel'];
+export type MapMode = 'natural' | 'relief' | 'fine' | 'temperature' | 'rain' | 'soil' | 'geology' | 'sun' | 'wildlife' | 'resources' | 'land' | 'travel' | 'people';
+export const MAP_MODES: readonly MapMode[] = ['natural', 'relief', 'fine', 'temperature', 'rain', 'soil', 'geology', 'sun', 'wildlife', 'resources', 'land', 'travel', 'people'];
 
 export interface Bounds {
   minX: number;
@@ -86,6 +88,8 @@ export class MapView {
   private rivers = new Graphics();
   private ice = new Graphics();
   private highlight = new Graphics();
+  private people = new PeopleLayer();
+  private settling: Settling | null = null;
   private map: HexMap | null = null;
   private size = 1;
   private tileKm = 1;
@@ -99,7 +103,7 @@ export class MapView {
 
   constructor() {
     // The grid lies on top of everything on the map.
-    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.highlight);
+    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.people.root, this.highlight);
     this.ice.visible = false;
   }
 
@@ -126,7 +130,10 @@ export class MapView {
    * for it and keeps river lines at their on-screen width.
    */
   setScale(scale: number): void {
-    this.scale = scale;
+    if (scale !== this.scale) {
+      this.scale = scale;
+      this.setPeople(this.settling);
+    }
     if (this.shores?.update(this.tilePx)) this.reshapeShores();
     this.riverPaths?.draw(this.rivers, scale);
     if (this.fineRiverLines.visible) this.fineRivers?.draw(this.fineRiverLines, scale);
@@ -263,6 +270,12 @@ export class MapView {
     this.way = tiles;
   }
 
+  /** The settlers, drawn on every map; the people mode also shows what land they know. Redraws the markers. */
+  setPeople(settling: Settling | null): void {
+    this.settling = settling;
+    if (this.map) this.people.draw(settling, this.map, this.size, this.scale);
+  }
+
   get currentSpecies(): SpeciesId {
     return this.species;
   }
@@ -355,6 +368,12 @@ export class MapView {
   }
 
   private tileColor(i: number): number {
+    const c = this.modeColor(i);
+    // Land nobody has seen yet lies in the dark.
+    return this.mode === 'people' && this.settling && !this.settling.state.known[i] ? lerpColor(c, UNKNOWN, 0.62) : c;
+  }
+
+  private modeColor(i: number): number {
     const map = this.map!;
     const sim = this.season;
     const land = this.mode === 'land' ? this.land : null;
@@ -380,10 +399,10 @@ export class MapView {
       return sim ? seasonalLake(sim, i, lake) : lake;
     }
     let c = this.landBase(i);
-    if (sim && (this.mode === 'natural' || this.mode === 'relief')) c = snowOn(map, sim, i, c);
+    if (sim && (this.mode === 'natural' || this.mode === 'relief' || this.mode === 'people')) c = snowOn(map, sim, i, c);
     if (this.shading) c = shade(c, this.relief[i]!);
     // The other modes keep the colours of their scales.
-    return this.mode === 'natural' || this.mode === 'relief' ? liftDark(c) : c;
+    return this.mode === 'natural' || this.mode === 'relief' || this.mode === 'people' ? liftDark(c) : c;
   }
 
   private landBase(i: number): number {
@@ -408,6 +427,7 @@ export class MapView {
       case 'resources':
       case 'land':
       case 'travel':
+      case 'people':
       case 'natural':
         // Vegetation colour (this week's), with a little of the altitude tint so the land isn't flat patches.
         return lerpColor(vegetationColor(map, sim, i), landColor(map.ground[i]!), 0.25);
@@ -475,6 +495,9 @@ export class MapView {
     this.drawIce();
   }
 }
+
+/** Colour of land and sea the settlers don't know. */
+const UNKNOWN = 0x1b222c;
 
 /** Strength of hill shading on ice relative to land. */
 const ICE_SHADING = 0.6;

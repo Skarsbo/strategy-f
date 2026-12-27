@@ -25,6 +25,8 @@ const seed = opt('seed', 'strategy');
 const size = opt('size', '275');
 const mode = opt('mode', null);
 const week = opt('week', null);
+// --year Y: with --week, that week of year Y (1–20) instead of the first.
+const year = opt('year', null);
 const species = opt('species', null);
 const resource = opt('resource', null);
 const land = opt('land', null);
@@ -62,10 +64,10 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
-  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${land !== null ? `&land=${land}` : ''}${travel !== null ? `&travel=${travel}` : ''}${from !== null ? `&from=${from}` : ''}${to !== null ? `&to=${to}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
-  await page.waitForSelector('body[data-ready=true]', { timeout: 20000 });
+  await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${year !== null ? `&year=${year}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${land !== null ? `&land=${land}` : ''}${travel !== null ? `&travel=${travel}` : ''}${from !== null ? `&from=${from}` : ''}${to !== null ? `&to=${to}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
+  await page.waitForSelector('body[data-ready=true]', { timeout: 60000 });
   await page.waitForTimeout(300);
-  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${land !== null ? `-${land}` : ''}${travel !== null ? `-${travel}` : ''}${from !== null ? '-from' : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
+  const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${land !== null ? `-${land}` : ''}${travel !== null ? `-${travel}` : ''}${from !== null ? '-from' : ''}${year !== null ? `-y${year}` : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });
   console.log(`saved ${base}.png`);
 
@@ -126,7 +128,7 @@ try {
     // Tap the info toggles: only one box is open at a time, and tapping it again closes it.
     const pressed = () => page.evaluate(() =>
       [...document.querySelectorAll('#info-toggles button[aria-pressed="true"]')].map((b) => b.textContent).join(', ') || 'none');
-    for (const id of ['climate', 'climate', 'resources', 'land', 'travel']) {
+    for (const id of ['climate', 'climate', 'resources', 'land', 'travel', 'people']) {
       await page.tap(`#info-${id}`);
       await page.waitForTimeout(50);
       console.log(`tap ${id.padEnd(9)}`, await pressed());

@@ -4,7 +4,8 @@ import { pixelToHex } from './core/hex';
 import { clamp } from './core/math';
 import { DEFAULT_PARAMS, MAX_TILES_ACROSS, MIN_TILES_ACROSS } from './core/params';
 import { randomSeed } from './core/rng';
-import { SeasonSim, WEEKS_PER_YEAR } from './core/season';
+import { type SeasonSim, WEEKS_PER_YEAR } from './core/season';
+import { World } from './core/world';
 import type { FineTerrain } from './core/gen/fineTerrain';
 import { buildFineMap } from './core/gen/fineWater';
 import { LAND_VALUE_BY_ID, type LandValueId, LandValues } from './core/people/land';
@@ -86,6 +87,7 @@ async function main() {
     const way = showsWay && idx >= 0 && idx !== reach!.from ? travel!.route(reach!, idx).map((s) => s.tile) : [];
     view.setWay(way.length ? way : showsWay ? [reach!.from] : []);
     view.setHighlight(idx, 1 / camera.scale);
+    view.setPeople(world?.people ?? null);
     info.show({
       map: current?.map ?? null,
       tile: idx,
@@ -95,6 +97,7 @@ async function main() {
       resources,
       land,
       travel: travel && { travel, mode: travelMode, choosing: view.currentMode === 'travel', reach: view.currentMode === 'travel' ? reach : null },
+      people: world?.people ?? null,
       fine,
     });
   };
@@ -121,15 +124,23 @@ async function main() {
   let resources: Resources | null = null;
   let land: LandValues | null = null;
 
-  // Seasons: a weekly simulation, created when first needed.
+  // Seasons and people: a weekly simulation, created when first needed.
+  let world: World | null = null;
   let season: SeasonSim | null = null;
   let timer: number | undefined;
-  const startSeasons = (): SeasonSim => {
-    if (!season && current) {
-      season = new SeasonSim(current.map, current.params);
+  const startSeasons = (): World => {
+    if (!world && current) {
+      world = new World(current.map, current.params, land!, wildlife!, travel!);
+      season = world.season;
       view.setSeason(season);
     }
-    return season!;
+    return world!;
+  };
+  const endSeasons = () => {
+    world?.end();
+    world = null;
+    season = null;
+    view.setPeople(null);
   };
   const showSeason = () => {
     if (season) timeBar.show(season.year, Math.max(0, season.shownWeek));
@@ -146,10 +157,9 @@ async function main() {
     stopTimer();
     timeBar.setPlaying(on);
     if (!on || !current) return;
-    const fresh = !season;
     const sim = startSeasons();
-    // Start from the week on the slider.
-    if (fresh || sim.shownWeek < 0) sim.goToWeek(timeBar.selectedWeek);
+    // The story begins in spring, just before the first ship.
+    if (sim.season.shownWeek < 0) sim.goToWeek(FIRST_WEEK);
     showSeason();
     // One frame per week. Chained timeouts rather than an interval, so a slow
     // device skips nothing and never builds up a backlog of frames.
@@ -166,14 +176,14 @@ async function main() {
     if (!current) return;
     play(false);
     const sim = startSeasons();
-    const target = sim.shownWeek + delta;
+    const target = Math.max(-1, sim.season.shownWeek) + delta;
     if (target >= WEEKS_PER_YEAR) sim.step();
     else sim.goToWeek(Math.max(0, target));
     showSeason();
   };
   const seasonsOff = () => {
     play(false);
-    season = null;
+    endSeasons();
     view.setSeason(null);
     showSeason();
   };
@@ -199,6 +209,8 @@ async function main() {
     const across = Math.round(clamp(settings.tilesAcross, MIN_TILES_ACROSS, MAX_TILES_ACROSS));
     const s: GeneratorSettings = { seed: settings.seed, tilesAcross: across - (across % 2 === 0 ? 1 : 0) };
     const params = { ...DEFAULT_PARAMS, ...overrides, ...s };
+    play(false);
+    endSeasons();
     current = generateMap(params);
     wildlife = new Wildlife(current.map, params);
     resources = new Resources(current.map, params);
@@ -207,8 +219,6 @@ async function main() {
     travelStart = -1;
     reach = null;
     pinned = -1;
-    play(false);
-    season = null;
     timeBar.show(null, SUMMER_WEEK);
     view.setMap(current.map, params.tileSizeKm);
     fine = null;
@@ -238,6 +248,8 @@ async function main() {
     onModeChange: (mode) => {
       showMode(mode as MapMode);
       if (mode === 'travel') info.openBox('travel');
+      // On a phone the box would hide half the map.
+      if (mode === 'people' && window.innerWidth > 700) info.openBox('people');
       setParam('mode', mode);
     },
     onSpeciesChange: (id) => {
@@ -340,6 +352,7 @@ async function main() {
       case '5':
       case '6':
       case '7':
+      case '8':
         info.toggle(INFO_BOXES[Number(e.key) - 1]!.id);
         break;
       case 'Home':
@@ -354,7 +367,10 @@ async function main() {
   generate({ seed: q.get('seed') || randomSeed(), tilesAcross: numberParam(q, 'size') ?? DEFAULT_PARAMS.tilesAcross });
   const week = q.get('week');
   if (week !== null && Number.isFinite(Number(week))) {
-    startSeasons().goToWeek(Number(week));
+    const sim = startSeasons();
+    const year = clamp(numberParam(q, 'year') ?? 1, 1, MAX_START_YEAR);
+    while (sim.season.year < year) sim.step();
+    sim.goToWeek(Number(week));
     showSeason();
   }
   const species = q.get('species');
@@ -382,6 +398,7 @@ async function main() {
     showMode(mode as MapMode);
     panel.setMode(mode);
   }
+  if (view.currentMode === 'people') info.openBox('people');
   if (view.currentMode === 'travel' && current) {
     info.openBox('travel');
     chooseTile(readTile(current, from));
@@ -403,6 +420,9 @@ async function main() {
         return hovered;
       },
       view,
+      get world() {
+        return world;
+      },
       /** Advance the seasons one week and redraw (for timing and tests). */
       seasonFrame() {
         startSeasons().step();
@@ -454,6 +474,12 @@ function readTile(gen: GeneratedMap, value: string | null): number {
   const m = /^(-?\d+),(-?\d+)$/.exec(value ?? '');
   return m ? gen.map.indexOf(Number(m[1]), Number(m[2])) : -1;
 }
+
+/** The address can ask for a year up to this one (`?year=3&week=20`); each takes a second or two to live through. */
+const MAX_START_YEAR = 20;
+
+/** Playing starts here (late April of year 1): the first ship comes in May. */
+const FIRST_WEEK = 16;
 
 /** The typical-summer view corresponds to about this week (mid-July). */
 const SUMMER_WEEK = 28;

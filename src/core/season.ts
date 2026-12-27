@@ -226,8 +226,13 @@ export class SeasonSim {
     const target = Math.max(0, Math.min(WEEKS_PER_YEAR - 1, Math.floor(week)));
     const shown = this.shownWeek;
     if (target === shown) return;
-    if (target < shown) this.restore(this.yearStart);
+    if (target < shown) this.restartYear();
     while (this.shownWeek < target) this.step();
+  }
+
+  /** Back to the start of the current year, before its first week. */
+  restartYear(): void {
+    this.restore(this.yearStart);
   }
 
   /** The week (0–51) the output arrays describe, or -1 before the first week of the year. */

@@ -120,7 +120,7 @@ const WOOD_M3_HA = 5;
 /** Food energy a person needs in a year (Mcal), about 2500 kcal a day. */
 export const PERSON_MCAL = 900;
 /** Food energy (Mcal) in one animal, or one tonne of fish or shellfish as caught. */
-const FOOD_MCAL: Partial<Record<SpeciesId, number>> = {
+export const FOOD_MCAL: Partial<Record<SpeciesId, number>> = {
   hare: 2,
   deer: 60,
   moose: 280,

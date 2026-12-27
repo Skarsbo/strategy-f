@@ -97,7 +97,7 @@ weather noise, animal ranges), `priorityFlood` in `gen/hydrology.ts` (also used 
 `HexMap` the tile tests `isWater`, `isLake`, `hasNeighbour`, `directionTo`.
 
 **HUD layout:** settings panel top left (collapsible); time bar top right (along the bottom on phones); below it
-(top right on phones) toggle buttons Terrain / Water / Climate / Wildlife / Resources / Land use, keys 1–6, each opening a small box about
+(top right on phones) toggle buttons Terrain / Water / Climate / Wildlife / Resources / Land use / Travel / People, keys 1–8, each opening a small box about
 the hovered or tapped tile (`ui/tileInfo.ts`). One box at a time: opening one closes the other; pressing the open one
 closes it. The open box is kept in localStorage; Terrain by default.
 Map help bottom right.
@@ -129,7 +129,7 @@ Map help bottom right.
 | 7b | Touch input (drag, pinch, tap to inspect, double-tap zoom) and phone layout | done |
 | 8 | Web deployment: GitHub Pages via Actions on every push to main (https://skarsbo.github.io/strategy-f/) | done |
 | 9 | Desktop packaging (Electron or Tauri) | todo |
-| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | steps A, B done |
+| 10 | Settling simulation: people arrive by sea and settle the empty island, fully automatic (steps A–G below) | steps A–C done |
 
 ## Glaciation model (`src/core/gen/glaciation.ts`)
 
@@ -495,7 +495,7 @@ better farm site → iron, boats, summer pastures → children and new ships sta
   landing places; map modes for them and for overall farm value.
 - **B. Travel (done, `travel.ts`; see below):** time to cross each tile edge on foot, on skis, on horseback, by rowing
   boat and by ship, week by week; tap a tile to see how far one gets in a day.
-- **C. The first ship:** ~30 people choose a landing place, camp, scout, fish and gather week by week; stores, hunger,
+- **C. The first ship (done, `settling.ts`, `person.ts`, `wildFood.ts`, `core/world.ts`; see below):** ~30 people choose a landing place, camp, scout, fish and gather week by week; stores, hunger,
   deaths. People on the map, a People box and a log of events.
 - **D. The first farms:** site choice, houses, livestock, hay, clearing, fields; the group lasts for years.
 - **E. Generations:** births, ageing, illness, marriage, new households and farms; more ships.
@@ -547,6 +547,38 @@ without seasons it is a typical summer. In the address: `mode=travel&travel=foot
   winter (Västmanland museum); a day's row was six sea miles (vikur), ~45–65 km; a small longship made 50 nautical miles
   in 12 h.
 - *Not counted yet:* paths, heavy loads, sledges, bad weather, waiting for wind, sailing at night, getting lost.
+
+**Step C, the first ship** (`Settling`, stepped by `World` together with seasons and wildlife; map mode *People* shows the land
+they know, the rest dark; *People* info box, key 8, with numbers, stores, work, events and who is in the tile). Playing
+starts in late April of year 1. `?week=W&year=Y` goes straight to a week; each year takes a second or two to live through.
+The time bar goes back within the year: `World` puts aside the people's state (plain data) and the animal numbers at each New Year.
+Every week draws from its own random stream, so the story is the same however one gets there.
+- *The ship* (27–33 people: couples with children, single farmhands and servants; two thirds of the single ones men) comes
+  from any side in May, with food for 80 days and two rowing boats. It follows the coast to where most is unseen, and
+  lands at a place that seems good enough (√(landing × best farm site within 3 km), judged ±12 %); each day at sea makes
+  them less choosy. They may move the camp in the first summer if they find much better.
+- *Work:* each week the camp weighs its shortages (food against a target that rises to 140 days by November and falls to
+  50 in spring; firewood; room in huts; unknown land; boats) and gives out half-weeks of work to whoever it suits best.
+  Strength, age, skill, hunger, small children to mind and nursing count. So who does what is a result, not a rule.
+- *Wild food:* kcal an hour at the highest density, falling with the density, the way there and the daylight; taken with
+  `Wildlife.take`, so grounds near the camp thin out. Sea fish 2100 (3 kg an hour; × 1.8 in February–April when cod
+  spawn; × 0.3 from the shore), lake fish 1100, salmon 3500, shellfish 900, seals 1600, deer/moose/reindeer 650 each, boar 500, small
+  game 150–300, eggs up to 2500 in May, berries and nuts to 900 in autumn. Newcomers get 60 % in the first weeks, all after a year.
+  Storms keep boats in, more in winter. A fifth of the time goes to drying; 10–40 % of the fresh food is lost.
+- *Checks and sources:* Lofoten fishermen around 1900 took 900–1000 cod of ~4.5 kg in a winter season, with better gear on the best
+  grounds in the country; we get 10–25 kg a day. Californian mussels give an experienced gatherer over 1500 kcal an
+  hour. No hourly figures found for bow hunting, snares, European shellfish or nets: my estimates.
+- *Needs:* men 3400 kcal, women 2700 (FAO: 1.76–2.25 × basal rate for active to vigorous lives; Gambian farmers 2.4), children by age. Reserves of
+  130 Mcal: about seven weeks without food; people get weak first, and hunger kills below 30 %.
+- *Warmth:* firewood 3 kg a person and day + 0.35 kg per degree below 10 °C (a hall at Eiríksstaðir burned 55 kg of birch a day in
+  summer, perhaps 6 kg a person). A hut takes 12 days of work per person housed, a boat 150 days (estimates).
+- *Deaths:* a background by age, illness (more in cold tents and when hungry), hunger, boats lost, hunting, falling trees,
+  explorers who don't return.
+- *Result:* over six seeds, 0–1 of ~30 die in the first half year and about 1 a year after; food for 60–100 days at New Year. A ship
+  that comes in November with food for 15 days loses 1–7 in its first 14 months, most to illness in the first winter. The Mayflower, landing in November–December, lost about half its 102 passengers
+  in the first winter, partly to scurvy, which isn't counted: our wild food is probably still too easy.
+- *Not counted yet:* births (step E), livestock and hay (step D), scurvy, quarrels, stores spoiling in bad huts, wood used up near the camp,
+  hunting trips of several days.
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
 about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:

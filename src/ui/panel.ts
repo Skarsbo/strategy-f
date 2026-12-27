@@ -45,6 +45,7 @@ export class Panel {
   private travel = $<HTMLSelectElement>('travel');
   private travelLabel = $<HTMLLabelElement>('travel-label');
   private travelNote = $<HTMLDivElement>('travel-note');
+  private peopleNote = $<HTMLDivElement>('people-note');
   private grid = $<HTMLInputElement>('grid');
   private shading = $<HTMLInputElement>('shading');
   private ice = $<HTMLInputElement>('ice');
@@ -185,6 +186,7 @@ export class Panel {
     const value = LAND_VALUE_BY_ID[this.land.value as LandValueId];
     this.landNote.hidden = mode !== 'land' || !value;
     if (value) this.landNote.textContent = value.note;
+    this.peopleNote.hidden = mode !== 'people';
     this.travelLabel.hidden = mode !== 'travel';
     const travel = TRAVEL_MODE_BY_ID[this.travel.value as TravelMode];
     this.travelNote.hidden = mode !== 'travel' || !travel;

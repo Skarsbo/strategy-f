@@ -1,7 +1,7 @@
 /** Number formatting for the HUD. */
 
-export function plural(n: number, word: string): string {
-  return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+export function plural(n: number, word: string, many = `${word}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? word : many}`;
 }
 
 export function fmtIce(m3PerYear: number): string {
