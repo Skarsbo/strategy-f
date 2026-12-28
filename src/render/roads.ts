@@ -5,28 +5,37 @@ import type { Farm } from '../core/people/farms';
 import { GOOD_INDEX, type GoodId } from '../core/people/goods';
 import type { GroundGrid } from '../core/people/ground';
 import type { Link, Place, TradeState } from '../core/people/trade';
-import { simplified, type TrailLine, trailLines } from '../core/people/trailLines';
-import type { Trails } from '../core/people/trails';
+import { simplified, trailLines } from '../core/people/trailLines';
+import { TRAIL_KINDS, type Trails } from '../core/people/trails';
+import { DashMesh, joined } from './dashes';
 
 /** What the people mode shows besides farms: the roads, all goods on their way, or one good. */
 export type TradeView = 'roads' | 'all' | GoodId;
 
 const DARK = 0x14202f;
 /**
- * Trails by how much they are used (journeys a year, from `use` on): colour, width on screen (px)
- * and in the land (km), whichever is wider, and from what zoom (px/km) they show. The last two are
- * bridleways and cart roads.
+ * Trails by how much they are used (journeys a year, from `use` on): all black and as wide, with longer
+ * dashes the more they are used (`dash`: the share of the line that is not gap), and from what zoom
+ * (px/km) they show. Faint traces fade in. A paved road, once there are any, is a line without gaps.
  */
 const TRAILS = [
-  { use: 3, color: 0xdcc898, px: 0.8, km: 0.01, from: 26, alpha: 0.55, casing: 0 },
-  { use: 10, color: 0xe4d2a4, px: 0.9, km: 0.014, from: 9, alpha: 0.75, casing: 0 },
-  { use: 45, color: 0xeadab0, px: 1.1, km: 0.02, from: 4.5, alpha: 0.9, casing: 0 },
-  { use: 150, color: 0xf0dcae, px: 1.5, km: 0.028, from: 0, alpha: 1, casing: 0.9 },
-  { use: 600, color: 0xfff0c8, px: 2.4, km: 0.045, from: 0, alpha: 1, casing: 1.3 },
+  { use: 3, dash: 1 / 6, alpha: 0.35, from: 26 },
+  { use: 4, dash: 1 / 6, alpha: 0.55, from: 26 },
+  { use: 5, dash: 1 / 6, alpha: 0.75, from: 26 },
+  { use: TRAIL_KINDS[0].use, dash: 1 / 6, alpha: 1, from: 26 },
+  { use: TRAIL_KINDS[1].use, dash: 2 / 6, alpha: 1, from: 9 },
+  { use: 45, dash: 2 / 6, alpha: 1, from: 4.5 },
+  { use: TRAIL_KINDS[2].use, dash: 3 / 6, alpha: 1, from: 0 },
+  { use: TRAIL_KINDS[3].use, dash: 4 / 6, alpha: 1, from: 0 },
+  { use: TRAIL_KINDS[4].use, dash: 5 / 6, alpha: 1, from: 0 },
 ] as const;
+const TRAIL = 0x000000;
+/** Width of a trail in the land (km) and on screen (px), whichever is wider; dash and gap together are so many times that. */
+const TRAIL_KM = 0.016;
+const TRAIL_PX = 1.3;
+const PERIOD = 6;
 /** Lines may be this far off on screen (px), to have fewer points. */
 const OFF_PX = 0.3;
-const CASING = 0x4a3620;
 /** Boat routes are dotted lines, where this much goes between two places in a year (kg): a little, much. */
 const LANE = 0xd5ecff;
 const LANE_KG = [5000, 40000] as const;
@@ -45,17 +54,27 @@ export class RoadLayer {
   readonly roads = new Container();
   readonly places = new Container();
   private readonly lines = new Graphics();
+  /** The trails: one mesh for every shade of black. */
+  private readonly trails = new Container();
+  private readonly shades = new Map<number, DashMesh>();
   private readonly flows = new Graphics();
   private readonly marks = new Graphics();
   private readonly names = new Map<number, Text>();
   private drawn = '';
   private drawnFor: TradeState | null = null;
-  private trails: TrailLine[] = [];
+  /** The lines of each kind in TRAILS. */
+  private trailLines: Float32Array[][] = [];
   private trailsFor: Trails | null = null;
   private wayLines = new Map<Link, Float32Array>();
 
   constructor() {
-    this.roads.addChild(this.lines, this.flows);
+    for (const { alpha } of TRAILS) {
+      if (this.shades.has(alpha)) continue;
+      const shade = new DashMesh(TRAIL, alpha);
+      this.shades.set(alpha, shade);
+      this.trails.addChild(shade.mesh);
+    }
+    this.roads.addChild(this.lines, this.trails, this.flows);
     this.places.addChild(this.marks);
   }
 
@@ -73,38 +92,34 @@ export class RoadLayer {
     if (!trade) {
       for (const t of this.names.values()) t.destroy();
       this.names.clear();
-      this.trails = [];
+      this.trailLines = [];
+      for (const shade of this.shades.values()) shade.clear();
       this.trailsFor = null;
       this.wayLines.clear();
       return;
     }
     if (this.trailsFor !== trade.trails) {
-      this.trails = trade.grid ? trailLines(trade.trails, trade.grid, [...farms.map((f) => f.at), ...trade.places.map((p) => p.at)]) : [];
+      const all = trade.grid ? trailLines(trade.trails, trade.grid, [...farms.map((f) => f.at), ...trade.places.map((p) => p.at)]) : [];
+      this.trailLines = TRAILS.map((c, k) => joined(all.filter((t) => t.use >= c.use && t.use < (TRAILS[k + 1]?.use ?? Infinity)).map((t) => t.points)));
       this.trailsFor = trade.trails;
       this.wayLines.clear();
     }
     const flows = view !== null && view !== 'roads';
-    this.lines.alpha = flows ? 0.45 : 1;
-    this.drawRoads(trade, map, size, zoom);
+    this.lines.alpha = this.trails.alpha = flows ? 0.45 : 1;
+    this.drawLanes(trade, map, size, zoom);
+    this.drawTrails(zoom);
     if (flows) this.drawFlows(trade, view, map, size, zoom);
     this.drawPlaces(trade, flows ? view : null, map, size, zoom, scale);
   }
 
-  private drawRoads(trade: TradeState, map: HexMap, size: number, zoom: number): void {
-    const g = this.lines;
-    this.drawLanes(trade, map, size, zoom);
-    const lines = TRAILS.map((c, k) => (zoom < c.from ? [] : this.trails.filter((t) => t.use >= c.use && t.use < (TRAILS[k + 1]?.use ?? Infinity)).map((t) => simplified(t.points, OFF_PX / zoom))));
-    // Dark edges under the lighter roads first, then the roads, the smallest first.
-    TRAILS.forEach((c, k) => {
-      if (!c.casing || !lines[k]!.length) return;
-      lines[k]!.forEach((l) => trace(g, l));
-      g.stroke({ width: Math.max(c.km, c.px / zoom) + (2 * c.casing) / zoom, color: CASING, alpha: 0.75, cap: 'round', join: 'round' });
-    });
-    TRAILS.forEach((c, k) => {
-      if (!lines[k]!.length) return;
-      lines[k]!.forEach((l) => trace(g, l));
-      g.stroke({ width: Math.max(c.km, c.px / zoom), color: c.color, alpha: c.alpha, cap: c.alpha === 1 ? 'round' : 'butt', join: 'round' });
-    });
+  private drawTrails(zoom: number): void {
+    const width = Math.max(TRAIL_KM, TRAIL_PX / zoom);
+    for (const [alpha, shade] of this.shades) {
+      const lines = TRAILS.flatMap((c, k) =>
+        c.alpha !== alpha || zoom < c.from ? [] : this.trailLines[k]!.map((l) => ({ points: simplified(l, OFF_PX / zoom), period: PERIOD * width, share: c.dash })),
+      );
+      shade.set(lines, width);
+    }
   }
 
   /** The way of a link as a smooth line. */

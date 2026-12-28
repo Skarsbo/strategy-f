@@ -10,7 +10,7 @@ import { BRIDGE_H, FERRY_H, fordHours, BRIDGE_FLOW, hoursPerKm } from './travel'
  * going (Dijkstra over the squares of Ground), and every journey makes the squares it
  * passes a little easier to walk on. So the next traveller who is going roughly the
  * same way joins in, and the ways of many people gather into a few. How worn a
- * way is is a number that rises and falls slowly; "path" and "cart road" are
+ * way is is a number that rises and falls slowly; "footpath" and "cart track" are
  * only names for how much it is used (`levelOf`).
  */
 
@@ -55,7 +55,22 @@ const BRIDGED: [number, number] = [30, 150];
 /** Ways are good enough for carts, more and more, between these (journeys a year). */
 const CARTS: [number, number] = [300, 1000];
 
-/** Journeys a year from which a way is called a path, a bridleway and a cart road. */
+/** What ways are called and drawn as, from so many journeys a year. Only names: nothing depends on them. */
+export const TRAIL_KINDS = [
+  { use: 6, name: 'faint trace' },
+  { use: 10, name: 'footpath' },
+  { use: 150, name: 'pack trail' },
+  { use: 600, name: 'cart track' },
+  { use: 1000, name: 'wagon road' },
+] as const;
+
+export function trailName(use: number): string {
+  let name: string = TRAIL_KINDS[0].name;
+  for (const k of TRAIL_KINDS) if (use >= k.use) name = k.name;
+  return name;
+}
+
+/** Journeys a year from which a way counts as a footpath, a pack trail and a cart track for the tiles it passes. */
 export const NEEDED: readonly number[] = [0, 10, 150, 600];
 
 export function levelOf(use: number): 0 | 1 | 2 | 3 {

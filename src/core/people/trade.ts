@@ -78,7 +78,7 @@ export interface TradeState {
   /** The same seen from the tiles: the best road over each edge between two (RoadLevel by edgeId), and journeys a year on the most used way in each. */
   road: Uint8Array;
   busy: Float32Array;
-  /** Length of paths, bridleways and cart roads (km). */
+  /** Length of footpaths, pack trails, and cart tracks or better (km). */
   km: [number, number, number];
   /** How often the ways have been counted. */
   surveys: number;

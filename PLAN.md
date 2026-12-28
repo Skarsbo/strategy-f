@@ -629,7 +629,7 @@ and lacks. Trails, places and boat routes show on all maps; the Travel mode uses
 - *Meeting places:* the first is the old landing. Where about nine farms lie far from any (1.3–3 hours, sooner in districts
   with over 40 farms) they get one of their own, by the shore, fresh water, ploughable ground and existing ways. Every tile belongs to the one that is quickest to reach.
 - *Exchange:* each district buys from where making + carriage costs least; makers serve their own first; sold out → the next seller.
-  What costs over about 3–20 times the best price they do without. Carriage a tonne-hour: 4 man-hours by packhorse, 1.6 by cart (on cart roads), 1.4 by boat, plus 2 for each
+  What costs over about 3–20 times the best price they do without. Carriage a tonne-hour: 4 man-hours by packhorse, 1.6 by cart (on cart tracks), 1.4 by boat, plus 2 for each
   loading, and 6 % of the goods' worth for every day on the way. So timber goes nowhere, stones and tools across the island, and most goods
   by boat. Prices are in days of work; buyers pay with what they make themselves, which isn't followed. The cost of all these goods
   (14–25 days a person and year) is taken from the farms' working days. Smiths work cheaper where many live and iron is near, so ~10–20 districts forge for all.
@@ -657,12 +657,14 @@ the road, and nothing joined up.
 - *Journeys a year:* 20 from each farm to its meeting place, up to 24 between near neighbours, visits between neighbouring places, goods in loads of 100 kg.
 - *Wear:* each step between squares has its use, a decimal number that moves a quarter of the way to this year's journeys each time (`Trails`: only steps in use are stored). Speed goes from the ground's own to
   that of a road as use/(use + 40); streams get easier from 30 journeys (stepping stones) to 150 (bridge; ferry above 30 m³/s). So people drift onto each other's trails and traffic gathers by itself.
-  *Path* (10), *bridleway* (150) and *cart road* (600) are only names. `trade.road` and `trade.busy` tell the tiles about them (travel mode, choice of farm sites).
+  *Footpath* (10), *pack trail* (150) and *cart track* (600) are only names. `trade.road` and `trade.busy` tell the tiles about them (travel mode, choice of farm sites).
 - *Farmhouses and meeting places* have a square (`at`): dry, fairly level, near water, by a trail if there is one, some way from the neighbours. Sites in a tile with a trail are liked up to 15 % better.
-- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use, the faint ones when zoomed in.
+- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use, the faint ones when zoomed in. On trial since 28 December 2026
+  (the user's sketch): all black, equally wide (16 m or 1.3 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6 (from 3 journeys, fading in up to 6), *footpath* 2/6 (10),
+  *pack trail* 3/6 (150), *cart track* 4/6 (600), *wagon road* 5/6 (1,000); a *paved road*, not made yet, will be unbroken and 1.2 times as wide (`TRAIL_KINDS`, `dashes.ts`). Farms are plain dark brown squares.
 - *Compared with five OSM areas in Norway (farm to road, loops, turning), seed strategy, year 100, paths and better:* 92 % of farms within 100 m of a path (there 85–95 % with private roads); 64 loops per 100 km (12–92; before: 3);
   84° of turning a km (160–210; before: 7); the way between neighbours is 1.2 times the straight line (1.6–2.0): still too straight, and too many direct footpaths, though today's maps leave those out.
-  6,000 km of paths and better, of it 850 km of bridleways and 40 km of cart roads.
+  6,000 km of paths and better, of it 850 km of pack trails and 40 km of cart tracks.
 - *Time:* seed strategy to year 100 takes ~8 minutes and 1 GB at 50 m (the ground alone ~25 s), under 2 minutes at 100 m. Tests use 200 m. Nothing is done yet to make it run on a phone.
 - **Wear, thresholds, journeys and the 0.7 are my own estimates.** A new meeting place starts working two years after it is founded.
 

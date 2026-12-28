@@ -11,7 +11,7 @@ import { type Farm, type FarmingState, Farms } from '../core/people/farms';
 import { GOODS } from '../core/people/goods';
 import { ADULT_AGE, describe, SMALL_CHILD_AGE, TASK_NAMES, type Task } from '../core/people/person';
 import type { EventKind, Settling } from '../core/people/settling';
-import { levelOf } from '../core/people/trails';
+import { trailName } from '../core/people/trails';
 import { type Place, Trade, type TradeState } from '../core/people/trade';
 import { FOOD_SOURCE_NAMES, type FoodSource } from '../core/people/wildFood';
 import { BRIDGE_FLOW, BRIDGED_LEVEL, type Reach, ROAD_NAMES, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
@@ -531,8 +531,8 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   const last = years.at(-1);
   if (last) rows.push({ text: `Last year: ${last.born} born, ${last.died} died${last.came ? `, ${last.came} came by ship` : ''}.` });
   if (hungry) rows.push({ text: `${plural(hungry, 'farm')} short of food this winter.` });
-  const [, bridleways, roads] = trade.km;
-  if (trade.places.length > 1) rows.push({ text: `${trade.places.length} meeting places, ${Math.round(bridleways + roads).toLocaleString()} km of roads.` });
+  const [, packTrails, cartTracks] = trade.km;
+  if (trade.places.length > 1) rows.push({ text: `${trade.places.length} meeting places, ${Math.round(packTrails + cartTracks).toLocaleString()} km of roads.` });
   if (settling.weekOfYear !== null) rows.push({ text: `Now: ${Farms.season(settling.weekOfYear)}.`, muted: true });
   if (i < 0) return rows;
 
@@ -542,7 +542,7 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   const { cleared, ploughed } = farming;
   if (cleared[i]! > 0.5) rows.push({ text: `Cleared here: ${Math.round(ploughed[i]!)} ha of fields, ${Math.round(cleared[i]! - ploughed[i]!)} ha of meadow.`, muted: true });
   const busy = trade.busy[i]!;
-  if (busy >= 1) rows.push({ text: `Busiest way here: ${ROAD_NAMES[levelOf(busy)] === 'no path' ? 'a faint trail' : `a ${ROAD_NAMES[levelOf(busy)]}`}, some ${plural(Math.round(busy), 'journey')} a year.`, muted: true });
+  if (busy >= 1) rows.push({ text: `Busiest way here: a ${trailName(busy)}, some ${plural(Math.round(busy), 'journey')} a year.`, muted: true });
   const place = Trade.placeAt(trade, i);
   if (place) rows.push(...placeRows(place, trade, i));
   return rows;

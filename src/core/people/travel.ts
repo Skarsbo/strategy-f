@@ -227,9 +227,9 @@ const ICE_STOPS_BOATS = 0.3;
 
 // ---- Paths and roads ---------------------------------------------------------
 
-/** Trodden path, bridleway, cart road: how good they are to walk on, whatever the ground beneath. */
+/** Footpath, pack trail, cart track: how good they are to walk on, whatever the ground beneath. */
 export type RoadLevel = 0 | 1 | 2 | 3;
-export const ROAD_NAMES = ['no path', 'path', 'bridleway', 'cart road'] as const;
+export const ROAD_NAMES = ['no path', 'footpath', 'pack trail', 'cart track'] as const;
 const ROAD_GOING = [0, 0.85, 0.95, 1] as const;
 /** From this level on, streams are bridged and big rivers have a ferry. */
 export const BRIDGED_LEVEL = 2;

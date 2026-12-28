@@ -10,12 +10,10 @@ import { positionOf } from './roads';
 const DARK = 0x14202f;
 const LIGHT = 0xfff4dc;
 const TRAIL = 0xf2d9a0;
-const HOUSE = 0xffe3a6;
-const ROOF = 0x8a4b2a;
-/** Farmhouses: width (km), but never less than this on screen (px); drawn as houses from HOUSE_FROM_PX on, else as dots. */
-const HOUSE_KM = 0.1;
-const DOT_PX = 1.7;
-const HOUSE_FROM_PX = 6;
+const FARM = 0x3e2413;
+/** Farms are plain squares: width in the land (km), but never less than this on screen (px). */
+const FARM_KM = 0.08;
+const FARM_PX = 2.4;
 /** Farms are redrawn when the zoom has changed by this much. */
 const ZOOM_STEP = 1.2;
 /** People out working near the camp are drawn once a tile is this wide on screen (px); explorers always. */
@@ -105,7 +103,7 @@ export class PeopleLayer {
     if (state.people.length) this.caption(p.x, p.y - 9 * px, px, String(workers ? home : state.people.length));
   }
 
-  /** Every farm a dot, or a small house when there is room. Only redrawn when something has changed: there can be thousands. */
+  /** Every farm a square. Only redrawn when something has changed: there can be thousands. */
   private drawFarms(farms: readonly Farm[], grid: GroundGrid | null, version: string, map: HexMap, size: number, scale: number): void {
     const zoom = ZOOM_STEP ** Math.round(Math.log(scale) / Math.log(ZOOM_STEP));
     const key = `${version} ${farms.length} ${farms[0]?.id} ${farms.at(-1)?.id} ${zoom.toFixed(3)}`;
@@ -114,20 +112,12 @@ export class PeopleLayer {
     const g = this.farms;
     g.clear();
     if (!farms.length) return;
-    const w = Math.max(HOUSE_KM, DOT_PX / zoom);
-    const houses = HOUSE_KM * zoom >= HOUSE_FROM_PX;
-    const roofs: number[][] = [];
+    const w = Math.max(FARM_KM, FARM_PX / zoom);
     for (const f of farms) {
       const { x, y } = positionOf(f, grid, map, size);
-      g.rect(x - w / 2, y - w / 2, w, houses ? 0.7 * w : w);
-      if (houses) roofs.push([x - 0.65 * w, y - w / 2, x, y - w, x + 0.65 * w, y - w / 2]);
+      g.rect(x - w / 2, y - w / 2, w, w);
     }
-    g.fill(HOUSE);
-    if (houses) {
-      g.stroke({ width: 0.08 * w, color: DARK });
-      for (const roof of roofs) g.poly(roof);
-      g.fill(ROOF).stroke({ width: 0.08 * w, color: DARK, join: 'round' });
-    }
+    g.fill(FARM);
   }
 
   private caption(x: number, y: number, px: number, text: string): void {
