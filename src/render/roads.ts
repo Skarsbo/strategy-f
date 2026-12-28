@@ -19,12 +19,14 @@ const DARK = 0x14202f;
  * (px/km) they show. Faint traces fade in. A paved road, once there are any, is a line without gaps.
  */
 const TRAILS = [
-  { use: 3, dash: 1 / 6, alpha: 0.35, from: 26 },
-  { use: 4, dash: 1 / 6, alpha: 0.55, from: 26 },
-  { use: 5, dash: 1 / 6, alpha: 0.75, from: 26 },
-  { use: TRAIL_KINDS[0].use, dash: 1 / 6, alpha: 1, from: 26 },
-  { use: TRAIL_KINDS[1].use, dash: 2 / 6, alpha: 1, from: 9 },
-  { use: 45, dash: 2 / 6, alpha: 1, from: 4.5 },
+  { use: 3, dash: 1 / 6, alpha: 0.35, from: 70 },
+  { use: 4, dash: 1 / 6, alpha: 0.55, from: 70 },
+  { use: 5, dash: 1 / 6, alpha: 0.75, from: 70 },
+  { use: TRAIL_KINDS[0].use, dash: 1 / 6, alpha: 1, from: 60 },
+  { use: TRAIL_KINDS[1].use, dash: 2 / 6, alpha: 1, from: 36 },
+  { use: 20, dash: 2 / 6, alpha: 1, from: 24 },
+  { use: 45, dash: 2 / 6, alpha: 1, from: 14 },
+  { use: 90, dash: 2 / 6, alpha: 1, from: 8 },
   { use: TRAIL_KINDS[2].use, dash: 3 / 6, alpha: 1, from: 0 },
   { use: TRAIL_KINDS[3].use, dash: 4 / 6, alpha: 1, from: 0 },
   { use: TRAIL_KINDS[4].use, dash: 5 / 6, alpha: 1, from: 0 },

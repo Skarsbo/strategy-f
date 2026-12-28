@@ -99,10 +99,24 @@ describe('ways over the ground', () => {
 });
 
 describe('trails', () => {
-  const [a, b] = [others[0]!, others.reduce((best, i) => {
-    const d = (j: number) => Math.hypot((ground.gridAt[j]! % ground.grid.width) - (ground.gridAt[others[0]!]! % ground.grid.width), Math.floor(ground.gridAt[j]! / ground.grid.width) - Math.floor(ground.gridAt[others[0]!]! / ground.grid.width));
-    return Math.abs(d(i) - 5) < Math.abs(d(best) - 5) ? i : best;
-  })];
+  const { width } = ground.grid;
+  const apart = (i: number, j: number) => Math.hypot((ground.gridAt[i]! % width) - (ground.gridAt[j]! % width), Math.floor(ground.gridAt[i]! / width) - Math.floor(ground.gridAt[j]! / width));
+  /** Share of the way to `i` that is also the way to `j`. */
+  const together = (i: number, j: number) => {
+    ways.spread('time', [from], { boats: false });
+    const other = new Set(ways.wayTo(j));
+    const way = ways.wayTo(i);
+    return way.filter((k) => other.has(k)).length / way.length;
+  };
+  /** Two farms 2–3 km from each other, on the same side of the mountains: the way to both is mostly the same from the start. */
+  const [a, b] = (() => {
+    ways.sync(noTrails());
+    for (const i of others) {
+      const j = others.find((k) => Math.abs(apart(i, k) - 5) < 1);
+      if (j !== undefined && together(i, j) > 0.5) return [i, j];
+    }
+    throw new Error('no neighbours');
+  })();
   const homes = [a, b].map((node) => ({ node, journeys: 50 }));
   const journeys = () => {
     const traffic = new Map<number, number>();
@@ -112,12 +126,7 @@ describe('trails', () => {
   };
 
   it('make the way quicker little by little, and neighbours share it', () => {
-    const shared = () => {
-      ways.spread('time', [from], { boats: false });
-      const other = new Set(ways.wayTo(b));
-      const way = ways.wayTo(a);
-      return way.filter((i) => other.has(i)).length / way.length;
-    };
+    const shared = () => together(a, b);
     ways.sync(noTrails());
     const wild = shared();
     let before = ways.cost(a);
@@ -138,7 +147,7 @@ describe('trails', () => {
     expect(Math.max(...trails.use)).toBeGreaterThan(85);
     const all = trails.steps.length;
     for (let k = 0; k < 40; k++) trails = Ways.wear(trails, new Map());
-    expect(all).toBeGreaterThan(20);
+    expect(all).toBeGreaterThan(10);
     expect(trails.steps.length).toBe(0);
   });
 

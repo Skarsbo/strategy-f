@@ -143,6 +143,9 @@ const LOAD_KG = 100;
 const BY_TRAIL_KM = 0.1;
 const WATER_KM = 0.4;
 const NEIGHBOUR_APART_KM = 0.3;
+/** Houses keep some way from the shore and from the edge of the tile, to be seen where they belong: hardly ever nearer than the first (km), freely from the second. */
+const FROM_SHORE_KM = [0.05, 0.12] as const;
+const FROM_EDGE_KM = [0.05, 0.2] as const;
 /** Of places much alike they choose one or another: by up to this much. */
 const SITE_LOTTERY = 0.5;
 
@@ -229,7 +232,7 @@ export class Trade {
 
   /**
    * Where in a tile a farmhouse is built: dry, fairly level ground near water, by a
-   * trail if there is one, some way from the neighbours. A meeting place wants the
+   * trail if there is one, some way from the neighbours, the shore and the edge of the tile. A meeting place wants the
    * trails most of all. Returns the place on the grid; -1 if the tile has no dry ground.
    */
   site(t: TradeState, tile: number, kind: 'farm' | 'place', neighbours: readonly number[], rng: Rng): number {
@@ -256,10 +259,14 @@ export class Trade {
         }
       }
       let water = Infinity;
+      let shore = Infinity;
       for (let y = -wide; y <= wide; y++) {
         for (let x = -wide; x <= wide; x++) {
           const j = ground.landAt(c + y * width + x);
-          if (j < 0 || ground.ford[j]! > 0) water = Math.min(water, Math.hypot(x, y) * cellKm);
+          if (j >= 0 && !(ground.ford[j]! > 0)) continue;
+          const km = Math.hypot(x, y) * cellKm;
+          water = Math.min(water, km);
+          if (j < 0) shore = Math.min(shore, km);
         }
       }
       let apart = 1;
@@ -267,8 +274,9 @@ export class Trade {
         const km = Math.hypot((at % width) - (c % width), Math.floor(at / width) - Math.floor(c / width)) * cellKm;
         apart *= smoothstep(0, NEIGHBOUR_APART_KM, km);
       }
+      const clear = smoothstep(...FROM_SHORE_KM, shore) * smoothstep(...FROM_EDGE_KM, ground.insideTile(c));
       const byTrail = kind === 'farm' ? (1.5 * trail) / (trail + 20) : (4 * trail) / (trail + 150);
-      const worth = lot * Math.min(1, ground.going[i]! / 0.4) * Math.exp(-steep / 0.12) * (0.6 + 0.4 * Math.exp(-water / 0.2)) * (1 + byTrail) * (0.02 + 0.98 * apart);
+      const worth = lot * Math.min(1, ground.going[i]! / 0.4) * Math.exp(-steep / 0.12) * (0.6 + 0.4 * Math.exp(-water / 0.2)) * (1 + byTrail) * (0.02 + 0.98 * apart) * (0.02 + 0.98 * clear);
       if (worth > most) [best, most] = [c, worth];
     }
     return best;

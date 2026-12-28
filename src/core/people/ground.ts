@@ -1,6 +1,7 @@
+import { beyondShore, shoreEdges } from '../coastGeometry';
 import { FineKind } from '../gen/fineTerrain';
 import { buildFineMap } from '../gen/fineWater';
-import { hexToPixel, pixelToHex, sizeForWidth } from '../hex';
+import { hexToPixel, pixelToHex, sizeForWidth, SQRT3 } from '../hex';
 import { DRY, type HexMap } from '../map';
 import { clamp } from '../math';
 import { makeFbm } from '../noise';
@@ -90,23 +91,27 @@ export class Ground {
     this.grid = { cellKm: f.cellKm, width: W, height: H, x0: f.x0, y0: f.y0 };
     const summer = travel.untouched();
 
-    // Land by both maps, the fine one and the tiles, so that trails lie on dry ground on either.
+    // Land by the fine map, by the tiles and by the shore as it is drawn, so that trails and farms lie on dry ground on any of them.
     const LAND = 1;
     const FRINGE = 2;
+    const BEYOND = 4;
     const what = new Uint8Array(W * H);
+    beyondShore(shoreEdges(map, this.size, p.tileSizeKm), f.x0, f.y0, f.cellKm, (x, y) => {
+      if (x >= 0 && x < W && y >= 0 && y < H) what[y * W + x] = BEYOND;
+    });
     for (let y = MARGIN; y < H - MARGIN; y++) {
       for (let x = MARGIN; x < W - MARGIN; x++) {
         const c = y * W + x;
         const t = f.tile[c]!;
-        if (t < 0 || map.waterBody[t] !== DRY || (f.kind[c] !== FineKind.LAND && f.kind[c] !== FineKind.BOG)) continue;
+        if (what[c]! & BEYOND || t < 0 || map.waterBody[t] !== DRY || (f.kind[c] !== FineKind.LAND && f.kind[c] !== FineKind.BOG)) continue;
         if (map.waterBody[this.tileOf(c)] !== DRY) continue;
         what[c] = LAND;
-        for (let k = -2; k <= 2; k++) for (let o = c + k * W - 2; o <= c + k * W + 2; o++) if (what[o] === 0) what[o] = FRINGE;
+        for (let k = -2; k <= 2; k++) for (let o = c + k * W - 2; o <= c + k * W + 2; o++) if (!(what[o]! & LAND)) what[o] = what[o]! | FRINGE;
       }
     }
     this.squareAt = new Int32Array(W * H).fill(-1);
     let n = 0;
-    for (let c = 0; c < W * H; c++) if (what[c]! > 0) this.squareAt[c] = n++;
+    for (let c = 0; c < W * H; c++) if (what[c]! & (LAND | FRINGE)) this.squareAt[c] = n++;
     this.squares = n;
     this.gridAt = new Int32Array(n);
     this.rows = new Int32Array(4 * n);
@@ -187,7 +192,7 @@ export class Ground {
         const t = f.tile[c + o]!;
         if (t < 0) continue;
         if (map.isWater(t)) w = this.waterNode[t]!;
-        else if (f.kind[c + o] === FineKind.SEA || f.kind[c + o] === FineKind.LAKE) w = this.waterBeside(f.tile[c]!, c);
+        else if (what[c + o]! & BEYOND || f.kind[c + o] === FineKind.SEA || f.kind[c + o] === FineKind.LAKE) w = this.waterBeside(f.tile[c]!, c);
         if (w >= 0) break;
       }
       if (w < 0) continue;
@@ -231,6 +236,16 @@ export class Ground {
     const { width, cellKm, x0, y0 } = this.grid;
     const h = pixelToHex(x0 + (c % width) * cellKm, y0 + Math.floor(c / width) * cellKm, this.size);
     return this.map.indexOf(h.q, h.r);
+  }
+
+  /** How far a place on the grid lies from the nearest edge of its tile (km). */
+  insideTile(c: number): number {
+    const { width, cellKm, x0, y0 } = this.grid;
+    const [x, y] = [x0 + (c % width) * cellKm, y0 + Math.floor(c / width) * cellKm];
+    const h = pixelToHex(x, y, this.size);
+    const p = hexToPixel(h.q, h.r, this.size);
+    const [dx, dy] = [Math.abs(x - p.x), Math.abs(y - p.y)];
+    return (SQRT3 / 2) * this.size - Math.max(dx, dx / 2 + (SQRT3 / 2) * dy);
   }
 
   /** Every land square in a tile. */

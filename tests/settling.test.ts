@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { beyondShore, shoreEdges } from '../src/core/coastGeometry';
 import { generateMap } from '../src/core/gen';
 import { hexDistance, pixelToHex } from '../src/core/hex';
 import { DRY, OCEAN } from '../src/core/map';
@@ -311,6 +312,8 @@ describe('trade and roads', () => {
     const size = 1 / Math.sqrt(3);
     const near = new Map<number, number>();
     let land = 0;
+    const wet = new Set<number>();
+    beyondShore(shoreEdges(map, size, 1), grid.x0, grid.y0, grid.cellKm, (x, y) => wet.add(y * grid.width + x));
     trade.trails.steps.forEach((key, k) => {
       expect(trade.trails.use[k]!).toBeGreaterThan(0);
       if (k > 0) expect(key).toBeGreaterThan(trade.trails.steps[k - 1]!);
@@ -322,8 +325,11 @@ describe('trade and roads', () => {
         near.set(c, (near.get(c) ?? 0) + 1);
         const h = pixelToHex(grid.x0 + (c % grid.width) * grid.cellKm, grid.y0 + Math.floor(c / grid.width) * grid.cellKm, size);
         expect(map.waterBody[map.indexOf(h.q, h.r)]).toBe(DRY);
+        expect(wet.has(c)).toBe(false);
       }
     });
+    // Farms and places stand on the drawn land too.
+    expect([...farms, ...trade.places].filter((p) => wet.has(p.at))).toEqual([]);
     expect(land).toBeGreaterThan(5000);
     const homes = new Set([...farms.map((f) => f.at), ...trade.places.map((p) => p.at)]);
     // Trails don't end in the middle of nowhere, unless a farm there has been left.

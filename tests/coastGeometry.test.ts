@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { firstCrossing, ruggedness, shoreEdges, shoreLine } from '../src/core/coastGeometry';
+import { beyondShore, firstCrossing, ruggedness, shoreEdges, shoreLine } from '../src/core/coastGeometry';
 import { generateMap } from '../src/core/gen';
-import { hexToPixel, sizeForWidth } from '../src/core/hex';
+import { hexToPixel, pixelToHex, sizeForWidth } from '../src/core/hex';
 import { TEST_PARAMS } from './testParams';
 import { Shores } from '../src/render/coast';
 import { Rivers } from '../src/render/rivers';
@@ -114,6 +114,33 @@ describe('shorelines', () => {
     const mouths = rivers.shoreEnds().filter((e) => e.mouth);
     for (const e of mouths) expect(Math.hypot(e.x - e.mouth!.x, e.y - e.mouth!.y)).toBeLessThan(1e-6);
     expect(mouths.length).toBeGreaterThan(20);
+  });
+
+  it('tells the ground of land tiles that is drawn as water', () => {
+    const step = 0.4;
+    const half = 160;
+    const across = Math.ceil((2 * half) / step);
+    const beyond = new Set<number>();
+    beyondShore(edges, -half, -half, step, (x, y) => beyond.add(y * across + x));
+    const shoresOf = new Map<number, number[][]>();
+    for (const e of edges) shoresOf.set(e.tile, [...(shoresOf.get(e.tile) ?? []), e.base, e.inner]);
+    let [wet, agree, all] = [0, 0, 0];
+    for (let y = 0; y < across; y++) {
+      for (let x = 0; x < across; x++) {
+        const [px, py] = [x * step - half, y * step - half];
+        const h = pixelToHex(px, py, size);
+        const lines = shoresOf.get(map.indexOf(h.q, h.r));
+        if (!lines) continue;
+        // Wet if a shore lies between the point and the middle of the tile.
+        const c = hexToPixel(h.q, h.r, size);
+        const cut = lines.some((l) => firstCrossing(c.x, c.y, px, py, l) >= 0);
+        all++;
+        if (cut) wet++;
+        if (cut === beyond.has(y * across + x)) agree++;
+      }
+    }
+    expect(wet).toBeGreaterThan(1000);
+    expect(agree / all).toBeGreaterThan(0.98);
   });
 
   it('finds where a line crosses a polyline', () => {

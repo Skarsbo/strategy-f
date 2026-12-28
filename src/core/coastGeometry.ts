@@ -238,6 +238,32 @@ function edgeStrip(
 }
 
 /**
+ * Calls `mark(x, y)` for every point of a square grid (`step` apart, from x0, y0; x and y count
+ * its columns and rows) that lies between a tile edge and the shore drawn inside it, at any
+ * level of detail: ground of a land tile that is drawn as water.
+ */
+export function beyondShore(edges: Iterable<ShoreEdge>, x0: number, y0: number, step: number, mark: (x: number, y: number) => void): void {
+  for (const e of edges) {
+    for (const line of e.inner.length > 4 ? [e.base, e.inner] : [e.inner]) {
+      // The strip between edge and shore: along the edge and back along the shore.
+      const ring: [number, number][] = [];
+      for (let k = 0; k < e.outer.length; k += 2) ring.push([(e.outer[k]! - x0) / step, (e.outer[k + 1]! - y0) / step]);
+      for (let k = line.length - 2; k >= 0; k -= 2) ring.push([(line[k]! - x0) / step, (line[k + 1]! - y0) / step]);
+      const ys = ring.map((p) => p[1]);
+      for (let y = Math.ceil(Math.min(...ys)); y <= Math.max(...ys); y++) {
+        const cuts: number[] = [];
+        ring.forEach(([ax, ay], k) => {
+          const [bx, by] = ring[(k + 1) % ring.length]!;
+          if (ay <= y !== by <= y) cuts.push(ax + ((bx - ax) * (y - ay)) / (by - ay));
+        });
+        cuts.sort((a, b) => a - b);
+        for (let k = 0; k + 1 < cuts.length; k += 2) for (let x = Math.ceil(cuts[k]!); x <= cuts[k + 1]!; x++) mark(x, y);
+      }
+    }
+  }
+}
+
+/**
  * Where a line from (x0, y0) to (x1, y1) first crosses a polyline (flat x,y
  * pairs), as a share of the way along the line; or -1 if it doesn't.
  */

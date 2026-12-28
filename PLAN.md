@@ -650,7 +650,8 @@ and lacks. Trails, places and boat routes show on all maps; the Travel mode uses
 the road, and nothing joined up.
 - *Ground:* the fine heightmap built once more with 50 m squares (`SQUARE_KM`; `?square=100` in the address, `squareKm` in the options), kept only for land: height, how good
   it is to walk on (the tile's going × 0.7 off the trail, bogs slower, thickets and stones at 100–500 m as noise), streams to ford (4-connected, so nobody slips over at a corner).
-  5.4 million squares. Sea and lakes stay tiles; one gets into a boat at any square by the shore, more easily at a landing much used.
+  Ground between a tile edge and the shore as drawn inside it (`beyondShore`) counts as water, so nothing lies outside the shore.
+  5.3 million squares. Sea and lakes stay tiles; one gets into a boat at any square by the shore, more easily at a landing much used.
 - *Ways:* Dijkstra with a bucket queue over 16 directions, from all meeting places at once (time on foot and by boat), again for goods (work: 4 man-hours an hour by packhorse, down to
   1.6 by cart where a way is much used, 1.4 by boat, 2 for each loading), and a small search from each farm to its three nearest neighbours. Only as far as needed: 4.5 hours from a place or until all farms are
   reached (10 at most), 6 man-days a tonne for goods.
@@ -658,8 +659,9 @@ the road, and nothing joined up.
 - *Wear:* each step between squares has its use, a decimal number that moves a quarter of the way to this year's journeys each time (`Trails`: only steps in use are stored). Speed goes from the ground's own to
   that of a road as use/(use + 40); streams get easier from 30 journeys (stepping stones) to 150 (bridge; ferry above 30 m³/s). So people drift onto each other's trails and traffic gathers by itself.
   *Footpath* (10), *pack trail* (150) and *cart track* (600) are only names. `trade.road` and `trade.busy` tell the tiles about them (travel mode, choice of farm sites).
-- *Farmhouses and meeting places* have a square (`at`): dry, fairly level, near water, by a trail if there is one, some way from the neighbours. Sites in a tile with a trail are liked up to 15 % better.
-- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use, the faint ones when zoomed in. On trial since 28 December 2026
+- *Farmhouses and meeting places* have a square (`at`): dry, fairly level, near water, by a trail if there is one, some way from the neighbours, from the shore (~100 m) and from the edge of the tile (~150 m), so that one sees
+  which tile they belong to. Sites in a tile with a trail are liked up to 15 % better.
+- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use: the fewer use a trail, the closer one must zoom in to see it (70 px a km for the faintest, 36 for footpaths, 14 for those used 45 times a year; pack trails and up always). On trial since 28 December 2026
   (the user's sketch): all black, equally wide (16 m or 1.3 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6 (from 3 journeys, fading in up to 6), *footpath* 2/6 (10),
   *pack trail* 3/6 (150), *cart track* 4/6 (600), *wagon road* 5/6 (1,000); a *paved road*, not made yet, will be unbroken and 1.2 times as wide (`TRAIL_KINDS`, `dashes.ts`). Farms are plain dark brown squares.
 - *Compared with five OSM areas in Norway (farm to road, loops, turning), seed strategy, year 100, paths and better:* 92 % of farms within 100 m of a path (there 85–95 % with private roads); 64 loops per 100 km (12–92; before: 3);
