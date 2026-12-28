@@ -1,5 +1,3 @@
-import { Mesh, MeshGeometry, Texture } from 'pixi.js';
-
 /** A line to dash: points (x, y, x, y, …), the length of dash and gap together, and the share of it that is dash. */
 export interface Dashed {
   points: readonly number[];
@@ -89,31 +87,4 @@ export function dashes(lines: Iterable<Dashed>, width: number): number[] {
     }
   }
   return out;
-}
-
-/** Any number of dashed lines of one width and colour, drawn as one mesh: there can be a hundred thousand dashes. */
-export class DashMesh {
-  readonly mesh = new Mesh({ geometry: new MeshGeometry({}), texture: Texture.WHITE });
-
-  constructor(color: number, alpha: number) {
-    this.mesh.tint = color;
-    this.mesh.alpha = alpha;
-    this.mesh.visible = false;
-  }
-
-  set(lines: Iterable<Dashed>, width: number): void {
-    const positions = Float32Array.from(dashes(lines, width));
-    const n = positions.length / 8;
-    this.mesh.visible = n > 0;
-    if (!n) return;
-    const indices = new Uint32Array(6 * n);
-    for (let k = 0; k < n; k++) indices.set([4 * k, 4 * k + 1, 4 * k + 2, 4 * k, 4 * k + 2, 4 * k + 3], 6 * k);
-    const old = this.mesh.geometry;
-    this.mesh.geometry = new MeshGeometry({ positions, indices });
-    old.destroy(true);
-  }
-
-  clear(): void {
-    this.mesh.visible = false;
-  }
 }

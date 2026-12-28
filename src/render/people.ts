@@ -1,10 +1,12 @@
 import { Container, Graphics, Text } from 'pixi.js';
-import { hexToPixel } from '../core/hex';
+import { hexToPixel, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
+import { smoothstep } from '../core/math';
 import type { Farm } from '../core/people/farms';
 import type { Settler } from '../core/people/person';
 import type { GroundGrid } from '../core/people/ground';
 import type { Settling } from '../core/people/settling';
+import { FlatMesh } from './flatMesh';
 import { positionOf } from './roads';
 
 const DARK = 0x14202f;
@@ -14,8 +16,15 @@ const FARM = 0x3e2413;
 /** Farms are plain squares: width in the land (km), but never less than this on screen (px). */
 const FARM_KM = 0.08;
 const FARM_PX = 2.4;
-/** Farms are redrawn when the zoom has changed by this much. */
+/**
+ * Zoomed out, the farms of a tile draw together into one round dot in its middle: from the second to
+ * the first of these widths of a tile on screen (px). Far out the dot is this share of the tile.
+ */
+const GATHER_PX = [13, 28] as const;
+const DOT_SHARE = 0.4;
+/** Farms are redrawn when the zoom has changed by this much; by less while they are drawing together, to look smooth. */
 const ZOOM_STEP = 1.2;
+const GATHER_STEP = 1.03;
 /** People out working near the camp are drawn once a tile is this wide on screen (px); explorers always. */
 const WORKERS_FROM_PX = 5;
 
@@ -27,7 +36,8 @@ const WORKERS_FROM_PX = 5;
 export class PeopleLayer {
   readonly root = new Container();
   private readonly g = new Graphics();
-  private readonly farms = new Graphics();
+  /** Squares with their corners cut off, more and more as they turn into dots. */
+  private readonly farms = new FlatMesh(FARM, 1, 8);
   private farmsDrawn = '';
   private readonly label = new Text({
     text: '',
@@ -37,7 +47,7 @@ export class PeopleLayer {
 
   constructor() {
     this.label.anchor.set(0.5, 1);
-    this.root.addChild(this.farms, this.g, this.label);
+    this.root.addChild(this.farms.mesh, this.g, this.label);
   }
 
   /** `scale` = screen pixels per km. */
@@ -103,21 +113,33 @@ export class PeopleLayer {
     if (state.people.length) this.caption(p.x, p.y - 9 * px, px, String(workers ? home : state.people.length));
   }
 
-  /** Every farm a square. Only redrawn when something has changed: there can be thousands. */
+  /** Every farm a square, or far out every tile with farms a dot. Only redrawn when something has changed: there can be thousands. */
   private drawFarms(farms: readonly Farm[], grid: GroundGrid | null, version: string, map: HexMap, size: number, scale: number): void {
-    const zoom = ZOOM_STEP ** Math.round(Math.log(scale) / Math.log(ZOOM_STEP));
+    const tileKm = size * SQRT3;
+    const gathering = tileKm * scale > GATHER_PX[0] / ZOOM_STEP && tileKm * scale < GATHER_PX[1] * ZOOM_STEP;
+    const zoomStep = gathering ? GATHER_STEP : ZOOM_STEP;
+    const zoom = zoomStep ** Math.round(Math.log(scale) / Math.log(zoomStep));
     const key = `${version} ${farms.length} ${farms[0]?.id} ${farms.at(-1)?.id} ${zoom.toFixed(3)}`;
     if (key === this.farmsDrawn) return;
     this.farmsDrawn = key;
-    const g = this.farms;
-    g.clear();
-    if (!farms.length) return;
-    const w = Math.max(FARM_KM, FARM_PX / zoom);
+    const w = Math.max(FARM_KM, Math.min(FARM_PX / zoom, DOT_SHARE * tileKm));
+    // How far the farms are from the middle of the tile: 0 there, 1 where they really lie.
+    const out = smoothstep(...GATHER_PX, tileKm * zoom);
+    const cut = (1 - out) * w * (1 - Math.SQRT1_2);
+    const points: number[] = [];
+    const dots = new Set<number>();
     for (const f of farms) {
-      const { x, y } = positionOf(f, grid, map, size);
-      g.rect(x - w / 2, y - w / 2, w, w);
+      if (out === 0) {
+        if (dots.has(f.tile)) continue;
+        dots.add(f.tile);
+      }
+      const c = hexToPixel(map.q[f.tile]!, map.r[f.tile]!, size);
+      const p = positionOf(f, grid, map, size);
+      const [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
+      const h = w / 2;
+      points.push(x - h + cut, y - h, x + h - cut, y - h, x + h, y - h + cut, x + h, y + h - cut, x + h - cut, y + h, x - h + cut, y + h, x - h, y + h - cut, x - h, y - h + cut);
     }
-    g.fill(FARM);
+    this.farms.set(points);
   }
 
   private caption(x: number, y: number, px: number, text: string): void {

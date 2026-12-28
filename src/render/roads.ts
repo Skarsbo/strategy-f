@@ -7,7 +7,8 @@ import type { GroundGrid } from '../core/people/ground';
 import type { Link, Place, TradeState } from '../core/people/trade';
 import { simplified, trailLines } from '../core/people/trailLines';
 import { TRAIL_KINDS, type Trails } from '../core/people/trails';
-import { DashMesh, joined } from './dashes';
+import { dashes, joined } from './dashes';
+import { FlatMesh } from './flatMesh';
 
 /** What the people mode shows besides farms: the roads, all goods on their way, or one good. */
 export type TradeView = 'roads' | 'all' | GoodId;
@@ -58,7 +59,7 @@ export class RoadLayer {
   private readonly lines = new Graphics();
   /** The trails: one mesh for every shade of black. */
   private readonly trails = new Container();
-  private readonly shades = new Map<number, DashMesh>();
+  private readonly shades = new Map<number, FlatMesh>();
   private readonly flows = new Graphics();
   private readonly marks = new Graphics();
   private readonly names = new Map<number, Text>();
@@ -72,7 +73,7 @@ export class RoadLayer {
   constructor() {
     for (const { alpha } of TRAILS) {
       if (this.shades.has(alpha)) continue;
-      const shade = new DashMesh(TRAIL, alpha);
+      const shade = new FlatMesh(TRAIL, alpha, 4);
       this.shades.set(alpha, shade);
       this.trails.addChild(shade.mesh);
     }
@@ -95,7 +96,7 @@ export class RoadLayer {
       for (const t of this.names.values()) t.destroy();
       this.names.clear();
       this.trailLines = [];
-      for (const shade of this.shades.values()) shade.clear();
+      for (const shade of this.shades.values()) shade.set([]);
       this.trailsFor = null;
       this.wayLines.clear();
       return;
@@ -120,7 +121,7 @@ export class RoadLayer {
       const lines = TRAILS.flatMap((c, k) =>
         c.alpha !== alpha || zoom < c.from ? [] : this.trailLines[k]!.map((l) => ({ points: simplified(l, OFF_PX / zoom), period: PERIOD * width, share: c.dash })),
       );
-      shade.set(lines, width);
+      shade.set(dashes(lines, width));
     }
   }
 

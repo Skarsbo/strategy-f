@@ -663,7 +663,8 @@ the road, and nothing joined up.
   which tile they belong to. Sites in a tile with a trail are liked up to 15 % better.
 - *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use: the fewer use a trail, the closer one must zoom in to see it (70 px a km for the faintest, 36 for footpaths, 14 for those used 45 times a year; pack trails and up always). On trial since 28 December 2026
   (the user's sketch): all black, equally wide (16 m or 1.3 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6 (from 3 journeys, fading in up to 6), *footpath* 2/6 (10),
-  *pack trail* 3/6 (150), *cart track* 4/6 (600), *wagon road* 5/6 (1,000); a *paved road*, not made yet, will be unbroken and 1.2 times as wide (`TRAIL_KINDS`, `dashes.ts`). Farms are plain dark brown squares.
+  *pack trail* 3/6 (150), *cart track* 4/6 (600), *wagon road* 5/6 (1,000); a *paved road*, not made yet, will be unbroken and 1.2 times as wide (`TRAIL_KINDS`, `dashes.ts`). Farms are plain dark brown squares; zooming out
+  from 28 to 13 px a tile, those of each tile draw together into one dot in its middle.
 - *Compared with five OSM areas in Norway (farm to road, loops, turning), seed strategy, year 100, paths and better:* 92 % of farms within 100 m of a path (there 85–95 % with private roads); 64 loops per 100 km (12–92; before: 3);
   84° of turning a km (160–210; before: 7); the way between neighbours is 1.2 times the straight line (1.6–2.0): still too straight, and too many direct footpaths, though today's maps leave those out.
   6,000 km of paths and better, of it 850 km of pack trails and 40 km of cart tracks.
