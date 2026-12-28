@@ -7,6 +7,7 @@ import type { SeasonSim } from '../season';
 import { SquareGrid, type TileCentres, tileCentres } from '../squareGrid';
 import { HAY_PER_COW_T, PERSON_MCAL, type LandValues } from './land';
 import { ADULT_AGE, ageOf, CHILDBIRTH_DEATH, describe, needKcal, newborn, type Person, shipload, SMALL_CHILD_AGE, workShare, yearlyBirths, yearlyDeathRisk } from './person';
+import type { GroundParams } from './ground';
 import { type Harvest, Trade, type TradeState, UPKEEP_ALONE } from './trade';
 import type { Travel } from './travel';
 
@@ -38,6 +39,8 @@ export interface Plot {
 export interface Farm {
   id: number;
   tile: number;
+  /** The farmhouse: place on the ground's grid (Ground; -1: unknown). */
+  at: number;
   founded: number;
   /** The person who runs it. */
   head: number;
@@ -183,6 +186,10 @@ const NEAR_LANDING_KM = 12;
 const BLOCK_KM = 10;
 /** Judging a site: right to within this share. */
 const SITE_ERROR = 0.1;
+/** They like a site by a trail better, by up to this share. */
+const ROADSIDE = 0.15;
+/** Farmhouses in the tiles this near (km) are kept away from. */
+const NEXT_DOOR_KM = 1.1;
 /** They look for a new place after so many lean years. */
 const LEAN_YEARS = 3;
 
@@ -264,10 +271,12 @@ export class Farms {
     resources: Resources,
     travel: Travel,
     private readonly rng: Rng,
+    ground: GroundParams,
+    squareKm?: number,
   ) {
     const n = map.count;
     this.pos = tileCentres(map, tileKm);
-    this.trade = new Trade(map, tileKm, land, resources, travel, this.pos, rng.fork('trade'));
+    this.trade = new Trade(map, land, resources, travel, this.pos, rng.fork('trade'), ground, squareKm);
     this.fishing = new Uint8Array(n);
     this.tileHa = 100 * land.tileKm2;
     this.rings = Math.max(1, Math.round(LAND_KM / tileKm));
@@ -466,22 +475,24 @@ export class Farms {
     const { blockCols: cols, blockRows: rows } = this;
     const c0 = Math.floor((x - minX) / BLOCK_KM);
     const r0 = Math.floor((y - minY) / BLOCK_KM);
+    const { busy } = c.farming.trade;
+    const liked = (1 + SITE_ERROR) * (1 + ROADSIDE);
     let best = -1;
     let most = 0;
     // Outwards, until even a perfect site would be too far away.
     for (let ring = 0; ring < Math.max(cols, rows); ring++) {
-      if ((1 + SITE_ERROR) / (1 + ((ring - 1) * BLOCK_KM) / nearKm) <= most && ring > 0) break;
+      if (liked / (1 + ((ring - 1) * BLOCK_KM) / nearKm) <= most && ring > 0) break;
       for (let r = Math.max(0, r0 - ring); r <= Math.min(rows - 1, r0 + ring); r++) {
         const edge = Math.abs(r - r0) === ring;
         for (let col = c0 - ring; col <= c0 + ring; col += edge || ring === 0 ? 1 : 2 * ring) {
           if (col < 0 || col >= cols) continue;
           const best0 = this.bestIn(c.farming, r * cols + col);
-          if (best0 < poorest || best0 * (1 + SITE_ERROR) <= most) continue;
+          if (best0 < poorest || best0 * liked <= most) continue;
           for (const i of this.blocks[r * cols + col]!) {
             if (!c.known[i]) continue;
             const v = this.siteScore(c.farming, i);
             if (v < poorest) continue;
-            const worth = (v * this.judgement[i]!) / (1 + Math.hypot(xs[i]! - x, ys[i]! - y) / nearKm);
+            const worth = (v * this.judgement[i]! * (1 + (ROADSIDE * busy[i]!) / (busy[i]! + 40))) / (1 + Math.hypot(xs[i]! - x, ys[i]! - y) / nearKm);
             if (worth > most) [best, most] = [i, worth];
           }
         }
@@ -498,12 +509,21 @@ export class Farms {
 
   private found(c: Community, tile: number, year: number, head: Person): Farm {
     const s = c.farming;
-    const farm: Farm = { id: s.nextFarm++, tile, founded: year, head: head.id, plots: [], herd: 0, stores: 0, grain: 0, meat: 0, fish: 0, plenty: 1, hunger: 0, lean: 0 };
+    const id = s.nextFarm++;
+    const at = this.trade.site(s.trade, tile, 'farm', this.nextDoor(s, tile), this.rng.fork(`house ${id}`));
+    const farm: Farm = { id, tile, at, founded: year, head: head.id, plots: [], herd: 0, stores: 0, grain: 0, meat: 0, fish: 0, plenty: 1, hunger: 0, lean: 0 };
     s.farms.push(farm);
     s.homes[tile]!++;
     this.landChanged(tile);
     this.households.set(farm.id, []);
     return farm;
+  }
+
+  /** The farmhouses in a tile and those around it. */
+  private nextDoor(s: FarmingState, tile: number): number[] {
+    const { xs, ys } = this.pos;
+    const near = Math.max(NEXT_DOOR_KM, 0.5 * this.tileKm);
+    return s.farms.filter((f) => f.at >= 0 && Math.hypot(xs[f.tile]! - xs[tile]!, ys[f.tile]! - ys[tile]!) <= near).map((f) => f.at);
   }
 
   private moveIn(farm: Farm, p: Person): void {
@@ -914,6 +934,7 @@ export class Farms {
       worked.push(farm);
       harvest.push({
         tile: farm.tile,
+        at: farm.at,
         people: people.length,
         herd: farm.herd,
         grain: farm.grain,

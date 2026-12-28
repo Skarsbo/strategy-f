@@ -133,7 +133,7 @@ async function main() {
   let timer: number | undefined;
   const startSeasons = (): World => {
     if (!world && current) {
-      world = new World(current.map, current.params, land!, wildlife!, travel!, resources!);
+      world = new World(current.map, current.params, land!, wildlife!, travel!, resources!, { squareKm });
       season = world.season;
       view.setSeason(season);
     }
@@ -221,6 +221,9 @@ async function main() {
 
   const q = new URLSearchParams(location.search);
   const overrides = readOverrides(q);
+  const square = numberParam(q, 'square');
+  /** Width of the squares in which people wear trails (km); undefined: the game's own. */
+  const squareKm = square === null ? undefined : clamp(square, 25, 1000) / 1000;
 
   const generate = (settings: GeneratorSettings) => {
     // An odd number across, so the map has a centre tile.
@@ -389,12 +392,6 @@ async function main() {
   generate({ seed: q.get('seed') || randomSeed(), tilesAcross: numberParam(q, 'size') ?? DEFAULT_PARAMS.tilesAcross });
   const week = numberParam(q, 'week');
   const year = numberParam(q, 'year');
-  if (week !== null || year !== null) {
-    const sim = startSeasons();
-    sim.advanceYears(clamp(Math.floor(year ?? 1), 1, MAX_START_YEAR) - sim.year);
-    if (week !== null) sim.goToWeek(week);
-    showSeason();
-  }
   const species = q.get('species');
   if (species && species in SPECIES_BY_ID) {
     view.setSpecies(species as SpeciesId);
@@ -434,6 +431,25 @@ async function main() {
   if (q.get('ice') === '1') {
     view.setIceVisible(true);
     panel.setIceChecked(true);
+  }
+
+  if (week !== null || year !== null) {
+    const sim = startSeasons();
+    /** Whether somebody has asked for another map meanwhile. */
+    const still = () => world === sim;
+    const target = clamp(Math.floor(year ?? 1), 1, MAX_START_YEAR);
+    // This takes minutes: show how far it has come now and then.
+    for (let shown = performance.now(); sim.year < target && still(); ) {
+      sim.advanceYears(1);
+      if (performance.now() - shown < SHOW_EVERY_MS) continue;
+      showSeason();
+      await new Promise((done) => setTimeout(done, BREATH_MS));
+      shown = performance.now();
+    }
+    if (still()) {
+      if (week !== null) sim.goToWeek(week);
+      showSeason();
+    }
   }
 
   // Debug/test hooks: the screenshot script waits for `ready` and can drive the camera.
@@ -508,6 +524,7 @@ const MAX_START_YEAR = 500;
 /** By years: time for each (ms), pause between two for touches and drawing, and weeks at once before there are farms. */
 const YEAR_MS = 250;
 const BREATH_MS = 20;
+const SHOW_EVERY_MS = 1500;
 const WEEKS_AT_ONCE = 3;
 
 /** Playing starts here (late April of year 1): the first ship comes in May. */

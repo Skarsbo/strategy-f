@@ -101,6 +101,7 @@ export interface SettlingState {
 export interface SettlingParams {
   seed: string;
   tileSizeKm: number;
+  riverMinFlow: number;
 }
 
 export interface SettlingOptions {
@@ -108,6 +109,8 @@ export interface SettlingOptions {
   arrivalWeek?: number;
   /** Food on board on arrival, in days for everyone. */
   provisionDays?: number;
+  /** Width of the squares of ground in which trails are worn (km; default SQUARE_KM). Finer takes longer, by about the square. */
+  squareKm?: number;
 }
 
 /** The first ship comes in this range of weeks of year 1: May. */
@@ -211,13 +214,13 @@ export class Settling {
 
   constructor(
     private readonly map: HexMap,
-    p: SettlingParams,
+    private readonly p: SettlingParams,
     private readonly land: LandValues,
     private readonly wildlife: Wildlife,
     private readonly travel: Travel,
     private readonly season: SeasonSim,
     private readonly resources: Resources,
-    options: SettlingOptions = {},
+    private readonly options: SettlingOptions = {},
   ) {
     this.rng = createRng(p.seed).fork('people');
     this.tileKm = p.tileSizeKm;
@@ -295,7 +298,7 @@ export class Settling {
   }
 
   private get farms(): Farms {
-    return (this.farmsCache ??= new Farms(this.map, this.tileKm, this.land, this.season, this.resources, this.travel, this.rng.fork('farms')));
+    return (this.farmsCache ??= new Farms(this.map, this.tileKm, this.land, this.season, this.resources, this.travel, this.rng.fork('farms'), this.p, this.options.squareKm));
   }
 
   private community(farming: FarmingState): Community {

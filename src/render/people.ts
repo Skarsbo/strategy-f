@@ -3,7 +3,9 @@ import { hexToPixel } from '../core/hex';
 import type { HexMap } from '../core/map';
 import type { Farm } from '../core/people/farms';
 import type { Settler } from '../core/people/person';
+import type { GroundGrid } from '../core/people/ground';
 import type { Settling } from '../core/people/settling';
+import { positionOf } from './roads';
 
 const DARK = 0x14202f;
 const LIGHT = 0xfff4dc;
@@ -11,7 +13,7 @@ const TRAIL = 0xf2d9a0;
 const HOUSE = 0xffe3a6;
 const ROOF = 0x8a4b2a;
 /** Farmhouses: width (km), but never less than this on screen (px); drawn as houses from HOUSE_FROM_PX on, else as dots. */
-const HOUSE_KM = 0.2;
+const HOUSE_KM = 0.1;
 const DOT_PX = 1.7;
 const HOUSE_FROM_PX = 6;
 /** Farms are redrawn when the zoom has changed by this much. */
@@ -45,7 +47,7 @@ export class PeopleLayer {
     const { g, label } = this;
     g.clear();
     label.visible = false;
-    this.drawFarms(settling?.state.farming?.farms ?? [], `${settling?.state.farming?.years.length} ${settling?.state.farming?.nextFarm}`, map, size, scale);
+    this.drawFarms(settling?.state.farming?.farms ?? [], settling?.state.farming?.trade.grid ?? null, `${settling?.state.farming?.years.length} ${settling?.state.farming?.nextFarm}`, map, size, scale);
     if (!settling || (!settling.state.people.length && !settling.state.camp)) return;
     const { state } = settling;
     const px = 1 / scale;
@@ -104,7 +106,7 @@ export class PeopleLayer {
   }
 
   /** Every farm a dot, or a small house when there is room. Only redrawn when something has changed: there can be thousands. */
-  private drawFarms(farms: readonly Farm[], version: string, map: HexMap, size: number, scale: number): void {
+  private drawFarms(farms: readonly Farm[], grid: GroundGrid | null, version: string, map: HexMap, size: number, scale: number): void {
     const zoom = ZOOM_STEP ** Math.round(Math.log(scale) / Math.log(ZOOM_STEP));
     const key = `${version} ${farms.length} ${farms[0]?.id} ${farms.at(-1)?.id} ${zoom.toFixed(3)}`;
     if (key === this.farmsDrawn) return;
@@ -115,16 +117,8 @@ export class PeopleLayer {
     const w = Math.max(HOUSE_KM, DOT_PX / zoom);
     const houses = HOUSE_KM * zoom >= HOUSE_FROM_PX;
     const roofs: number[][] = [];
-    const inTile = new Map<number, number>();
     for (const f of farms) {
-      const p = hexToPixel(map.q[f.tile]!, map.r[f.tile]!, size);
-      // Neighbours in a tile stand apart.
-      const k = inTile.get(f.tile) ?? 0;
-      inTile.set(f.tile, k + 1);
-      const a = f.tile * 2.399963 + (2 * Math.PI * k) / 3;
-      const r = size * (0.3 + 0.2 * ((f.tile * 0.618034 + k * 0.37) % 1));
-      const x = p.x + r * Math.cos(a);
-      const y = p.y + r * Math.sin(a);
+      const { x, y } = positionOf(f, grid, map, size);
       g.rect(x - w / 2, y - w / 2, w, houses ? 0.7 * w : w);
       if (houses) roofs.push([x - 0.65 * w, y - w / 2, x, y - w, x + 0.65 * w, y - w / 2]);
     }

@@ -27,7 +27,7 @@ import { Soil } from './soil';
 
 /** Cell size (km). */
 export const FINE_CELL_KM = 0.25;
-/** Cap on cells across, to bound memory and the texture size (phones allow 4096). */
+/** Cap on cells across for a heightmap that is shown, to bound the texture size (phones allow 4096). */
 const MAX_CELLS_ACROSS = 4096;
 /** Kernel radius, in tile spacings (centre to centre). */
 const KERNEL_RADIUS = 1.4;
@@ -107,12 +107,12 @@ function wendland(d2: number, r2: number): number {
   return t > 0 ? t * t * t : 0;
 }
 
-export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_KM): FineTerrain {
+export function buildFineTerrain(map: HexMap, p: FineParams, cellKm = FINE_CELL_KM, maxAcross = MAX_CELLS_ACROSS): FineTerrain {
   const n = map.count;
   const size = sizeForWidth(p.tileSizeKm);
   const spacing = p.tileSizeKm;
   const { halfW, halfH } = mapHalfExtent(map.radius, size);
-  cellKm = Math.max(cellKm, (2 * Math.max(halfW, halfH)) / MAX_CELLS_ACROSS);
+  cellKm = Math.max(cellKm, (2 * Math.max(halfW, halfH)) / maxAcross);
   const width = Math.ceil((2 * halfW) / cellKm);
   const height = Math.ceil((2 * halfH) / cellKm);
   const x0 = -halfW + cellKm / 2;

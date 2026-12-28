@@ -501,8 +501,11 @@ better farm site → iron, boats, summer pastures → children and new ships sta
   deaths. People on the map, a People box and a log of events.
 - **D. Farms and generations (done, `farms.ts`; see below):** site choice, livestock, hay, clearing, fields; births, marriage, new
   farms, more ships; whole years at a time, so the island fills up in half a minute.
-- **E. Goods, trade and roads (done, `goods.ts`, `trade.ts`, `roads.ts`; see below):** what each district has and lacks, where the rest comes from, meeting
-  places, and the paths, roads and boat routes that people and goods wear.
+- **E. Goods and trade (done, `goods.ts`, `trade.ts`; see below):** what each district has and lacks, where the rest comes from, meeting
+  places, and the boat routes.
+- **E2. Trails (done, `ground.ts`, `trails.ts`, `trailLines.ts`; see below):** farms with a place of their own, and paths and roads that nobody
+  plans: every journey wears the ground it passes over, on squares of 50 m. Next here, if wanted: more kinds of journeys (mills, summer pastures, woods),
+  bridges and cart roads as something a district decides to build, sledges and ice in winter.
 - **F. Towns:** people who live by crafts and trade rather than a farm (smiths where iron and customers meet, weavers, shipwrights,
   merchants), settling where most goods and ways meet a good harbour. Trade with ships from abroad. Fishing stations, summer pastures,
   trappers and their huts.
@@ -616,7 +619,7 @@ year (weeks 17, 28, 39, 51), so `World.advanceYears` can skip the weeks, with th
 
 **Step E, goods, trade and roads** (`Trade`, run by `Farms` after each harvest). In the People mode a menu shows farms and roads, all goods, or
 one good (`&goods=salt`, `all`): green places sell it, orange ones buy. The People box tells what the tile's district has enough of, sells, buys (and from where)
-and lacks. Roads, places and boat routes show on all maps; the Travel mode uses the roads.
+and lacks. Trails, places and boat routes show on all maps; the Travel mode uses the roads.
 - *Goods* (`GOODS`; need a person and year, best days of work a kg): grain, butter/cheese/meat and dried fish (they want at least 25, 20 and 6 % of
   their diet of each); wool cloth 2 kg, 3.5 d; iron tools 0.6 kg, 1.2 d + 1.3 kg of iron at 2.5 d; salt 2.5 kg, 0.25 d; timber and fuel 1500 kg,
   0.0015 d; tar 1 kg, 0.4 d; pots 0.8 kg, 0.5 d; querns and whetstones 1.2 kg, 0.25 d. Food comes from the farms' own harvests, wool from
@@ -631,11 +634,7 @@ and lacks. Roads, places and boat routes show on all maps; the Travel mode uses 
   by boat. Prices are in days of work; buyers pay with what they make themselves, which isn't followed. The cost of all these goods
   (14–25 days a person and year) is taken from the farms' working days. Smiths work cheaper where many live and iron is near, so ~10–20 districts forge for all.
 - *Hunger:* those with food to spare send it to the hungry through the same network (replaces step D's help within 8 km).
-- *Ways:* every other year the easiest ways to and between the meeting places are found (Dijkstra from all places at once, for people by time, for goods by work),
-  and the journeys counted: 20 errands a farm, visits between neighbouring places, goods in loads of 100 kg. Use wears a path (from 10 journeys a year), a bridleway
-  (150: streams bridged, ferries over rivers above 30 m³/s) and a cart road (600); below 40 % of that they grow over. Better
-  ways are quicker and draw more traffic, so it gathers into few roads.
-- *Result (seed strategy, year 100):* 23,000 people, 140 meeting places of ~35 farms, ~3,500 km of paths, 860 km of bridleways and 30 km of cart roads; 300–400 boat and land
+- *Result (seed strategy, year 100):* 23,000 people, 130–140 meeting places of ~35 farms; 300–400 boat and land
   links. Of 140 places, 130 buy tools (forged in the other 10, with iron from 21), 128 pots, 110 cloth, 102 stones, 95 grain, 90 tar and 73 salt. A third of
   the grain needed, 40 % of the salt, three quarters of the stones and nearly all pots and tools come from elsewhere. Cloth covers 80 % of the need. A third of the farms
   are short of food that winter (none in year 60).
@@ -646,6 +645,26 @@ and lacks. Roads, places and boat routes show on all maps; the Travel mode uses 
   what the land gives); meadow cleared from forest gives 0.7 t/ha at best, not 1.1; illness kills up to 60 % more where over 3–15 people live per km²; hunger lowers births and kills more;
   people over 75 die sooner.
 - *Not counted yet:* sledges on snow (the cheapest way over land in winter), upkeep of roads and bridges, trade with abroad, who gets rich on it, merchants, tolls, theft.
+
+**Step E2, trails** (`Ground`, `Ways`; journeys counted by `Trade` every other year). Replaces roads as edges between tiles, which looked unlike real maps: no farm lay by
+the road, and nothing joined up.
+- *Ground:* the fine heightmap built once more with 50 m squares (`SQUARE_KM`; `?square=100` in the address, `squareKm` in the options), kept only for land: height, how good
+  it is to walk on (the tile's going × 0.7 off the trail, bogs slower, thickets and stones at 100–500 m as noise), streams to ford (4-connected, so nobody slips over at a corner).
+  5.4 million squares. Sea and lakes stay tiles; one gets into a boat at any square by the shore, more easily at a landing much used.
+- *Ways:* Dijkstra with a bucket queue over 16 directions, from all meeting places at once (time on foot and by boat), again for goods (work: 4 man-hours an hour by packhorse, down to
+  1.6 by cart where a way is much used, 1.4 by boat, 2 for each loading), and a small search from each farm to its three nearest neighbours. Only as far as needed: 4.5 hours from a place or until all farms are
+  reached (10 at most), 6 man-days a tonne for goods.
+- *Journeys a year:* 20 from each farm to its meeting place, up to 24 between near neighbours, visits between neighbouring places, goods in loads of 100 kg.
+- *Wear:* each step between squares has its use, a decimal number that moves a quarter of the way to this year's journeys each time (`Trails`: only steps in use are stored). Speed goes from the ground's own to
+  that of a road as use/(use + 40); streams get easier from 30 journeys (stepping stones) to 150 (bridge; ferry above 30 m³/s). So people drift onto each other's trails and traffic gathers by itself.
+  *Path* (10), *bridleway* (150) and *cart road* (600) are only names. `trade.road` and `trade.busy` tell the tiles about them (travel mode, choice of farm sites).
+- *Farmhouses and meeting places* have a square (`at`): dry, fairly level, near water, by a trail if there is one, some way from the neighbours. Sites in a tile with a trail are liked up to 15 % better.
+- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use, the faint ones when zoomed in.
+- *Compared with five OSM areas in Norway (farm to road, loops, turning), seed strategy, year 100, paths and better:* 92 % of farms within 100 m of a path (there 85–95 % with private roads); 64 loops per 100 km (12–92; before: 3);
+  84° of turning a km (160–210; before: 7); the way between neighbours is 1.2 times the straight line (1.6–2.0): still too straight, and too many direct footpaths, though today's maps leave those out.
+  6,000 km of paths and better, of it 850 km of bridleways and 40 km of cart roads.
+- *Time:* seed strategy to year 100 takes ~8 minutes and 1 GB at 50 m (the ground alone ~25 s), under 2 minutes at 100 m. Tests use 200 m. Nothing is done yet to make it run on a phone.
+- **Wear, thresholds, journeys and the 0.7 are my own estimates.** A new meeting place starts working two years after it is founded.
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
 about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:

@@ -30,7 +30,7 @@ export interface PanelCallbacks {
   onFit(): void;
 }
 
-const PEOPLE_NOTE = 'Farms, and the paths and roads people have worn between them; squares are meeting places, dotted lines boat routes. Land nobody has seen is dark. Press ▶: the first ship comes in May of year 1. Choose “Years” to see the island fill up.';
+const PEOPLE_NOTE = 'Farms, and the paths and roads people have worn between them; squares are meeting places, dotted lines boat routes. Land nobody has seen is dark. Press ▶: the first ship comes in May of year 1. Choose “Years” to see the island fill up; that takes some minutes.';
 const TRADE_NOTE = 'Green places sell it, orange ones buy; the wider the line, the more goes that way.';
 const TRADE_ALL_NOTE = 'All goods between the meeting places: the wider the line, the more weight goes that way.';
 

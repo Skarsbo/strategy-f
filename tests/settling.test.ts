@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { generateMap } from '../src/core/gen';
-import { hexDistance } from '../src/core/hex';
+import { hexDistance, pixelToHex } from '../src/core/hex';
 import { DRY, OCEAN } from '../src/core/map';
 import { GOOD_INDEX, type GoodId, GOODS } from '../src/core/people/goods';
 import type { MapParams } from '../src/core/params';
@@ -11,12 +11,16 @@ import type { SettlingOptions, SettlingState } from '../src/core/people/settling
 import { forEachWithin } from '../src/core/neighbourhood';
 import { Resources } from '../src/core/resources';
 import type { TradeState } from '../src/core/people/trade';
-import { edgeId, Travel } from '../src/core/people/travel';
+import { levelOf, stepOf } from '../src/core/people/trails';
+import { Travel } from '../src/core/people/travel';
 import { createRng } from '../src/core/rng';
 import { WEEKS_PER_YEAR } from '../src/core/season';
 import { Wildlife } from '../src/core/wildlife';
 import { World } from '../src/core/world';
 import { GAME_PARAMS, TEST_PARAMS } from './testParams';
+
+/** Trails in coarser squares than the game's, for speed. */
+const SQUARE_KM = 0.2;
 
 function island(params: MapParams) {
   const { map } = generateMap(params);
@@ -24,7 +28,7 @@ function island(params: MapParams) {
   const land = new LandValues(map, params, wildlife);
   const travel = new Travel(map, params);
   const resources = new Resources(map, params);
-  return { map, wildlife, land, resources, travel, world: (o: SettlingOptions = {}) => new World(map, params, land, wildlife, travel, resources, o) };
+  return { map, wildlife, land, resources, travel, world: (o: SettlingOptions = {}) => new World(map, params, land, wildlife, travel, resources, { squareKm: SQUARE_KM, ...o }) };
 }
 
 const real = island(GAME_PARAMS);
@@ -151,7 +155,7 @@ describe('a late ship with little food', () => {
     const november = hardship({ arrivalWeek: 44, provisionDays: 10 });
     expect(november.deaths).toBeGreaterThan(may.deaths);
     expect(november.lean).toBeGreaterThan(may.lean);
-  }, 90000);
+  }, 240000);
 });
 
 describe('the farms', () => {
@@ -168,6 +172,7 @@ describe('the farms', () => {
       expect(map.waterBody[f.tile]).toBe(DRY);
       expect(w.people.state.known[f.tile]).toBe(1);
       expect(real.land.value.farm[f.tile]!).toBeGreaterThan(0.15);
+      expect(f.at).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -188,7 +193,7 @@ describe('the farms', () => {
     slow.goToWeek(10);
     slow.goToWeek(45);
     expect(slow.people.state).toEqual(before);
-  }, 30000);
+  }, 120000);
 
   it('spread, first along the coast, with births, deaths and new ships', () => {
     w.advanceYears(57);
@@ -212,7 +217,7 @@ describe('the farms', () => {
       return near;
     });
     expect(coastal.length / farms.length).toBeGreaterThan(0.6);
-  }, 30000);
+  }, 120000);
 
   it('keep the books: people, homes and land add up', () => {
     const f = farming();
@@ -259,7 +264,7 @@ describe('trade and roads', () => {
     w.advanceYears(69);
     ({ trade, farms } = w.people.state.farming!);
     w.end();
-  }, 60000);
+  }, 240000);
 
   it('have meeting places within reach of the farms, some way apart', () => {
     expect(trade.places.length).toBeGreaterThan(30);
@@ -301,27 +306,41 @@ describe('trade and roads', () => {
     }
   });
 
-  it('wear roads on land, joined up, where the way is easy and much used', () => {
-    const level = (i: number, d: number) => {
-      const j = map.neighbors[i * 6 + d]!;
-      return j < 0 ? 0 : trade.road[edgeId(i, j, d)]!;
-    };
-    let ends = 0;
-    let tiles = 0;
-    const homes = new Set([...farms.map((f) => f.tile), ...trade.places.map((p) => p.tile)]);
-    for (let i = 0; i < map.count; i++) {
-      const at = [0, 1, 2, 3, 4, 5].map((d) => level(i, d));
-      if (!at.some((l) => l > 0)) continue;
-      expect(map.waterBody[i]).toBe(DRY);
-      tiles++;
-      // A road doesn't end in the middle of nowhere, except at the shore or where it has begun to grow over.
-      if (at.filter((l) => l > 0).length === 1 && !homes.has(i) && !map.hasNeighbour(i, (j) => map.isWater(j))) ends++;
-    }
-    expect(tiles).toBeGreaterThan(500);
-    expect(ends / tiles).toBeLessThan(0.05);
+  it('wear trails on dry land, joined up, from every farm', () => {
+    const grid = trade.grid!;
+    const size = 1 / Math.sqrt(3);
+    const near = new Map<number, number>();
+    let land = 0;
+    trade.trails.steps.forEach((key, k) => {
+      expect(trade.trails.use[k]!).toBeGreaterThan(0);
+      if (k > 0) expect(key).toBeGreaterThan(trade.trails.steps[k - 1]!);
+      const step = stepOf(grid, key);
+      if (step.kind === 'dock') near.set(step.a, 2);
+      if (step.kind !== 'land') return;
+      land++;
+      for (const c of [step.a, step.b]) {
+        near.set(c, (near.get(c) ?? 0) + 1);
+        const h = pixelToHex(grid.x0 + (c % grid.width) * grid.cellKm, grid.y0 + Math.floor(c / grid.width) * grid.cellKm, size);
+        expect(map.waterBody[map.indexOf(h.q, h.r)]).toBe(DRY);
+      }
+    });
+    expect(land).toBeGreaterThan(5000);
+    const homes = new Set([...farms.map((f) => f.at), ...trade.places.map((p) => p.at)]);
+    // Trails don't end in the middle of nowhere, unless a farm there has been left.
+    const ends = [...near].filter(([c, n]) => n === 1 && !homes.has(c)).length;
+    expect(ends / near.size).toBeLessThan(0.03);
+    const joined = farms.filter((f) => near.has(f.at)).length;
+    expect(joined / farms.length).toBeGreaterThan(0.95);
+    // Most farms lie along a way that goes on to others, not each at the end of its own.
+    expect(farms.filter((f) => (near.get(f.at) ?? 0) > 1).length / farms.length).toBeGreaterThan(0.6);
     const [paths, bridleways, roads] = trade.km;
     expect(bridleways + roads).toBeGreaterThan(80);
     expect(bridleways + roads).toBeLessThan(paths);
+    // The tiles know of them.
+    const best = trade.trails.use.reduce((a, u, k) => (stepOf(grid, trade.trails.steps[k]!).kind === 'land' ? Math.max(a, u) : a), 0);
+    const road = trade.road.reduce((a, l) => Math.max(a, l), 0);
+    expect(road).toBeGreaterThan(0);
+    expect(road).toBeLessThanOrEqual(levelOf(best));
   });
 
   it('make travelling quicker', () => {

@@ -75,7 +75,7 @@ const SKI_GLIDE = 4;
 const SKI_BEST_SLOPE = 0.1;
 
 /** Hours per km of map distance along an even slope, zigzagging where it is steep. */
-function hoursPerKm(slope: number, kmh: (slope: number) => number): number {
+export function hoursPerKm(slope: number, kmh: (slope: number) => number = toblerKmh): number {
   const s = clamp(slope, -ZIGZAG_SLOPE, ZIGZAG_SLOPE);
   return Math.max(1, Math.abs(slope) / ZIGZAG_SLOPE) / kmh(s);
 }
@@ -235,8 +235,8 @@ const ROAD_GOING = [0, 0.85, 0.95, 1] as const;
 export const BRIDGED_LEVEL = 2;
 /** Rivers up to this (m³/s; some 25 m wide) get a bridge of timber. */
 export const BRIDGE_FLOW = 30;
-const BRIDGE_H = 0.02;
-const FERRY_H = 0.5;
+export const BRIDGE_H = 0.02;
+export const FERRY_H = 0.5;
 
 /** The edge between tile i and its neighbour j in direction d has one number, from whichever side one looks. */
 export function edgeId(i: number, j: number, d: number): number {
@@ -246,7 +246,7 @@ export function edgeId(i: number, j: number, d: number): number {
 // ---- Boats ------------------------------------------------------------------
 
 /** Rowing all day (km/h, 3 knots): a day's row was six sea miles (vikur), 45–65 km. */
-const ROW_KMH = 5.5;
+export const ROW_KMH = 5.5;
 /** Small boats go slower far from land (km), and no further out than the second. */
 const OPEN_SEA_KM: [number, number] = [3, 15];
 const OPEN_SEA_SPEED = 0.6;
@@ -256,8 +256,8 @@ const BOAT_RIVER_SLOPE = 0.005;
 /** Slowest progress against the current, poling or towing (km/h). */
 const POLING_KMH = 1.5;
 /** Getting a small boat, or a ship's crew, out from the shore and onto it (h). */
-const LAUNCH_H = 0.25;
-const LAND_H = 0.15;
+export const LAUNCH_H = 0.25;
+export const LAND_H = 0.15;
 /** Dragging a small boat overland (km/h on good level ground), not up steeper slopes than this. */
 const DRAG_KMH = 1;
 const DRAG_SLOPE = 0.12;

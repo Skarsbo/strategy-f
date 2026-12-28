@@ -117,3 +117,60 @@ export class TypedMinHeap {
     return top;
   }
 }
+
+/**
+ * A queue for shortest-way searches where no step costs less than `step`: ids
+ * lie in buckets that wide, taken bucket by bucket, in any order within one.
+ * That order is good enough for Dijkstra, and much faster than a heap.
+ */
+export class BucketQueue {
+  private static readonly SIZE = 2048;
+  private readonly buckets: Int32Array[] = Array.from({ length: BucketQueue.SIZE }, () => new Int32Array(64));
+  private readonly filled = new Int32Array(BucketQueue.SIZE);
+  private inverse = 1;
+  private at = 0;
+  private n = 0;
+
+  /** Empty it, for a search with this shortest step. */
+  reset(step: number): void {
+    if (this.n > 0) this.filled.fill(0);
+    this.inverse = 1 / step;
+    this.at = 0;
+    this.n = 0;
+  }
+
+  push(id: number, key: number): void {
+    let b = Math.floor(key * this.inverse);
+    if (b < this.at) b = this.at;
+    // Further ahead than there are buckets: they come out too early, and are put back (`early`).
+    else if (b - this.at >= BucketQueue.SIZE) b = this.at + BucketQueue.SIZE - 1;
+    b %= BucketQueue.SIZE;
+    const k = this.filled[b]!;
+    let bucket = this.buckets[b]!;
+    if (k === bucket.length) {
+      const wider = new Int32Array(2 * k);
+      wider.set(bucket);
+      this.buckets[b] = bucket = wider;
+    }
+    bucket[k] = id;
+    this.filled[b] = k + 1;
+    this.n++;
+  }
+
+  /** Removes and returns an id from the lowest bucket; -1 when empty. */
+  pop(): number {
+    if (this.n === 0) return -1;
+    let b = this.at % BucketQueue.SIZE;
+    while (this.filled[b] === 0) {
+      this.at++;
+      b = this.at % BucketQueue.SIZE;
+    }
+    this.n--;
+    return this.buckets[b]![--this.filled[b]!]!;
+  }
+
+  /** Whether an id with this key came out before its turn, and must be pushed again. */
+  early(key: number): boolean {
+    return Math.floor(key * this.inverse) > this.at;
+  }
+}

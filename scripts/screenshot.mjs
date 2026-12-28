@@ -65,7 +65,7 @@ try {
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 
   await page.goto(`${url}?seed=${encodeURIComponent(seed)}&size=${size}${mode !== null ? `&mode=${mode}` : ''}${week !== null ? `&week=${week}` : ''}${year !== null ? `&year=${year}` : ''}${species !== null ? `&species=${species}` : ''}${resource !== null ? `&resource=${resource}` : ''}${land !== null ? `&land=${land}` : ''}${travel !== null ? `&travel=${travel}` : ''}${from !== null ? `&from=${from}` : ''}${to !== null ? `&to=${to}` : ''}${iceOverlay ? '&ice=1' : ''}${extra !== null ? `&${extra}` : ''}`);
-  await page.waitForSelector('body[data-ready=true]', { timeout: 60000 });
+  await page.waitForSelector('body[data-ready=true]', { timeout: 1200000 });
   await page.waitForTimeout(300);
   const base = `shots/${seed}-${size}${mode !== null ? `-${mode}` : ''}${species !== null ? `-${species}` : ''}${resource !== null ? `-${resource}` : ''}${land !== null ? `-${land}` : ''}${travel !== null ? `-${travel}` : ''}${from !== null ? '-from' : ''}${year !== null ? `-y${year}` : ''}${week !== null ? `-w${week}` : ''}${extra !== null ? `-${extra.replace(/[&=]/g, '_')}` : ''}${iceOverlay ? '-ice' : ''}${touch ? '-phone' : ''}`;
   await page.screenshot({ path: `${base}.png` });

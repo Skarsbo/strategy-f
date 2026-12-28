@@ -66,8 +66,8 @@ export interface FineWaterParams {
 }
 
 /** The fine heightmap with its water: build it, then cut, fill and route. */
-export function buildFineMap(map: HexMap, p: FineParams & FineWaterParams): { fine: FineTerrain; stats: FineWaterStats } {
-  const fine = buildFineTerrain(map, p);
+export function buildFineMap(map: HexMap, p: FineParams & FineWaterParams, cellKm?: number, maxAcross?: number): { fine: FineTerrain; stats: FineWaterStats } {
+  const fine = buildFineTerrain(map, p, cellKm, maxAcross);
   return { fine, stats: applyFineWater(fine, map, p) };
 }
 

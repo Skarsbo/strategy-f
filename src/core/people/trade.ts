@@ -7,8 +7,9 @@ import type { TileCentres } from '../squareGrid';
 import { CLOTH_PER_COW, effort, FOODS, GOOD_BY_ID, GOOD_INDEX, type GoodId, type GoodInfo, GOODS, IRON_PER_TOOL, LandOffers, SHEEP } from './goods';
 import type { LandValues } from './land';
 import { placeName } from './placeNames';
-import { type Crossing, DAY_H, type Net, RoadNet } from './roads';
-import type { Travel } from './travel';
+import { Ground, type GroundGrid, type GroundParams } from './ground';
+import { type Crossing, DAY_H, levelOf, noTrails, stepKm, stepOf, type Trails, Ways } from './trails';
+import { edgeId, type Travel } from './travel';
 
 /**
  * Meeting places, what each district has and lacks, and the goods that travel
@@ -20,13 +21,15 @@ import type { Travel } from './travel';
  * land give. What it lacks comes from wherever it can be had for the least
  * work, making and carrying together; what nobody can bring for a reasonable
  * price, people do without. The journeys, and people's own errands, wear paths
- * and roads (RoadNet). Prices are in days of work: buyers pay with whatever
+ * and roads (Ways). Prices are in days of work: buyers pay with whatever
  * they make themselves.
  */
 
 export interface Place {
   id: number;
   tile: number;
+  /** Where in the tile: number on the ground's grid (-1: unknown). */
+  at: number;
   founded: number;
   name: string;
   farms: number;
@@ -54,7 +57,8 @@ export interface Link {
   /** Work to carry a tonne (man-days), and hours on the way. */
   days: number;
   hours: number;
-  tiles: number[];
+  /** The way itself: places on the ground's grid, and above their number water tiles (Ways.idOf). */
+  way: Int32Array;
   /** Goods from a to b, and from b to a (kg), by good. */
   there: number[];
   back: number[];
@@ -67,9 +71,13 @@ export interface TradeState {
   links: Link[];
   /** The place each tile belongs to (id; -1: none). */
   placeOf: Int16Array;
-  /** Per edge between tiles (edgeId): journeys a year, and the road they have worn (RoadLevel). */
-  use: Float32Array;
+  /** The ground's grid, once there are trails on it. */
+  grid: GroundGrid | null;
+  /** The ways people have worn. */
+  trails: Trails;
+  /** The same seen from the tiles: the best road over each edge between two (RoadLevel by edgeId), and journeys a year on the most used way in each. */
   road: Uint8Array;
+  busy: Float32Array;
   /** Length of paths, bridleways and cart roads (km). */
   km: [number, number, number];
   /** How often the ways have been counted. */
@@ -79,6 +87,8 @@ export interface TradeState {
 /** What the farms of a district have and need this year: from Farms. */
 export interface Harvest {
   tile: number;
+  /** The farmhouse: place on the ground's grid. */
+  at: number;
   people: number;
   herd: number;
   /** Food made (Mcal), needed, and still missing after the harvest; and what could be spared from the stores. */
@@ -113,8 +123,28 @@ const ERRANDS = 20;
 /** Visits to neighbouring places (journeys a year per person), falling off with the hours on the way. */
 const VISITS = 0.5;
 const VISIT_H = 5;
+/** How often people go to see each of their nearest neighbours in a year, falling off with the hours on the way (to a third after NEIGHBOUR_H). */
+const NEIGHBOURS = 3;
+const NEIGHBOUR_TRIPS = 24;
+const NEIGHBOUR_H = 0.25;
+/** Neighbours live within this distance (km), and this many hours on foot. */
+const NEIGHBOUR_KM = 2.5;
+const NEIGHBOUR_MOST_H = 1.5;
+/** The ways around a place are known this far (hours), even where there is no farm; farms further off than the second don't go to any place. */
+const LOOK_H = 4.5;
+const LOOK_MOST_H = 10;
+/** Goods are carried this far from a place at the most (man-days a tonne), and as far again on the other side. */
+const CARRY_DAYS = 6;
+
 /** Goods on one horse, or in a man's share of a boat (kg). */
 const LOAD_KG = 100;
+
+/** A farmhouse counts as by a trail or by water within these distances (km); neighbours want this much between them. */
+const BY_TRAIL_KM = 0.1;
+const WATER_KM = 0.4;
+const NEIGHBOUR_APART_KM = 0.3;
+/** Of places much alike they choose one or another: by up to this much. */
+const SITE_LOTTERY = 0.5;
 
 /** Goods lose this share of their worth for every day on the way: the traders' time, and risk. */
 const LOSS_A_DAY = 0.06;
@@ -130,30 +160,38 @@ const TOOLS_EACH = 8;
 /** Before there is any trade: work for clothes, tools, salt and so on (days a person and year). */
 export const UPKEEP_ALONE = 18;
 
-/** The ways of a survey: to the nearest place, for people and for goods, and between places for goods (in the order of the links). */
-interface Ways {
-  time: Net;
-  freight: Net;
-  crossings: Crossing[];
+/** The nearest place to every tile and every farm (index; -1: none in reach), and the hours to it. */
+interface Nearest {
+  owner: Int32Array;
+  hours: Float64Array;
+  farmOwner: Int32Array;
+  farmHours: Float64Array;
 }
+
+/** Journeys by the steps they take (see Ways). */
+type Traffic = Map<number, number>;
 
 const G = GOODS.length;
 const zeros = () => new Array<number>(G).fill(0);
 
 export class Trade {
   private readonly offers: LandOffers;
-  private netCache: RoadNet | null = null;
+  private waysCache: Ways | null = null;
+  /** The node in the middle of each tile. */
+  private middles: Int32Array | null = null;
   /** Share of sheep among the livestock, by tile. */
   private readonly sheep: Float32Array;
 
   constructor(
     private readonly map: HexMap,
-    private readonly tileKm: number,
     private readonly land: LandValues,
     resources: Resources,
     private readonly travel: Travel,
     private readonly pos: TileCentres,
     private readonly rng: Rng,
+    private readonly p: GroundParams,
+    /** Width of the squares of ground that trails are worn in (km). */
+    private readonly squareKm?: number,
   ) {
     this.offers = new LandOffers(map, land, resources);
     this.sheep = new Float32Array(map.count);
@@ -172,12 +210,68 @@ export class Trade {
   }
 
   begin(): TradeState {
-    const edges = 3 * this.map.count;
-    return { places: [], nextPlace: 0, links: [], placeOf: new Int16Array(this.map.count).fill(-1), use: new Float32Array(edges), road: new Uint8Array(edges), km: [0, 0, 0], surveys: 0 };
+    const n = this.map.count;
+    return { places: [], nextPlace: 0, links: [], placeOf: new Int16Array(n).fill(-1), grid: null, trails: noTrails(), road: new Uint8Array(3 * n), busy: new Float32Array(n), km: [0, 0, 0], surveys: 0 };
   }
 
-  private get net(): RoadNet {
-    return (this.netCache ??= new RoadNet(this.map, this.travel));
+  /** The ground, worked out the first time somebody needs a way over it, with the trails as they are now. */
+  private ways(t: TradeState): Ways {
+    const ways = (this.waysCache ??= new Ways(new Ground(this.map, this.p, this.travel, this.squareKm)));
+    ways.sync(t.trails);
+    t.grid ??= ways.ground.grid;
+    return ways;
+  }
+
+  /** The node of a place on the grid; -1 if it has none. */
+  private nodeAt(ways: Ways, at: number): number {
+    return at < 0 ? -1 : ways.ground.landAt(at);
+  }
+
+  /**
+   * Where in a tile a farmhouse is built: dry, fairly level ground near water, by a
+   * trail if there is one, some way from the neighbours. A meeting place wants the
+   * trails most of all. Returns the place on the grid; -1 if the tile has no dry ground.
+   */
+  site(t: TradeState, tile: number, kind: 'farm' | 'place', neighbours: readonly number[], rng: Rng): number {
+    const ways = this.ways(t);
+    const { ground } = ways;
+    const { width, cellKm } = ground.grid;
+    const [near, wide] = [Math.max(1, Math.round(BY_TRAIL_KM / cellKm)), Math.max(1, Math.round(WATER_KM / cellKm))];
+    let best = -1;
+    let most = 0;
+    for (const i of ground.squaresIn(tile)) {
+      const c = ground.gridAt[i]!;
+      const lot = 1 + SITE_LOTTERY * rng.next();
+      if (ground.ford[i]! > 0) continue;
+      let steep = 0;
+      for (const o of [1, -1, width, -width]) {
+        const j = ground.landAt(c + o);
+        if (j >= 0) steep = Math.max(steep, Math.abs(ground.ground[j]! - ground.ground[i]!) / (1000 * cellKm));
+      }
+      let trail = 0;
+      for (let y = -near; y <= near; y++) {
+        for (let x = -near; x <= near; x++) {
+          const j = ground.landAt(c + y * width + x);
+          if (j >= 0) trail = Math.max(trail, ways.usedAt(j));
+        }
+      }
+      let water = Infinity;
+      for (let y = -wide; y <= wide; y++) {
+        for (let x = -wide; x <= wide; x++) {
+          const j = ground.landAt(c + y * width + x);
+          if (j < 0 || ground.ford[j]! > 0) water = Math.min(water, Math.hypot(x, y) * cellKm);
+        }
+      }
+      let apart = 1;
+      for (const at of neighbours) {
+        const km = Math.hypot((at % width) - (c % width), Math.floor(at / width) - Math.floor(c / width)) * cellKm;
+        apart *= smoothstep(0, NEIGHBOUR_APART_KM, km);
+      }
+      const byTrail = kind === 'farm' ? (1.5 * trail) / (trail + 20) : (4 * trail) / (trail + 150);
+      const worth = lot * Math.min(1, ground.going[i]! / 0.4) * Math.exp(-steep / 0.12) * (0.6 + 0.4 * Math.exp(-water / 0.2)) * (1 + byTrail) * (0.02 + 0.98 * apart);
+      if (worth > most) [best, most] = [c, worth];
+    }
+    return best;
   }
 
   /** Whether people here keep more sheep, or more cattle: the share of sheep. */
@@ -188,8 +282,9 @@ export class Trade {
   found(t: TradeState, tile: number, year: number): Place {
     const id = t.nextPlace++;
     const name = placeName(this.map, tile, new Set(t.places.map((p) => p.name)), this.rng.fork(`place ${id}`));
+    const at = this.site(t, tile, 'place', [], this.rng.fork(`square ${id}`));
     const place: Place = {
-      id, tile, founded: year, name, farms: 0, people: 0, offer: zeros(), effort: zeros(), need: zeros(), made: zeros(), bought: zeros(), sold: zeros(),
+      id, tile, at, founded: year, name, farms: 0, people: 0, offer: zeros(), effort: zeros(), need: zeros(), made: zeros(), bought: zeros(), sold: zeros(),
       price: GOODS.map((g) => g.most), from: new Array<number>(G).fill(-1), upkeep: UPKEEP_ALONE,
     };
     t.places.push(place);
@@ -213,55 +308,78 @@ export class Trade {
    */
   autumn(t: TradeState, year: number, farms: readonly Harvest[]): Float64Array {
     const survey = year % SURVEY_YEARS === 0 || !t.links.length;
-    let ways: Ways | null = null;
-    if (survey) ways = this.survey(t, year, farms);
+    const traffic = survey ? this.survey(t, year, farms) : null;
     const relief = this.exchange(t, farms);
-    if (ways) this.journeys(t, ways, farms);
+    if (traffic) {
+      this.carry(t, traffic);
+      t.trails = Ways.wear(t.trails, traffic);
+      this.seenFromTiles(t);
+    }
     return relief;
   }
 
   // ---- Places and the ways between them --------------------------------------------
 
-  private survey(t: TradeState, year: number, farms: readonly Harvest[]): Ways {
-    const { net } = this;
+  /** Look over the ways and the places; returns the journeys people make for themselves. */
+  private survey(t: TradeState, year: number, farms: readonly Harvest[]): Traffic {
+    const ways = this.ways(t);
     t.surveys++;
-    net.sync(t.road);
-    let tiles = t.places.map((p) => p.tile);
-    let time = net.spread('time', tiles);
-    if (this.changePlaces(t, year, farms, time)) {
-      tiles = t.places.map((p) => p.tile);
-      time = net.spread('time', tiles);
-    }
-    for (let i = 0; i < this.map.count; i++) t.placeOf[i] = time.owner[i]! < 0 ? -1 : t.places[time.owner[i]!]!.id;
+    const near = this.nearest(t, ways, farms);
+    for (let i = 0; i < this.map.count; i++) t.placeOf[i] = near.owner[i]! < 0 ? -1 : t.places[near.owner[i]!]!.id;
+    const traffic = this.errands(t, ways, farms, near);
+    this.lookOverLand(t, near);
+    this.neighbours(ways, farms, traffic);
 
-    const freight = net.spread('freight', tiles);
-    const crossings = net.crossings('freight', freight, tiles.length);
-    t.links = crossings.map((c) => ({
-      a: t.places[c.a]!.id,
-      b: t.places[c.b]!.id,
-      days: c.cost,
-      hours: c.hours,
-      tiles: net.route(freight, c),
-      there: zeros(),
-      back: zeros(),
-    }));
-    this.lookOverLand(t, time);
-    return { time, freight, crossings };
+    // Goods look for ways of their own: they rather go by boat.
+    ways.spread('freight', this.squaresOf(t, ways), { limit: CARRY_DAYS });
+    t.links = ways.crossings(t.places.length).map((c) => {
+      const way = ways.wayAcross(c);
+      return { a: t.places[c.a]!.id, b: t.places[c.b]!.id, days: c.cost, hours: ways.hours(way), way: Int32Array.from(way, (i) => ways.idOf(i)), there: zeros(), back: zeros() };
+    });
+    // New places begin to draw people by the next survey.
+    this.changePlaces(t, year, farms, near);
+    return traffic;
+  }
+
+  private squaresOf(t: TradeState, ways: Ways): number[] {
+    return t.places.map((p) => this.nodeAt(ways, p.at));
+  }
+
+  /** Everybody's nearest place, by the quickest way on foot or by boat. */
+  private nearest(t: TradeState, ways: Ways, farms: readonly Harvest[]): Nearest {
+    const homes = farms.map((f) => this.nodeAt(ways, f.at));
+    ways.spread('time', this.squaresOf(t, ways), { goals: homes, least: LOOK_H, limit: LOOK_MOST_H });
+    const middles = (this.middles ??= ways.ground.middles());
+    const look = (nodes: ArrayLike<number>) => {
+      const owner = new Int32Array(nodes.length).fill(-1);
+      const hours = new Float64Array(nodes.length).fill(Infinity);
+      for (let i = 0; i < nodes.length; i++) {
+        const h = nodes[i]! < 0 ? Infinity : ways.cost(nodes[i]!);
+        if (h < Infinity) [owner[i], hours[i]] = [ways.owner[nodes[i]!]!, h];
+      }
+      return { owner, hours };
+    };
+    const tiles = look(middles);
+    const at = look(homes);
+    // A farm may lie where the middle of its tile can't be reached.
+    farms.forEach((f, k) => {
+      if (tiles.owner[f.tile]! < 0 && at.owner[k]! >= 0) [tiles.owner[f.tile], tiles.hours[f.tile]] = [at.owner[k]!, at.hours[k]!];
+    });
+    return { ...tiles, farmOwner: at.owner, farmHours: at.hours };
   }
 
   /** New places where many farms are far from any, and the end of those nobody comes to. */
-  private changePlaces(t: TradeState, year: number, farms: readonly Harvest[], net: Net): boolean {
+  private changePlaces(t: TradeState, year: number, farms: readonly Harvest[], net: Nearest): void {
     const { xs, ys, minX, minY } = this.pos;
     const { places } = t;
     const count = new Array<number>(places.length).fill(0);
-    const owner = farms.map((f) => net.owner[f.tile]!);
-    const hours = farms.map((f) => net.hours[f.tile]!);
+    const owner = net.farmOwner.slice();
+    const hours = net.farmHours.slice();
     for (const p of owner) if (p >= 0) count[p]!++;
     const col = (i: number) => 1 + Math.floor((xs[i]! - minX) / CELL_KM);
     const row = (i: number) => 1 + Math.floor((ys[i]! - minY) / CELL_KM);
     const COLS = 4096;
     const before = places.length;
-    let changed = false;
 
     for (let k = 0; k < NEW_AT_ONCE; k++) {
       const far = farms.map((_, f) => {
@@ -297,7 +415,6 @@ export class Trade {
       if (at < 0) break;
       this.found(t, at, year);
       count.push(0);
-      changed = true;
       const p = places.length - 1;
       farms.forEach((f, i) => {
         const h = Math.hypot(xs[f.tile]! - xs[at]!, ys[f.tile]! - ys[at]!) / WALK_KMH;
@@ -309,15 +426,10 @@ export class Trade {
       });
     }
 
-    const kept = places.filter((p, k) => k >= before || count[k]! >= TOO_FEW || year - p.founded < 10 || places.length === 1);
-    if (kept.length < places.length) {
-      t.places = kept;
-      changed = true;
-    }
-    return changed;
+    t.places = places.filter((p, k) => k >= before || count[k]! >= TOO_FEW || year - p.founded < 10 || places.length === 1);
   }
 
-  private meetingTile(t: TradeState, net: Net, x: number, y: number): number {
+  private meetingTile(t: TradeState, net: Nearest, x: number, y: number): number {
     const { map, land } = this;
     const { xs, ys } = this.pos;
     let best = -1;
@@ -327,19 +439,14 @@ export class Trade {
       const km = Math.hypot(xs[i]! - x, ys[i]! - y);
       if (km > 3 * CELL_KM || (net.owner[i]! >= 0 && net.hours[i]! < APART_H)) continue;
       if (t.places.some((p) => Math.hypot(xs[i]! - xs[p.tile]!, ys[i]! - ys[p.tile]!) < APART_KM)) continue;
-      let ways = 0;
-      for (let d = 0; d < 6; d++) {
-        const j = map.neighbors[i * 6 + d]!;
-        if (j >= 0) ways += t.use[d < 3 ? 3 * i + d : 3 * j + d - 3]!;
-      }
-      const worth = Math.exp(-((km / CELL_KM) ** 2)) * (0.4 + land.value.landing[i]!) * (0.5 + 0.5 * land.freshWater[i]!) * (1 + 0.25 * Math.log(1 + ways / 20)) * (0.3 + 0.7 * smoothstep(0, 0.3, land.ploughable[i]!));
+      const worth = Math.exp(-((km / CELL_KM) ** 2)) * (0.4 + land.value.landing[i]!) * (0.5 + 0.5 * land.freshWater[i]!) * (1 + 0.25 * Math.log(1 + t.busy[i]! / 10)) * (0.3 + 0.7 * smoothstep(0, 0.3, land.ploughable[i]!));
       if (worth > most) [best, most] = [i, worth];
     }
     return best;
   }
 
   /** What the land around each place offers: its best spots for each good, and those nearly as good. */
-  private lookOverLand(t: TradeState, net: Net): void {
+  private lookOverLand(t: TradeState, net: Nearest): void {
     const { map, offers } = this;
     for (const p of t.places) {
       p.offer.fill(0);
@@ -454,6 +561,8 @@ export class Trade {
     this.record(places, iron, prices, forIron);
 
     for (const p of places) {
+      // A new place hasn't got any farms or links yet.
+      if (p.people === 0) continue;
       let days = 0;
       for (const good of GOODS) if (!good.mcal && good !== iron) days += good.need * p.price[GOOD_INDEX[good.id]]!;
       // Prices settle over a few years.
@@ -496,30 +605,104 @@ export class Trade {
 
   // ---- Journeys and roads ---------------------------------------------------------------
 
-  private journeys(t: TradeState, ways: Ways, farms: readonly Harvest[]): void {
-    const { net, map } = this;
-    const traffic = new Float64Array(3 * map.count);
-    // People: errands to their own place, visits to the next.
-    let load = new Float64Array(map.count);
-    for (const f of farms) load[f.tile]! += ERRANDS;
-    const { places } = t;
-    for (const c of net.crossings('time', ways.time, places.length)) {
-      const visits = VISITS * Math.min(places[c.a]!.people, places[c.b]!.people) * Math.exp(-c.hours / VISIT_H);
-      if (visits >= 1) net.sendAcross(c, visits, load, traffic);
-    }
-    net.send(ways.time, load, traffic);
-    // Goods.
-    load = new Float64Array(map.count);
-    const total = (kg: readonly number[]) => kg.reduce((a, b) => a + b, 0);
-    ways.crossings.forEach((c, k) => {
-      const l = t.links[k]!;
-      const loads = (total(l.there) + total(l.back)) / LOAD_KG;
-      if (loads > 0) net.sendAcross(c, loads, load, traffic);
+  /** People's own journeys: errands to their place, visits to the next. Uses the ways of the last spread. */
+  private errands(t: TradeState, ways: Ways, farms: readonly Harvest[], near: Nearest): Traffic {
+    const traffic: Traffic = new Map();
+    const people = new Float64Array(t.places.length);
+    const from = farms.map((f, k) => {
+      if (near.farmOwner[k]! >= 0) people[near.farmOwner[k]!]! += f.people;
+      return { node: this.nodeAt(ways, f.at), journeys: ERRANDS };
     });
-    net.send(ways.freight, load, traffic);
-    t.road = net.wear(t.use, t.road, traffic);
+    ways.crossings(t.places.length).forEach((c: Crossing) => {
+      const visits = VISITS * Math.min(people[c.a]!, people[c.b]!) * Math.exp(-c.cost / VISIT_H);
+      if (visits >= 1) ways.lay(ways.wayAcross(c), visits, traffic);
+    });
+    ways.send(from, traffic);
+    return traffic;
+  }
+
+  /** People go to see their nearest neighbours. */
+  private neighbours(ways: Ways, farms: readonly Harvest[], traffic: Traffic): void {
+    const { width, cellKm } = ways.ground.grid;
+    const homes = farms.map((f) => this.nodeAt(ways, f.at));
+    const x = farms.map((f) => (f.at % width) * cellKm);
+    const y = farms.map((f) => Math.floor(f.at / width) * cellKm);
+    const cell = (k: number, dx = 0, dy = 0) => (Math.floor(y[k]! / NEIGHBOUR_KM) + dy) * 4096 + Math.floor(x[k]! / NEIGHBOUR_KM) + dx;
+    const cells = new Map<number, number[]>();
+    homes.forEach((h, k) => {
+      if (h < 0) return;
+      const list = cells.get(cell(k));
+      if (list) list.push(k);
+      else cells.set(cell(k), [k]);
+    });
+    // Every pair once, however many of the two count the other among the nearest.
+    const pairs = new Set<number>();
+    const goals: number[][] = farms.map(() => []);
+    homes.forEach((h, k) => {
+      if (h < 0) return;
+      const near: [number, number][] = [];
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          for (const j of cells.get(cell(k, dx, dy)) ?? []) {
+            const km = Math.hypot(x[j]! - x[k]!, y[j]! - y[k]!);
+            if (j !== k && km <= NEIGHBOUR_KM) near.push([km, j]);
+          }
+        }
+      }
+      near.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      for (const [, j] of near.slice(0, NEIGHBOURS)) {
+        const pair = Math.min(j, k) * farms.length + Math.max(j, k);
+        if (pairs.has(pair)) continue;
+        pairs.add(pair);
+        goals[k]!.push(homes[j]!);
+      }
+    });
+    goals.forEach((to, k) => {
+      if (!to.length) return;
+      ways.spread('time', [homes[k]!], { goals: to, limit: NEIGHBOUR_MOST_H, boats: false });
+      for (const j of to) {
+        const hours = ways.cost(j);
+        if (hours < Infinity) ways.lay(ways.wayTo(j), NEIGHBOUR_TRIPS * Math.exp(-hours / NEIGHBOUR_H), traffic);
+      }
+    });
+  }
+
+  /** The goods of the year go along their links. */
+  private carry(t: TradeState, traffic: Traffic): void {
+    const ways = this.ways(t);
+    const total = (kg: readonly number[]) => kg.reduce((a, b) => a + b, 0);
+    const water = ways.ground.grid.width * ways.ground.grid.height;
+    for (const l of t.links) {
+      const loads = (total(l.there) + total(l.back)) / LOAD_KG;
+      if (loads <= 0) continue;
+      const way = Array.from(l.way, (id) => (id < water ? ways.ground.landAt(id) : ways.ground.squares + ways.ground.waterNode[id - water]!));
+      ways.lay(way, loads, traffic);
+    }
+  }
+
+  /** What the trails mean for whoever goes from tile to tile, and how long they are. */
+  private seenFromTiles(t: TradeState): void {
+    const { map } = this;
+    const { ground } = this.ways(t);
+    const { steps, use } = t.trails;
+    t.road = new Uint8Array(3 * map.count);
+    t.busy = new Float32Array(map.count);
     t.km = [0, 0, 0];
-    for (const level of t.road) if (level > 0) t.km[level - 1]! += this.tileKm;
+    steps.forEach((key, k) => {
+      const step = stepOf(ground.grid, key);
+      if (step.kind !== 'land') return;
+      const level = levelOf(use[k]!);
+      if (level > 0) t.km[level - 1]! += stepKm(ground.grid, key);
+      const [i, j] = [ground.tileOf(step.a), ground.tileOf(step.b)];
+      t.busy[i] = Math.max(t.busy[i]!, use[k]!);
+      if (i === j) return;
+      t.busy[j] = Math.max(t.busy[j]!, use[k]!);
+      for (let d = 0; d < 6; d++) {
+        if (map.neighbors[i * 6 + d] !== j) continue;
+        const e = edgeId(i, j, d);
+        t.road[e] = Math.max(t.road[e]!, level);
+      }
+    });
   }
 }
 
