@@ -659,6 +659,7 @@ the road, and nothing joined up.
 - *Wear:* each step between squares has its use, a decimal number that moves a quarter of the way to this year's journeys each time (`Trails`: only steps in use are stored). Speed goes from the ground's own to
   that of a road as use/(use + 40); streams get easier from 30 journeys (stepping stones) to 150 (bridge; ferry above 30 m³/s). So people drift onto each other's trails and traffic gathers by itself.
   *Footpath* (10), *pack trail* (150) and *cart track* (600) are only names. `trade.road` and `trade.busy` tell the tiles about them (travel mode, choice of farm sites).
+- *Boats:* rowing right along the shore takes 20 % longer (`INSHORE`, my estimate), so routes keep a tile or more out where there is room; `wayLine` evens them out without cutting over headlands.
 - *Farmhouses and meeting places* have a square (`at`): dry, fairly level, near water, by a trail if there is one, some way from the neighbours, from the shore (~100 m) and from the edge of the tile (~150 m), so that one sees
   which tile they belong to. Sites in a tile with a trail are liked up to 15 % better.
 - *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use: the fewer use a trail, the closer one must zoom in to see it (70 px a km for the faintest, 36 for footpaths, 14 for those used 45 times a year; pack trails and up always). On trial since 28 December 2026

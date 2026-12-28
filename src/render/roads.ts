@@ -1,5 +1,5 @@
 import { Container, Graphics, Text } from 'pixi.js';
-import { hexToPixel, type Point } from '../core/hex';
+import { hexToPixel, type Point, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
 import type { Farm } from '../core/people/farms';
 import { GOOD_INDEX, type GoodId } from '../core/people/goods';
@@ -9,6 +9,7 @@ import { simplified, trailLines } from '../core/people/trailLines';
 import { TRAIL_KINDS, type Trails } from '../core/people/trails';
 import { dashes, joined } from './dashes';
 import { FlatMesh } from './flatMesh';
+import { wayLine } from './lanes';
 
 /** What the people mode shows besides farms: the roads, all goods on their way, or one good. */
 export type TradeView = 'roads' | 'all' | GoodId;
@@ -129,16 +130,7 @@ export class RoadLayer {
   private line(link: Link, grid: GroundGrid, map: HexMap, size: number): Float32Array {
     const known = this.wayLines.get(link);
     if (known) return known;
-    const water = grid.width * grid.height;
-    const pts = Float32Array.from(
-      Array.from(link.way).flatMap((id) => {
-        if (id < water) return [grid.x0 + (id % grid.width) * grid.cellKm, grid.y0 + Math.floor(id / grid.width) * grid.cellKm];
-        const p = hexToPixel(map.q[id - water]!, map.r[id - water]!, size);
-        return [p.x, p.y];
-      }),
-    );
-    // Even out the corners of the squares and tiles.
-    for (let round = 0; round < 4; round++) for (let n = 2; n + 2 < pts.length; n++) pts[n] = (pts[n - 2]! + 2 * pts[n]! + pts[n + 2]!) / 4;
+    const pts = wayLine(link.way, grid, map, size, size * SQRT3);
     this.wayLines.set(link, pts);
     return pts;
   }

@@ -133,7 +133,7 @@ export class TileInfo {
   private rows(id: InfoId, map: HexMap, i: number): Row[] {
     switch (id) {
       case 'terrain':
-        return terrainRows(map, i);
+        return terrainRows(map, i, this.ctx.people?.state.farming ?? null, this.ctx.land);
       case 'water':
         return waterRows(map, i, this.ctx.riverMinFlow, this.ctx.season, this.ctx.fine);
       case 'climate':
@@ -219,13 +219,21 @@ function box(id: InfoId, title: string, rows: Row[]): HTMLElement {
   return section;
 }
 
-function terrainRows(map: HexMap, i: number): Row[] {
+/** Trees still standing (share of the ground): meadows are cleared from the forest, fields from forest and open ground alike. */
+function treesLeft(trees: number, { cleared, ploughed }: FarmingState, i: number, tileHa: number): number {
+  const fields = Math.min(ploughed[i]!, cleared[i]!);
+  return Math.max(0, trees - (fields * trees + cleared[i]! - fields) / tileHa);
+}
+
+function terrainRows(map: HexMap, i: number, farming: FarmingState | null, land: LandValues | null): Row[] {
   const wb = map.waterBody[i]!;
   const kind = wb === DRY ? 'Land' : wb === OCEAN ? 'Sea' : `Lake #${wb - 1}`;
   const rows: Row[] = [{ text: `${kind} · q ${map.q[i]}, r ${map.r[i]}` }];
   if (wb === DRY) {
     rows.push(['Altitude', fmtM(map.ground[i]!)]);
-    rows.push(['Cover', cap(BIOME_NAMES[map.biome[i] as 0])]);
+    const biome = BIOME_NAMES[map.biome[i] as 0];
+    const tileHa = land ? 100 * land.tileKm2 : Infinity;
+    rows.push(['Cover', farming && farming.cleared[i]! > tileHa / 2 ? `Farmland, once ${biome}` : cap(biome)]);
     const trees = map.treeCover[i]!;
     if (trees >= 0.05) {
       const kinds = (
@@ -238,7 +246,8 @@ function terrainRows(map: HexMap, i: number): Row[] {
         .filter(([, share]) => share >= 0.1)
         .sort((a, b) => b[1] - a[1])
         .map(([name, share]) => `${name} ${fmtPct(share)}`);
-      rows.push(['Trees', `${fmtPct(trees)} of the ground`]);
+      const left = farming ? treesLeft(trees, farming, i, tileHa) : trees;
+      rows.push(['Trees', `${fmtPct(left)} of the ground${fmtPct(left) === fmtPct(trees) ? '' : ` (${fmtPct(trees)} before the farms)`}`]);
       rows.push(['Woods', kinds.join(', ')]);
     }
     const soil = map.soil[i]!;

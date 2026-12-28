@@ -48,6 +48,8 @@ const PATCHES = 1.1;
 const PATCH_KM = 0.5;
 /** The edges between forest and open ground wander by about this much (km) from those of the tiles. */
 const EDGE_KM = 0.35;
+/** Rowing right along the shore takes this much longer, for shallows, skerries and every bay: boats rather keep a little way out. */
+const INSHORE = 0.2;
 /** Squares this near the edge of the grid are left out, so that nobody walks off it. */
 const MARGIN = 3;
 
@@ -168,6 +170,7 @@ export class Ground {
     this.nodes = n + tiles.length;
     this.rowTo = new Int32Array(6 * tiles.length).fill(-1);
     this.rowHours = new Float32Array(6 * tiles.length).fill(Infinity);
+    const slow = tiles.map((t) => 1 + INSHORE * (map.hasNeighbour(t, (j) => map.waterBody[j] === DRY) ? 1 : 0));
     tiles.forEach((t, w) => {
       for (let d = 0; d < 6; d++) {
         const j = map.neighbors[t * 6 + d]!;
@@ -175,7 +178,7 @@ export class Ground {
         const h = summer.hours('boat', t, d);
         if (h === Infinity) continue;
         this.rowTo[6 * w + d] = this.waterNode[j]!;
-        this.rowHours[6 * w + d] = h;
+        this.rowHours[6 * w + d] = (h * (slow[w]! + slow[this.waterNode[j]!]!)) / 2;
       }
     });
 
