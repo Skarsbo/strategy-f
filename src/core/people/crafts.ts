@@ -13,12 +13,14 @@ import type { Link, Place } from './trade';
  * Needs and days of work are my own estimates (PLAN.md, step F).
  */
 
-export type CraftId = 'smith' | 'shoemaker' | 'shipwright' | 'merchant' | 'innkeeper';
+export type CraftId = 'smith' | 'shoemaker' | 'shipwright' | 'merchant' | 'innkeeper' | 'trapper';
 
 export interface CraftInfo {
   id: CraftId;
   name: string;
   plural: string;
+  /** Lives alone in the woods, not in the place he sells to. */
+  away?: true;
 }
 
 export const CRAFTS: readonly CraftInfo[] = [
@@ -27,6 +29,7 @@ export const CRAFTS: readonly CraftInfo[] = [
   { id: 'shipwright', name: 'boatbuilder', plural: 'boatbuilders' },
   { id: 'merchant', name: 'merchant or boatman', plural: 'merchants and boatmen' },
   { id: 'innkeeper', name: 'brewer or innkeeper', plural: 'brewers and innkeepers' },
+  { id: 'trapper', name: 'trapper', plural: 'trappers', away: true },
 ];
 export const CRAFT_INDEX = Object.fromEntries(CRAFTS.map((c, k) => [c.id, k])) as Record<CraftId, number>;
 
@@ -41,6 +44,8 @@ const BOAT_DAYS = 6;
 const BOAT_H = 8;
 /** Share of the carrying between places done by merchants and boatmen; the farmers do the rest themselves. */
 const CARRIED_FOR_PAY = 0.7;
+/** Share of the furs taken by people who do nothing else; farmers and their sons take the rest in winter. */
+const TRAPPERS_SHARE = 0.4;
 /** Beer, bread, beds and washing: for each day of other paid work in the place, and each journey there. */
 const SERVICE_SHARE = 0.12;
 const SERVICE_TRIP_DAYS = 0.08;
@@ -71,6 +76,8 @@ export interface Workplace {
   boats: number;
   /** Iron tools made here last year, as work (days). */
   forged: number;
+  /** Furs taken in the district last year, as work (days). */
+  trapped: number;
   /** How good the harbour is, 0–1; 0 away from the sea. */
   landing: number;
   /** Oak and pine for boats near by, 0–1. */
@@ -138,14 +145,15 @@ export function shipCalls(places: readonly Place[], at: readonly Workplace[], d:
   }
 }
 
+/** Craftsmen's households in the place itself. */
 export function households(p: Place): number {
-  return p.crafts.reduce((a, b) => a + b, 0);
+  return p.crafts.reduce((a, b, c) => a + (CRAFTS[c]!.away ? 0 : b), 0);
 }
 
 /** Share out this year's paid work among the places (Place.work), and send the customers on their way (Link.trips). */
 export function shareWork(places: readonly Place[], links: readonly Link[], at: readonly Workplace[], d: Distances): void {
   const P = places.length;
-  const wanted = places.map((p, k) => CRAFTS.map(({ id }) => p.ships * (CALL_DAYS[id] ?? 0) + (id === 'smith' ? at[k]!.forged : 0)));
+  const wanted = places.map((p, k) => CRAFTS.map(({ id }) => p.ships * (CALL_DAYS[id] ?? 0) + (id === 'smith' ? at[k]!.forged : id === 'trapper' ? TRAPPERS_SHARE * at[k]!.trapped : 0)));
   const trips = new Float64Array(P);
   const index = new Map(places.map((p, k) => [p.id, k]));
   for (const l of links) l.trips = 0;
@@ -190,7 +198,7 @@ export function shareWork(places: readonly Place[], links: readonly Link[], at: 
     wanted[b]![m]! += (days * wb) / (wa + wb);
   }
   places.forEach((p, k) => {
-    const others = wanted[k]!.reduce((x, y) => x + y, 0);
+    const others = wanted[k]!.reduce((x, y, c) => x + (CRAFTS[c]!.away ? 0 : y), 0);
     wanted[k]![CRAFT_INDEX.innkeeper]! += SERVICE_SHARE * others + SERVICE_TRIP_DAYS * trips[k]!;
     wanted[k]!.forEach((days, c) => (p.work[c]! += SETTLES * (days - p.work[c]!)));
   });

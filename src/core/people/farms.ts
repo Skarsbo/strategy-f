@@ -8,7 +8,8 @@ import { SquareGrid, type TileCentres, tileCentres } from '../squareGrid';
 import { HAY_PER_COW_T, PERSON_MCAL, type LandValues } from './land';
 import { ADULT_AGE, ageOf, CHILDBIRTH_DEATH, describe, needKcal, newborn, type Person, shipload, SMALL_CHILD_AGE, workShare, yearlyBirths, yearlyDeathRisk } from './person';
 import type { GroundParams } from './ground';
-import { DAYS_A_HOUSEHOLD } from './crafts';
+import { CRAFTS, DAYS_A_HOUSEHOLD } from './crafts';
+import { FISHING, type Outpost, SUMMER } from './outposts';
 import { FOOD_A_DAY, type Harvest, type Place, RANKS, rankOf, Trade, type TradeState, UPKEEP_ALONE } from './trade';
 import type { Travel } from './travel';
 
@@ -43,6 +44,8 @@ export interface Farm {
   tile: number;
   /** The craft they live by (place in CRAFTS); -1: farming. */
   craft: number;
+  /** The place a craftsman works for (id); -1 for farms. */
+  place: number;
   /** The farmhouse: place on the ground's grid (Ground; -1: unknown). */
   at: number;
   founded: number;
@@ -61,10 +64,15 @@ export interface Farm {
   plenty: number;
   /** Share of their needs they went short of since the harvest. */
   hunger: number;
+  /** Whether the fishing and hunting near home gives too little. */
+  wantsFish: boolean;
   /** Lean years in a row. */
   lean: number;
   /** Paid work last year (days), for craftsmen. */
   paid: number;
+  /** The summer farm and the fishing station they use (outpost ids; -1: none), and the hours there. */
+  out: [number, number];
+  outH: [number, number];
 }
 
 /** The island at the end of a year. */
@@ -172,6 +180,26 @@ const SAFETY = 1.3;
 const FIELD_EACH = 0.35;
 /** Clearing in a year (ha), at most. */
 const CLEAR_MOST = 2;
+
+// ---- Summer farms and fishing stations -----------------------------------------------
+
+/** Farms with so many animals want a summer farm (cows). It saves grass for more hay at home and gives more milk (shares), and takes days of work and going to and fro. */
+const SUMMER_HERD = 4;
+const SUMMER_HAY = 0.12;
+const SUMMER_MILK = 0.08;
+const SUMMER_DAYS = 6;
+const OUTPOST_TRIPS_H = 12;
+/** Grazing on open ground that counts as good (cattle a km²). */
+const SUMMER_GRASS = 6;
+/** The hills begin at about this height (m). */
+const SUMMER_HEIGHT_M = [100, 450] as const;
+/** People want to go to a fishing station when a day near home gives less than this (Mcal), and one is worth having where it gives as much as the second. */
+const WANTS_STATION = 5;
+const STATION_DAY = 7;
+/** They fish there for this share of their days, go there so many times, and lose some of the catch and the time. */
+const STATION_SEASON = 0.4;
+const STATION_TRIPS = 2;
+const STATION_KEPT = 0.85;
 
 // ---- Craftsmen ------------------------------------------------------------------------
 
@@ -294,6 +322,8 @@ export class Farms {
   /** Whether fish rather than game is what the wild gives here. */
   private readonly fishing: Uint8Array;
   readonly trade: Trade;
+  /** Summer farms and fishing stations by id, for the harvest at hand. */
+  private outposts = new Map<number, Outpost>();
   /** Everybody by farm, for the step at hand. */
   private households = new Map<number, Person[]>();
 
@@ -545,10 +575,10 @@ export class Farms {
     const s = c.farming;
     const id = s.nextFarm++;
     const lot = this.rng.fork(`house ${id}`);
-    const at = trade
+    const at = trade && !CRAFTS[trade.craft]!.away
       ? this.trade.houseSite(s.trade, trade.place, s.farms.filter((f) => f.tile === tile).map((f) => f.at), lot)
       : this.trade.site(s.trade, tile, 'farm', this.nextDoor(s, tile), lot);
-    const farm: Farm = { id, tile, craft: trade ? trade.craft : -1, at, founded: year, head: head.id, plots: [], herd: 0, stores: 0, grain: 0, meat: 0, fish: 0, plenty: 1, hunger: 0, lean: 0, paid: 0 };
+    const farm: Farm = { id, tile, craft: trade ? trade.craft : -1, place: trade ? trade.place.id : -1, at, founded: year, head: head.id, plots: [], herd: 0, stores: 0, grain: 0, meat: 0, fish: 0, plenty: 1, hunger: 0, wantsFish: false, lean: 0, paid: 0, out: [-1, -1], outH: [0, 0] };
     s.farms.push(farm);
     if (trade) trade.left--;
     else {
@@ -712,11 +742,11 @@ export class Farms {
   /** Where there is paid work for more craftsmen than there are. */
   private openings(s: FarmingState): Opening[] {
     const count = new Map<string, number>();
-    for (const f of s.farms) if (f.craft >= 0) count.set(`${f.tile} ${f.craft}`, (count.get(`${f.tile} ${f.craft}`) ?? 0) + 1);
+    for (const f of s.farms) if (f.craft >= 0) count.set(`${f.place} ${f.craft}`, (count.get(`${f.place} ${f.craft}`) ?? 0) + 1);
     const out: Opening[] = [];
     for (const place of s.trade.places) {
       place.work.forEach((days, craft) => {
-        const more = days / DAYS_A_HOUSEHOLD - (count.get(`${place.tile} ${craft}`) ?? 0);
+        const more = days / DAYS_A_HOUSEHOLD - (count.get(`${place.id} ${craft}`) ?? 0);
         if (more >= OPENING) out.push({ place, craft, left: Math.min(OPENINGS_A_YEAR, Math.floor(more + 1 - OPENING)) });
       });
     }
@@ -726,12 +756,19 @@ export class Farms {
   /** Craftsmen with little to do turn to something else that is wanted where they live. */
   private changeCraft(s: FarmingState, openings: readonly Opening[]): void {
     for (const f of s.farms) {
-      if (f.craft < 0 || f.founded >= s.years.length - 2 || f.paid > IDLE_CRAFT * DAYS_A_HOUSEHOLD) continue;
-      const other = openings.find((o) => o.place.tile === f.tile && o.left > 0);
+      if (f.craft < 0 || CRAFTS[f.craft]!.away || f.founded >= s.years.length - 2 || f.paid > IDLE_CRAFT * DAYS_A_HOUSEHOLD) continue;
+      const other = openings.find((o) => o.place.id === f.place && !CRAFTS[o.craft]!.away && o.left > 0);
       if (!other) continue;
       other.left--;
       f.craft = other.craft;
     }
+  }
+
+  /** Where somebody who takes up this work comes to live: in the place, or for trappers in the best woods of the district. */
+  private workTile(s: FarmingState, o: Opening): number {
+    if (!CRAFTS[o.craft]!.away) return o.place.tile;
+    const woods = this.trade.trapperTile(s.trade, o.place, s.farms.map((f) => f.tile));
+    return woods < 0 ? o.place.tile : woods;
   }
 
   /** The nearest opening for somebody from this tile. */
@@ -775,7 +812,7 @@ export class Farms {
         }
         if (!best) break;
         gone.add(best.p);
-        const home = this.found(c, o.place.tile, year, best.p, o);
+        const home = this.found(c, this.workTile(c.farming, o), year, best.p, o);
         const food = 0.1 * best.farm.stores;
         best.farm.stores -= food;
         home.stores += food;
@@ -849,7 +886,7 @@ export class Farms {
       const at = this.chooseSite(c, farm.tile, NEAR_HOME_KM, Math.max(NEWCOMERS_SITE, farm.craft < 0 ? 1.15 * this.siteScore(s, farm.tile) : 0));
       const work = at < 0 ? this.nearestOpening(openings, farm.tile) : null;
       if (at < 0 && !work) continue;
-      const next = this.found(c, work ? work.place.tile : at, year, head, work);
+      const next = this.found(c, work ? this.workTile(s, work) : at, year, head, work);
       for (const p of [...people]) this.moveIn(next, p);
       next.stores = farm.stores;
       // Animals are sold by those who go to town.
@@ -910,7 +947,7 @@ export class Farms {
         const at = this.chooseSite(c, groom.tile, NEAR_HOME_KM, POOREST_SITE);
         const work = at < 0 ? this.nearestOpening(openings, groom.tile) : null;
         if (at >= 0 || work) {
-          home = this.found(c, work ? work.place.tile : at, year, groom, work);
+          home = this.found(c, work ? this.workTile(s, work) : at, year, groom, work);
           farms.set(home.id, home);
           this.dowry(s, home, his, hers);
         } else {
@@ -1046,15 +1083,16 @@ export class Farms {
     const s = c.farming;
     const weather = this.season.growingSeason(year);
     const before = s.taken.slice();
+    this.outposts = new Map(s.trade.outposts.map((o) => [o.id, o]));
     // Grounds recover over several years.
     s.taken.forEach((t, node) => (s.taken[node] = t * (1 - FRESH_CATCH)));
     const upkeep = Trade.upkeep(s.trade);
     const cattle = this.aroundTiles(s.farms.map((f) => f.tile), (_, k) => s.farms[k]!.herd);
     // Paid work for each craftsman's household, by place and craft (days).
     const work = new Map<string, number>();
-    for (const p of s.trade.places) p.work.forEach((days, craft) => work.set(`${p.tile} ${craft}`, days));
+    for (const p of s.trade.places) p.work.forEach((days, craft) => work.set(`${p.id} ${craft}`, days));
     const share0 = new Map<string, number>();
-    for (const f of s.farms) if (f.craft >= 0) share0.set(`${f.tile} ${f.craft}`, (share0.get(`${f.tile} ${f.craft}`) ?? 0) + 1);
+    for (const f of s.farms) if (f.craft >= 0) share0.set(`${f.place} ${f.craft}`, (share0.get(`${f.place} ${f.craft}`) ?? 0) + 1);
     for (const [key, n] of share0) work.set(key, (work.get(key) ?? 0) / n);
     const worked: Farm[] = [];
     const harvest: Harvest[] = [];
@@ -1065,7 +1103,7 @@ export class Farms {
       let buys = 0;
       let need: number;
       if (farm.craft < 0) need = this.work(s, farm, people, c.now, before, weather.warmer(farm.tile), weather.rain(farm.tile), goods, this.grazing(cattle, farm.tile));
-      else [need, buys] = this.workInTown(s, farm, people, c.now, before, goods, work.get(`${farm.tile} ${farm.craft}`) ?? 0);
+      else [need, buys] = this.workInTown(s, farm, people, c.now, before, goods, work.get(`${farm.place} ${farm.craft}`) ?? 0);
       worked.push(farm);
       harvest.push({
         tile: farm.tile,
@@ -1080,11 +1118,18 @@ export class Farms {
         missing: farm.hunger * need,
         spare: farm.hunger > 0 || farm.craft >= 0 ? 0 : Math.max(0, farm.stores - KEEP_STORES * need) * HELPFUL,
         buys,
+        wishes: [farm.craft < 0 && farm.herd >= SUMMER_HERD, farm.craft < 0 && farm.wantsFish],
       });
     }
     // Goods change hands, and those with food to spare help the hungry.
     const known = s.trade.nextPlace;
-    const relief = this.trade.autumn(s.trade, year, harvest);
+    const { relief, outposts } = this.trade.autumn(s.trade, year, harvest, (kind, i) => this.suits(s, kind, i));
+    outposts?.forEach(({ id, hours }, kind) => {
+      worked.forEach((farm, k) => {
+        farm.out[kind] = id[k]!;
+        farm.outH[kind] = id[k]! < 0 ? 0 : hours[k]!;
+      });
+    });
     for (const p of s.trade.places) if (p.id >= known && p.id < 6) c.tell('good', `${p.name} becomes a meeting place for the farms around.`, p.tile);
     for (const p of s.trade.places) {
       const rank = rankOf(p);
@@ -1158,6 +1203,21 @@ export class Farms {
     });
   }
 
+  /** How good a tile is now for a summer farm or a fishing station (0–1). */
+  private suits(s: FarmingState, kind: number, i: number): number {
+    const { land } = this;
+    if (s.homes[i]! > 0) return 0;
+    if (kind === FISHING) {
+      if (!this.fishing[i] || !this.map.hasNeighbour(i, (j) => this.map.waterBody[j] === OCEAN)) return 0;
+      const day = this.wildPerDay(i, s.taken);
+      return day < STATION_DAY ? 0 : (day / FISH_MCAL_DAY) ** 2 * (0.3 + 0.7 * land.value.landing[i]!);
+    }
+    // Grass and water up in the hills, where nobody would live all year.
+    if (this.map.hasNeighbour(i, (j) => s.homes[j]! > 0) || this.siteScore(s, i) >= NEWCOMERS_SITE) return 0;
+    const grass = clamp01((land.value.grazing[i]! * (0.3 + 0.7 * land.open[i]!)) / SUMMER_GRASS);
+    return grass < 0.1 ? 0 : grass * (0.4 + 0.6 * land.freshWater[i]!) * smoothstep(...SUMMER_HEIGHT_M, this.map.ground[i]!);
+  }
+
   /** How well the animals around a tile are fed in summer: 1 where there is grazing for all. */
   private grazing(cattle: Float64Array, i: number): number {
     return Math.min(1, this.wildGrid.at(this.pasture, i) / Math.max(1, this.wildGrid.at(cattle, i)));
@@ -1182,6 +1242,12 @@ export class Farms {
       hay += p.hay + p.meadow * land.meadowTHa[p.tile]!;
       field += p.field;
     }
+    // With the animals up in the hills, the grass at home is saved for hay.
+    const summer = this.outposts.has(farm.out[SUMMER]);
+    if (summer) {
+      hay *= 1 + SUMMER_HAY;
+      days -= SUMMER_DAYS + (OUTPOST_TRIPS_H * farm.outH[SUMMER]) / 8;
+    }
     const hayWeather = clamp(1 + 0.08 * warmer + 0.35 * (rain - 1), 0.5, 1.3);
 
     // Hay first: it decides how many animals live through the winter.
@@ -1201,7 +1267,7 @@ export class Farms {
       s.market -= bought;
       farm.stores -= bought * COW_PRICE;
     }
-    food += farm.herd * COW_MCAL * (0.7 + 0.3 * hayWeather) * grazing;
+    food += farm.herd * COW_MCAL * (0.7 + 0.3 * hayWeather) * grazing * (summer ? 1 + SUMMER_MILK : 1);
     days -= Math.min(days, herd * COW_DAYS);
 
     // Then the fields, as far as there is manure for them.
@@ -1219,11 +1285,26 @@ export class Farms {
 
     // Fish and game for what is missing, and some for the store.
     const perDay = this.wildPerDay(farm.tile, taken);
-    const missing = Math.max(0, 1.35 * need - food - farm.stores);
+    let missing = Math.max(0, 1.35 * need - food - farm.stores);
+    // Those with poor grounds at home row out from a fishing station in late winter.
+    farm.fish = 0;
+    farm.wantsFish = missing > 0 && perDay < WANTS_STATION;
+    const station = missing > 0 ? this.outposts.get(farm.out[FISHING]) : undefined;
+    if (station) {
+      const there = STATION_KEPT * this.wildPerDay(station.tile, taken);
+      const season = Math.max(0, STATION_SEASON * days - (2 * STATION_TRIPS * farm.outH[FISHING]) / 8);
+      if (there > 1.2 * perDay) {
+        const at = Math.min(season, missing / there);
+        farm.fish = at * there;
+        food += farm.fish;
+        missing -= farm.fish;
+        days -= at;
+        this.takeWild(s, station.tile, farm.fish);
+      }
+    }
     const out = perDay > 0.5 ? Math.min(0.85 * days, missing / perDay) : 0;
     food += out * perDay;
-    farm.fish = 0;
-    if (this.fishing[farm.tile]) farm.fish = out * perDay;
+    if (this.fishing[farm.tile]) farm.fish += out * perDay;
     else farm.meat += out * perDay;
     days -= out;
     this.takeWild(s, farm.tile, out * perDay);

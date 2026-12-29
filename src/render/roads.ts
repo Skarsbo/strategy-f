@@ -3,6 +3,7 @@ import { hexToPixel, type Point, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
 import type { Farm } from '../core/people/farms';
 import { GOOD_INDEX, type GoodId } from '../core/people/goods';
+import { type OutpostKind, OUTPOSTS } from '../core/people/outposts';
 import type { GroundGrid } from '../core/people/ground';
 import type { Link, Place, TradeState } from '../core/people/trade';
 import { simplified, trailLines } from '../core/people/trailLines';
@@ -46,6 +47,11 @@ const LANE_KG = [5000, 40000] as const;
 /** Ships from abroad: long dashes, on and off (px). */
 const SHIP_LANE = 0xffe9b8;
 const SHIP_DASH_PX = [7, 5] as const;
+/** Summer farms and fishing stations: width (km, and px at least), and from what zoom (px/km) they show. */
+const OUTPOST_KM = 0.07;
+const OUTPOST_PX = 5;
+const OUTPOST_EDGE = 0x3e2413;
+const OUTPOST_LOOKS: Record<OutpostKind, { from: number; fill: number }> = { summer: { from: 18, fill: 0xb9e27a }, fishing: { from: 9, fill: 0x9fd4f5 } };
 /** Goods on their way; places that sell, buy, or neither. */
 const FLOW = 0xffc83d;
 const SELLS = 0x58d06a;
@@ -107,7 +113,7 @@ export class RoadLayer {
       return;
     }
     if (this.trailsFor !== trade.trails) {
-      const all = trade.grid ? trailLines(trade.trails, trade.grid, [...farms.map((f) => f.at), ...trade.places.map((p) => p.at)]) : [];
+      const all = trade.grid ? trailLines(trade.trails, trade.grid, [...farms.map((f) => f.at), ...trade.places.map((p) => p.at), ...trade.outposts.map((o) => o.at)]) : [];
       this.trailLines = TRAILS.map((c, k) => joined(all.filter((t) => t.use >= c.use && t.use < (TRAILS[k + 1]?.use ?? Infinity)).map((t) => t.points)));
       this.trailsFor = trade.trails;
       this.wayLines.clear();
@@ -117,6 +123,7 @@ export class RoadLayer {
     this.drawLanes(trade, map, size, zoom);
     this.drawTrails(zoom);
     if (flows) this.drawFlows(trade, view, map, size, zoom);
+    this.drawOutposts(trade, map, size, zoom);
     this.drawPlaces(trade, flows ? view : null, map, size, zoom, scale);
   }
 
@@ -204,6 +211,24 @@ export class RoadLayer {
       if (loads[k]! < 0.01 * most) return;
       trace(g, simplified(this.line(l, grid, map, size), OFF_PX / zoom));
       g.stroke({ width: (1 + 7 * Math.sqrt(loads[k]! / most)) / zoom, color: FLOW, alpha: 0.75, cap: 'round', join: 'round' });
+    });
+  }
+
+  /** Summer farms and fishing stations: farms seen from outside only, filled with grass or water. */
+  private drawOutposts(trade: TradeState, map: HexMap, size: number, zoom: number): void {
+    const g = this.marks;
+    const h = Math.max(OUTPOST_KM, OUTPOST_PX / zoom) / 2;
+    OUTPOSTS.forEach(({ id }, kind) => {
+      const { from, fill } = OUTPOST_LOOKS[id];
+      if (zoom < from) return;
+      let any = false;
+      for (const o of trade.outposts) {
+        if (o.kind !== kind || !o.farms) continue;
+        const { x, y } = positionOf(o, trade.grid, map, size);
+        g.rect(x - h, y - h, 2 * h, 2 * h);
+        any = true;
+      }
+      if (any) g.fill(fill).stroke({ width: 0.5 * h, color: OUTPOST_EDGE });
     });
   }
 

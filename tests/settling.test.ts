@@ -11,7 +11,8 @@ import { ADULT_AGE, ageOf, needKcal, shipload } from '../src/core/people/person'
 import type { SettlingOptions, SettlingState } from '../src/core/people/settling';
 import { forEachWithin } from '../src/core/neighbourhood';
 import { Resources } from '../src/core/resources';
-import { households } from '../src/core/people/crafts';
+import { CRAFTS } from '../src/core/people/crafts';
+import { FISHING, OUTPOSTS, SUMMER } from '../src/core/people/outposts';
 import { rankOf, type TradeState } from '../src/core/people/trade';
 import { levelOf, stepOf } from '../src/core/people/trails';
 import { Travel } from '../src/core/people/travel';
@@ -313,8 +314,9 @@ describe('trade and roads', () => {
     const { places } = trade;
     const byTile = new Map(places.map((p) => [p.tile, p]));
     const houses = farms.filter((f) => f.craft >= 0);
-    for (const h of houses) expect(byTile.has(h.tile)).toBe(true);
-    const crafts = places.reduce((a, p) => a + households(p), 0);
+    // Trappers live by themselves in the woods.
+    for (const h of houses) if (!CRAFTS[h.craft]!.away) expect(byTile.get(h.tile)?.id).toBe(h.place);
+    const crafts = places.reduce((a, p) => a + p.crafts.reduce((x, y) => x + y, 0), 0);
     expect(Math.abs(houses.length - crafts)).toBeLessThan(0.1 * crafts);
     const town = places.reduce((a, p) => a + p.town, 0);
     const people = places.reduce((a, p) => a + p.people, 0);
@@ -335,6 +337,32 @@ describe('trade and roads', () => {
     // They have as much to eat as the farmers.
     const hungry = (of: readonly Farm[]) => of.filter((f) => f.hunger > 0.05).length / of.length;
     expect(hungry(houses)).toBeLessThan(0.1);
+  });
+
+  it('have summer farms up in the hills and fishing stations by the sea, shared by farms around', () => {
+    const { outposts } = trade;
+    const byId = new Map(outposts.map((o) => [o.id, o]));
+    const users = new Map<number, number>();
+    for (const f of farms) {
+      f.out.forEach((id, kind) => {
+        if (id < 0) return;
+        users.set(id, (users.get(id) ?? 0) + 1);
+        expect(f.craft).toBe(-1);
+        const o = byId.get(id);
+        if (o) expect(o.kind).toBe(kind);
+      });
+    }
+    for (const [kind, least] of [[SUMMER, 30], [FISHING, 3]] as const) {
+      const mine = outposts.filter((o) => o.kind === kind && o.farms > 0);
+      expect(mine.length).toBeGreaterThan(least);
+      for (const o of mine) {
+        expect(map.waterBody[o.tile]).toBe(DRY);
+        expect(o.farms).toBeLessThanOrEqual(OUTPOSTS[kind]!.room);
+        expect(users.get(o.id) ?? 0).toBeLessThanOrEqual(o.farms);
+        if (kind === FISHING) expect(map.hasNeighbour(o.tile, (j) => map.waterBody[j] === OCEAN)).toBe(true);
+        else expect(map.ground[o.tile]!).toBeGreaterThan(100);
+      }
+    }
   });
 
   it('wear trails on dry land, joined up, from every farm', () => {
@@ -361,7 +389,7 @@ describe('trade and roads', () => {
     // Farms and places stand on the drawn land too.
     expect([...farms, ...trade.places].filter((p) => wet.has(p.at))).toEqual([]);
     expect(land).toBeGreaterThan(5000);
-    const homes = new Set([...farms.map((f) => f.at), ...trade.places.map((p) => p.at)]);
+    const homes = new Set([...farms.map((f) => f.at), ...trade.places.map((p) => p.at), ...trade.outposts.map((o) => o.at)]);
     // Trails don't end in the middle of nowhere, unless a farm there has been left.
     const ends = [...near].filter(([c, n]) => n === 1 && !homes.has(c)).length;
     expect(ends / near.size).toBeLessThan(0.03);

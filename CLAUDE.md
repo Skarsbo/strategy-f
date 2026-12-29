@@ -46,6 +46,7 @@ then check the workflow run succeeded. Docs-only or tooling-only changes can wai
   `World.advanceYears` can skip the weeks and still give the same history. Trade and trails (`Trade`, `Ways`) are part of the autumn step.
 - Trails live on small squares of ground (`Ground`, 50 m; tests use 200 m through `squareKm`), not on tiles. `Ground` never changes; what is worn is
   `trade.trails` in the state, replaced and never edited in place (`Ways.sync` goes by identity).
+- `farming.farms` holds all households: farms (`craft` −1) and craftsmen's (`craft` = place in `CRAFTS`), who have no land. Say which you mean when counting.
 - There can be tens of thousands of people: `Person` holds only what every one of them needs. No names.
 - After changing generation or rendering, run the tests and take a screenshot.
 - Input must keep working for both mouse and touch; check UI changes with `--touch` as well.

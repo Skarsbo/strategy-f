@@ -14,6 +14,7 @@ import type { EventKind, Settling } from '../core/people/settling';
 import { trailName } from '../core/people/trails';
 import { type Place, rankOf, RANKS, Trade, type TradeState } from '../core/people/trade';
 import { CRAFTS } from '../core/people/crafts';
+import { OUTPOSTS } from '../core/people/outposts';
 import { FOOD_SOURCE_NAMES, type FoodSource } from '../core/people/wildFood';
 import { BRIDGE_FLOW, BRIDGED_LEVEL, type Reach, ROAD_NAMES, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
 import { REACH_BANDS } from '../render/palette';
@@ -547,6 +548,8 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   if (hungry) rows.push({ text: `${plural(hungry, 'farm')} short of food this winter.` });
   const [, packTrails, cartTracks] = trade.km;
   if (trade.places.length > 1) rows.push({ text: `${trade.places.length} meeting places, ${Math.round(packTrails + cartTracks).toLocaleString()} km of roads.` });
+  const seasonal = OUTPOSTS.map((o, kind) => [o.name, trade.outposts.filter((x) => x.kind === kind && x.farms > 0).length] as const);
+  if (seasonal.some(([, n]) => n > 0)) rows.push({ text: `${cap(listed(seasonal))}.` });
   if (settling.weekOfYear !== null) rows.push({ text: `Now: ${Farms.season(settling.weekOfYear)}.`, muted: true });
   if (i < 0) return rows;
 
@@ -555,6 +558,12 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   const here = farms.filter((f) => f.tile === i && f.craft < 0);
   if (here.length) rows.push({ heading: here.length > 1 ? `${here.length} farms here` : 'Farm here' });
   for (const f of here) rows.push({ text: farmText(f, settling) });
+  for (const f of farms) if (f.tile === i && f.craft >= 0 && CRAFTS[f.craft]!.away) rows.push({ heading: `A ${CRAFTS[f.craft]!.name}'s hut` });
+  for (const o of trade.outposts) {
+    if (o.tile !== i || !o.farms) continue;
+    const what = OUTPOSTS[o.kind]!;
+    rows.push({ heading: cap(what.name) }, { text: `${what.id === 'summer' ? 'The animals of' : 'In late winter, people fish here from'} ${plural(o.farms, 'farm')}${what.id === 'summer' ? ' graze here in summer' : ''}. Since year ${o.founded}.` });
+  }
   const { cleared, ploughed } = farming;
   if (cleared[i]! > 0.5) rows.push({ text: `Cleared here: ${Math.round(ploughed[i]!)} ha of fields, ${Math.round(cleared[i]! - ploughed[i]!)} ha of meadow.`, muted: true });
   const busy = trade.busy[i]!;
@@ -569,14 +578,15 @@ function placeRows(p: Place, trade: TradeState, i: number): Row[] {
   const rows: Row[] = [];
   if (i === p.tile) {
     rows.push({ heading: `${p.name}, ${RANKS[rankOf(p)]!.name}` });
-    if (p.town) rows.push({ text: `${plural(p.town, 'person', 'people')} here live by crafts and trade: ${CRAFTS.map((c, k) => [p.crafts[k]!, c] as const).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).map(([n, c]) => plural(n, c.name, c.plural)).join(', ')}.` });
+    if (p.town) rows.push({ text: `${plural(p.town, 'person', 'people')} here live by crafts and trade: ${CRAFTS.map((c, k) => [p.crafts[k]!, c] as const).filter(([n, c]) => n > 0 && !c.away).sort((a, b) => b[0] - a[0]).map(([n, c]) => plural(n, c.name, c.plural)).join(', ')}.` });
     if (p.ships >= 0.5) {
       const taken = GOODS.map((g, k) => [g.name, p.abroad[k]!] as const).filter(([, kg]) => kg > 50).sort((a, b) => b[1] - a[1]).map(([name, kg]) => `${name} ${fmtKg(kg)}`);
       rows.push({ text: `Some ${plural(Math.round(p.ships), 'ship')} from abroad a year, with grain and fine wares${taken.length ? `. They take ${taken.join(', ')}` : ''}.` });
     }
   }
   rows.push({ heading: `The district of ${p.name}` });
-  rows.push({ text: `${plural(p.farms, 'farm')} with ${p.people.toLocaleString()} people.` });
+  const trappers = p.crafts.reduce((n, k, c) => n + (CRAFTS[c]!.away ? k : 0), 0);
+  rows.push({ text: `${plural(p.farms, 'farm')}; ${p.people.toLocaleString()} people in all${trappers ? `, among them ${plural(trappers, 'trapper')} in the woods` : ''}.` });
   const own: string[] = [];
   const sells: [string, number][] = [];
   const buys: [string, number][] = [];
@@ -588,7 +598,7 @@ function placeRows(p: Place, trade: TradeState, i: number): Row[] {
     if (need < 1) return;
     const from = trade.places.find((q) => q.id === p.from[g]);
     if (bought > 0.05 * need) buys.push([`${good.name} ${fmtKg(bought)}${from ? ` (${from.name})` : ''}`, bought * good.days]);
-    else if (p.made[g]! >= 0.9 * need) own.push(good.name);
+    else if (p.made[g]! >= 0.9 * need && good.id !== 'wares') own.push(good.name);
     if (Math.min(p.made[g]! - sold, need) + bought < 0.75 * need) lacks.push(good.name);
   });
   const list = (of: [string, number][]) => of.sort((a, b) => b[1] - a[1]).map(([t]) => t).join(', ');

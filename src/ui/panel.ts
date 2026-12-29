@@ -30,7 +30,7 @@ export interface PanelCallbacks {
   onFit(): void;
 }
 
-const PEOPLE_NOTE = 'Farms (brown squares), and the paths and roads people have worn between them: the longer the dashes, the more they are used. White squares are meeting places; the bigger ones have grown into villages and towns, where people live by crafts and trade. Light dotted lines are boat routes, yellowish ones ships from abroad. Land nobody has seen is dark. Press ▶: the first ship comes in May of year 1. Choose “Years” to see the island fill up; that takes some minutes.';
+const PEOPLE_NOTE = 'Brown squares are farms, white ones meeting places; the biggest have grown into towns. Zoomed in, green squares are summer farms and blue ones fishing stations. Dashed black lines are trails: the longer the dashes, the more they are used. Light lines are boat routes, yellowish ones ships from abroad. Land nobody has seen is dark. Press ▶: the first ship comes in May of year 1. Choose “Years” to see the island fill up; that takes some minutes.';
 const TRADE_NOTE = 'Green places sell it, orange ones buy; the wider the line, the more goes that way.';
 const TRADE_ALL_NOTE = 'All goods between the meeting places: the wider the line, the more weight goes that way.';
 

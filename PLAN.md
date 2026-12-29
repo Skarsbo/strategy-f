@@ -475,7 +475,7 @@ thousands and it is too slow.
 **Model**
 - **Person:** sex, age, parents, partner, household, last birth and tile: what decides how families and farms go on. No names.
   Only the ~30 first settlers also have skills, temperament, health and a task (`Settler`), dropped when the camp breaks up,
-  since what people do on farms is worked out for the whole farm. Craftsmen and traders will need a trade once there are towns.
+  since what people do on farms is worked out for the whole farm. What craftsmen live by belongs to the household (`Farm.craft`).
 - **Household:** members, home, shared stores (food by kind, hay, firewood, iron, furs) and livestock. It works out
   what is needed most; each member takes the task that suits need, skill, age and temperament. Lone people are
   households of one. Nobody is created as a "trapper": it is what a solitary, skilled hunter ends up doing.
@@ -504,11 +504,11 @@ better farm site → iron, boats, summer pastures → children and new ships sta
 - **E. Goods and trade (done, `goods.ts`, `trade.ts`; see below):** what each district has and lacks, where the rest comes from, meeting
   places, and the boat routes.
 - **E2. Trails (done, `ground.ts`, `trails.ts`, `trailLines.ts`; see below):** farms with a place of their own, and paths and roads that nobody
-  plans: every journey wears the ground it passes over, on squares of 50 m. Next here, if wanted: more kinds of journeys (mills, summer pastures, woods),
+  plans: every journey wears the ground it passes over, on squares of 50 m. Next here, if wanted: more kinds of journeys (mills, woods),
   bridges and cart roads as something a district decides to build, sledges and ice in winter.
-- **F. Towns:** people who live by crafts and trade rather than a farm (smiths where iron and customers meet, weavers, shipwrights,
-  merchants), settling where most goods and ways meet a good harbour. Trade with ships from abroad. Fishing stations, summer pastures,
-  trappers and their huts.
+- **F. Towns (done, `crafts.ts`, `outposts.ts`; see below):** people who live by crafts and trade, in villages and towns that grow by themselves where customers and
+  ships from abroad gather; summer farms, fishing stations and trappers' huts. Next here, if wanted: water mills, bridges and roads that a district or town pays for,
+  sealing, whaling and dried fish for export, churches, lords and the thing drawing people to a place.
 - **G. Balance** on several seeds against the targets below.
 
 **Step A, what the land gives** (`LandValues`, worked out once from the untouched land, ~120 ms; map mode *Land use* with
@@ -674,6 +674,29 @@ the road, and nothing joined up.
   6,000 km of paths and better, of it 850 km of pack trails and 40 km of cart tracks.
 - *Time:* seed strategy to year 100 takes ~8 minutes and 1 GB at 50 m (the ground alone ~25 s), under 2 minutes at 100 m. Tests use 200 m. Nothing is done yet to make it run on a phone.
 - **Wear, thresholds, journeys and the 0.7 are my own estimates.** A new meeting place starts working two years after it is founded.
+
+**Step F, towns** (`crafts.ts`, `outposts.ts`; run by `Trade` and `Farms`). Nobody decides where towns are.
+- *Households:* a craftsman's household is a `Farm` without land (`craft` ≥ 0, `place`), so births, weddings, deaths and moving work as before. Crafts: smiths, shoemakers and comb makers,
+  boatbuilders, merchants and boatmen, brewers and innkeepers; and trappers, who live alone in the best fur woods of a district.
+- *Work for hire* (`shareWork`, days a year at each place): the tools forged there (step E); 1.5 days a person for shoes, combs and harness; 6 days for each farm with a boat; 70 % of the carrying
+  between places; 200 days for each ship from abroad; 12 % on top for beer, beds and washing. Customers choose between places by (3 + craftsmen there)^1.35 × e^(−hours/6 or 8), Harris and Wilson's
+  model of shopping centres: the more there is, the more come. That is what makes a few places big and leaves most small.
+- *Taking up a craft:* 300 days of paid work keep a household; where there is work for one more, a couple without land for a farm, a family leaving a poor farm, or a single person from the nearest farm
+  with hands to spare moves in (up to 60 km; the hungry sooner). Craftsmen with less than half a year's work change craft or leave.
+- *Food:* a day's work buys 25 Mcal. They fish with their days off and buy the rest from what farms have to spare, before the hungry get help; what a district sells this way is
+  taken off the work it needs for goods.
+- *Ships from abroad:* one a year for every 900 people, after 12 years. They choose harbours by shelter × people within reach (e^(−hours/15)) × (3 + craftsmen)^1.6, and none that gets less than one a year.
+  Each brings 6 t of grain and 250 kg of *wares from abroad* (glass, fine cloth, wine, swords), and takes furs, iron, tar, querns, pots and cloth that nobody needs at home. New good: *furs*, from the habitat of
+  five fur animals × cold winters. Dried fish isn't exported yet.
+- *Outposts:* summer farms above ~100 m where nobody would live, each for up to 9 farms within 3½ hours: 12 % more hay at home (the animals are away) and 8 % more milk. Fishing stations by grounds where a day gives
+  over 7 Mcal, for up to 120 farms within 9 hours whose own grounds give under 5: up to 40 % of their days in late winter. They turn up where enough farms want one, and fall into ruin after three surveys without anybody.
+- *Trails:* customers' journeys and those to outposts wear trails like all others, so the ways into towns are the most used.
+- *Display:* houses in towns are smaller squares close together; places are drawn by size (*village* from 4 craftsmen's households, *town* from 15); ships' routes yellowish; from 9 and 18 px a km blue
+  squares for fishing stations and green ones for summer farms.
+- *Result (year 100; seeds strategy, alpha, gamma):* 4–5 % of 25,000–31,000 people live by crafts; the biggest town has 190–310 people, 4–11 places have over 50. Most are harbours, some lie inland where iron is
+  worked. 5–8 harbours get ships, in alpha one gets 25 of 33. ~320–370 summer farms, 33–40 fishing stations, ~20 trappers. About a third of the farms still go hungry in year 100: better
+  fishing lets more people live, not each of them live better; that is for step G.
+- *Compared with* Norway around 1300, where Bergen may have had 7,000 of some 450,000 people (2 %) and all towns together perhaps 3–5 % (from memory, not checked). **Days of work, distances, powers and cargoes are my own estimates.**
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in
 about 60 years (c. 870–930) through ships: estimates of the immigrants range from 4,300 to 24,000. So ships keep coming:

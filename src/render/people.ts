@@ -2,6 +2,7 @@ import { Container, Graphics, Text } from 'pixi.js';
 import { hexToPixel, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
 import { smoothstep } from '../core/math';
+import { CRAFTS } from '../core/people/crafts';
 import type { Farm } from '../core/people/farms';
 import type { Settler } from '../core/people/person';
 import type { GroundGrid } from '../core/people/ground';
@@ -134,7 +135,8 @@ export class PeopleLayer {
     const dots = new Set<number>();
     for (const f of farms) {
       // Far out the mark of the place stands for its houses.
-      if (f.craft >= 0 && out < 1) continue;
+      const inTown = f.craft >= 0 && !CRAFTS[f.craft]!.away;
+      if (inTown && out < 1) continue;
       if (out === 0) {
         if (dots.has(f.tile)) continue;
         dots.add(f.tile);
@@ -142,10 +144,10 @@ export class PeopleLayer {
       const c = hexToPixel(map.q[f.tile]!, map.r[f.tile]!, size);
       const p = positionOf(f, grid, map, size);
       let [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
-      const wide = f.craft < 0 ? w : Math.max(HOUSE_KM, HOUSE_PX / zoom);
+      const wide = !inTown ? w : Math.max(HOUSE_KM, HOUSE_PX / zoom);
       const cut = (1 - out) * wide * (1 - Math.SQRT1_2);
       const h = wide / 2;
-      if (f.craft >= 0 && grid) {
+      if (inTown && grid) {
         // Not in rows and columns like the squares of the ground.
         x += grid.cellKm * SCATTER * (((f.id * 0.754877666) % 1) - 0.5);
         y += grid.cellKm * SCATTER * (((f.id * 0.569840291) % 1) - 0.5);
