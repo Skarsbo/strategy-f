@@ -628,6 +628,9 @@ and lacks. Trails, places and boat routes show on all maps; the Travel mode uses
   stones from schist, timber from growth or peat. Not used yet: copper, flint, furs, hides.
 - *Meeting places:* the first is the old landing. Where about nine farms lie far from any (1.3–3 hours, sooner in districts
   with over 40 farms) they get one of their own, by the shore, fresh water, ploughable ground and existing ways. Every tile belongs to the one that is quickest to reach.
+- *Names* (`placeNames.ts`, `inlets.ts`): the first part is drawn among what is found within 3 km (oaks, clay, bog iron, salmon, seabirds, basalt, high hills, being far north …), a few plain
+  ones besides; the ending from the shape of the spot (bay, headland, sheltered harbour, isthmus, river mouth, valley, clearing). Narrow arms of the sea at least 8 km long are fjords,
+  passages of 3 km or more sounds; they get names too, written on the water once somebody has seen them, and 40 % of the places on their shores take after them.
 - *Exchange:* each district buys from where making + carriage costs least; makers serve their own first; sold out → the next seller.
   What costs over about 3–20 times the best price they do without. Carriage a tonne-hour: 4 man-hours by packhorse, 1.6 by cart (on cart tracks), 1.4 by boat, plus 2 for each
   loading, and 6 % of the goods' worth for every day on the way. So timber goes nowhere, stones and tools across the island, and most goods

@@ -545,6 +545,8 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   if (settling.weekOfYear !== null) rows.push({ text: `Now: ${Farms.season(settling.weekOfYear)}.`, muted: true });
   if (i < 0) return rows;
 
+  const water = settling.waters.find((w) => w.tiles.includes(i));
+  if (water) rows.push({ heading: `${water.name}, ${water.kind}, ${Math.round(water.km)} km long` });
   const here = farms.filter((f) => f.tile === i);
   if (here.length) rows.push({ heading: here.length > 1 ? `${here.length} farms here` : 'Farm here' });
   for (const f of here) rows.push({ text: farmText(f, settling) });

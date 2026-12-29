@@ -6,6 +6,7 @@ import type { Resources } from '../resources';
 import { createRng, type Rng } from '../rng';
 import { type SeasonSim, WEEKS_PER_YEAR } from '../season';
 import { SPECIES_BY_ID, type SpeciesId, type Wildlife } from '../wildlife';
+import type { NamedWater } from './placeNames';
 import { type Community, COW_MCAL, type FarmingState, Farms, HAY_DAYS, SHIP_HERD, SLAUGHTER_MCAL, STEP_WEEKS } from './farms';
 import { HAY_PER_COW_T, type LandValues } from './land';
 import { ADULT_AGE, ageOf, asFarmer, asSettler, describe, HELPER_AGE, needKcal, newborn, type Person, type Settler, shipload, type Skill, SMALL_CHILD_AGE, type Task, workShare, yearlyBirths, yearlyDeathRisk } from './person';
@@ -295,6 +296,11 @@ export class Settling {
     });
     this.week = (year + 1) * WEEKS_PER_YEAR;
     this.whole = true;
+  }
+
+  /** Named fjords and sounds; none before people live here for good. */
+  get waters(): readonly NamedWater[] {
+    return this.state.farming ? this.farms.trade.names.waters : [];
   }
 
   private get farms(): Farms {

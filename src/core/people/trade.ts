@@ -6,7 +6,7 @@ import type { Rng } from '../rng';
 import type { TileCentres } from '../squareGrid';
 import { CLOTH_PER_COW, effort, FOODS, GOOD_BY_ID, GOOD_INDEX, type GoodId, type GoodInfo, GOODS, IRON_PER_TOOL, LandOffers, SHEEP } from './goods';
 import type { LandValues } from './land';
-import { placeName } from './placeNames';
+import { Names } from './placeNames';
 import { Ground, type GroundGrid, type GroundParams } from './ground';
 import { type Crossing, DAY_H, levelOf, noTrails, stepKm, stepOf, type Trails, Ways } from './trails';
 import { edgeId, type Travel } from './travel';
@@ -188,7 +188,7 @@ export class Trade {
   constructor(
     private readonly map: HexMap,
     private readonly land: LandValues,
-    resources: Resources,
+    private readonly resources: Resources,
     private readonly travel: Travel,
     private readonly pos: TileCentres,
     private readonly rng: Rng,
@@ -283,13 +283,19 @@ export class Trade {
   }
 
   /** Whether people here keep more sheep, or more cattle: the share of sheep. */
+  private namesCache: Names | null = null;
+
+  get names(): Names {
+    return (this.namesCache ??= new Names(this.map, this.p.tileSizeKm, this.land, this.resources, this.rng.fork('names')));
+  }
+
   sheepShare(tile: number): number {
     return this.sheep[tile]!;
   }
 
   found(t: TradeState, tile: number, year: number): Place {
     const id = t.nextPlace++;
-    const name = placeName(this.map, tile, new Set(t.places.map((p) => p.name)), this.rng.fork(`place ${id}`));
+    const name = this.names.place(tile, new Set(t.places.map((p) => p.name)), this.rng.fork(`place ${id}`));
     const at = this.site(t, tile, 'place', [], this.rng.fork(`square ${id}`));
     const place: Place = {
       id, tile, at, founded: year, name, farms: 0, people: 0, offer: zeros(), effort: zeros(), need: zeros(), made: zeros(), bought: zeros(), sold: zeros(),

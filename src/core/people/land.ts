@@ -206,6 +206,8 @@ export class LandValues {
    * and fishing in people fed.
    */
   readonly value: Record<LandValueId, Float32Array>;
+  /** Where animals live, untouched (per km²). */
+  readonly habitat: Wildlife['habitat'];
   /** Area of a tile (km²). */
   readonly tileKm2: number;
 
@@ -223,6 +225,7 @@ export class LandValues {
     this.hayNearT = array();
     this.value = { farm: array(), landing: array(), grain: array(), hay: array(), grazing: array(), wood: array(), hunting: array(), fishing: array() };
 
+    this.habitat = wildlife.habitat;
     this.wildFood(wildlife);
     for (let i = 0; i < n; i++) if (map.waterBody[i] === DRY) this.landTile(map, i, p);
     const exposure = new Map<number, number>();

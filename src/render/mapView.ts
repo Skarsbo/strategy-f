@@ -31,6 +31,7 @@ import { Shores } from './coast';
 import { FineRivers, fineReliefSprite } from './fineLayer';
 import { PeopleLayer } from './people';
 import { RoadLayer, type TradeView } from './roads';
+import { WaterNames } from './waterNames';
 import { Rivers } from './rivers';
 import { seasonalLake, seasonalSea, snowOn, vegetationColor } from './seasonColors';
 import { hillshade } from './shading';
@@ -91,6 +92,7 @@ export class MapView {
   private highlight = new Graphics();
   private people = new PeopleLayer();
   private roads = new RoadLayer();
+  private waterNames = new WaterNames();
   private tradeView: TradeView = 'roads';
   private settling: Settling | null = null;
   private map: HexMap | null = null;
@@ -106,7 +108,7 @@ export class MapView {
 
   constructor() {
     // The grid lies on top of everything on the map.
-    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.roads.roads, this.people.root, this.roads.places, this.highlight);
+    this.root.addChild(this.terrain, this.coast, this.rivers, this.fineRiverLines, this.ice, this.grid, this.roads.roads, this.waterNames.root, this.people.root, this.roads.places, this.highlight);
     this.ice.visible = false;
   }
 
@@ -280,6 +282,7 @@ export class MapView {
     if (!this.map) return;
     this.people.draw(settling, this.map, this.size, this.scale);
     const farming = settling?.state.farming ?? null;
+    this.waterNames.draw(settling?.waters ?? [], settling?.state.known ?? null, this.map, this.size, this.scale);
     this.roads.draw(farming?.trade ?? null, farming?.farms ?? [], farming?.years.length ?? 0, this.mode === 'people' ? this.tradeView : null, this.map, this.size, this.scale);
   }
 

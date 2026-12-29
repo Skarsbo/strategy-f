@@ -259,7 +259,7 @@ export class Farms {
   private scoredFor: FarmingState | null = null;
   /** Whether fish rather than game is what the wild gives here. */
   private readonly fishing: Uint8Array;
-  private readonly trade: Trade;
+  readonly trade: Trade;
   /** Everybody by farm, for the step at hand. */
   private households = new Map<number, Person[]>();
 
