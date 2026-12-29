@@ -12,7 +12,8 @@ import { GOODS } from '../core/people/goods';
 import { ADULT_AGE, describe, SMALL_CHILD_AGE, TASK_NAMES, type Task } from '../core/people/person';
 import type { EventKind, Settling } from '../core/people/settling';
 import { trailName } from '../core/people/trails';
-import { type Place, Trade, type TradeState } from '../core/people/trade';
+import { type Place, rankOf, RANKS, Trade, type TradeState } from '../core/people/trade';
+import { CRAFTS } from '../core/people/crafts';
 import { FOOD_SOURCE_NAMES, type FoodSource } from '../core/people/wildFood';
 import { BRIDGE_FLOW, BRIDGED_LEVEL, type Reach, ROAD_NAMES, type Travel, TRAVEL_MODE_BY_ID, type TravelMode } from '../core/people/travel';
 import { REACH_BANDS } from '../render/palette';
@@ -533,10 +534,14 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   let herd = 0;
   let hungry = 0;
   for (const f of farms) {
+    if (f.craft >= 0) continue;
     herd += f.herd;
     if (f.hunger > 0.05) hungry++;
   }
-  const rows: Row[] = [{ cells: [plural(farms.length, 'farm'), `${plural(Math.round(herd), 'cow')}`] }];
+  const rows: Row[] = [{ cells: [plural(farms.filter((f) => f.craft < 0).length, 'farm'), `${plural(Math.round(herd), 'cow')}`] }];
+  const towns = trade.places.filter((p) => p.rank > 0 && rankOf(p) > 0);
+  const crafts = years.at(-1)?.town ?? 0;
+  if (crafts) rows.push({ text: `${crafts.toLocaleString()} live by crafts and trade${towns.length ? `, in ${listed(RANKS.map((r, k) => [r.name, towns.filter((p) => rankOf(p) === k).length] as const).slice(1).reverse())}` : ''}.` });
   const last = years.at(-1);
   if (last) rows.push({ text: `Last year: ${last.born} born, ${last.died} died${last.came ? `, ${last.came} came by ship` : ''}.` });
   if (hungry) rows.push({ text: `${plural(hungry, 'farm')} short of food this winter.` });
@@ -547,7 +552,7 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
 
   const water = settling.waters.find((w) => w.tiles.includes(i));
   if (water) rows.push({ heading: `${water.name}, ${water.kind}, ${Math.round(water.km)} km long` });
-  const here = farms.filter((f) => f.tile === i);
+  const here = farms.filter((f) => f.tile === i && f.craft < 0);
   if (here.length) rows.push({ heading: here.length > 1 ? `${here.length} farms here` : 'Farm here' });
   for (const f of here) rows.push({ text: farmText(f, settling) });
   const { cleared, ploughed } = farming;
@@ -561,7 +566,16 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
 
 /** The district a tile belongs to: what it has, what it sells, and what it must get from elsewhere. */
 function placeRows(p: Place, trade: TradeState, i: number): Row[] {
-  const rows: Row[] = [{ heading: i === p.tile ? `${p.name}, meeting place` : `The district of ${p.name}` }];
+  const rows: Row[] = [];
+  if (i === p.tile) {
+    rows.push({ heading: `${p.name}, ${RANKS[rankOf(p)]!.name}` });
+    if (p.town) rows.push({ text: `${plural(p.town, 'person', 'people')} here live by crafts and trade: ${CRAFTS.map((c, k) => [p.crafts[k]!, c] as const).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0]).map(([n, c]) => plural(n, c.name, c.plural)).join(', ')}.` });
+    if (p.ships >= 0.5) {
+      const taken = GOODS.map((g, k) => [g.name, p.abroad[k]!] as const).filter(([, kg]) => kg > 50).sort((a, b) => b[1] - a[1]).map(([name, kg]) => `${name} ${fmtKg(kg)}`);
+      rows.push({ text: `Some ${plural(Math.round(p.ships), 'ship')} from abroad a year, with grain and fine wares${taken.length ? `. They take ${taken.join(', ')}` : ''}.` });
+    }
+  }
+  rows.push({ heading: `The district of ${p.name}` });
   rows.push({ text: `${plural(p.farms, 'farm')} with ${p.people.toLocaleString()} people.` });
   const own: string[] = [];
   const sells: [string, number][] = [];
@@ -583,6 +597,11 @@ function placeRows(p: Place, trade: TradeState, i: number): Row[] {
   if (buys.length) rows.push({ text: `Buys: ${list(buys)}.` });
   if (lacks.length) rows.push({ text: `Has too little: ${lacks.join(', ')}.` });
   return rows;
+}
+
+/** "2 towns and 5 villages"; leaves out what there is none of. */
+function listed(of: readonly (readonly [string, number])[]): string {
+  return of.filter(([, n]) => n > 0).map(([name, n]) => plural(n, name)).join(' and ');
 }
 
 /** An amount of goods in a year. */

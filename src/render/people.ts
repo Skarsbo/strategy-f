@@ -16,6 +16,11 @@ const FARM = 0x3e2413;
 /** Farms are plain squares: width in the land (km), but never less than this on screen (px). */
 const FARM_KM = 0.08;
 const FARM_PX = 2.4;
+/** Houses in villages and towns are smaller, and stand close. */
+const HOUSE_KM = 0.036;
+const HOUSE_PX = 1.7;
+/** They lie this far to and fro from the middle of their square of ground, as a share of it. */
+const SCATTER = 0.8;
 /**
  * Zoomed out, the farms of a tile draw together into one round dot in its middle: from the second to
  * the first of these widths of a tile on screen (px). Far out the dot is this share of the tile.
@@ -125,18 +130,26 @@ export class PeopleLayer {
     const w = Math.max(FARM_KM, Math.min(FARM_PX / zoom, DOT_SHARE * tileKm));
     // How far the farms are from the middle of the tile: 0 there, 1 where they really lie.
     const out = smoothstep(...GATHER_PX, tileKm * zoom);
-    const cut = (1 - out) * w * (1 - Math.SQRT1_2);
     const points: number[] = [];
     const dots = new Set<number>();
     for (const f of farms) {
+      // Far out the mark of the place stands for its houses.
+      if (f.craft >= 0 && out < 1) continue;
       if (out === 0) {
         if (dots.has(f.tile)) continue;
         dots.add(f.tile);
       }
       const c = hexToPixel(map.q[f.tile]!, map.r[f.tile]!, size);
       const p = positionOf(f, grid, map, size);
-      const [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
-      const h = w / 2;
+      let [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
+      const wide = f.craft < 0 ? w : Math.max(HOUSE_KM, HOUSE_PX / zoom);
+      const cut = (1 - out) * wide * (1 - Math.SQRT1_2);
+      const h = wide / 2;
+      if (f.craft >= 0 && grid) {
+        // Not in rows and columns like the squares of the ground.
+        x += grid.cellKm * SCATTER * (((f.id * 0.754877666) % 1) - 0.5);
+        y += grid.cellKm * SCATTER * (((f.id * 0.569840291) % 1) - 0.5);
+      }
       points.push(x - h + cut, y - h, x + h - cut, y - h, x + h, y - h + cut, x + h, y + h - cut, x + h - cut, y + h, x - h + cut, y + h, x - h, y + h - cut, x - h, y - h + cut);
     }
     this.farms.set(points);

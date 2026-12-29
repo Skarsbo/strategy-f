@@ -43,6 +43,9 @@ const OFF_PX = 0.3;
 /** Boat routes are dotted lines, where this much goes between two places in a year (kg): a little, much. */
 const LANE = 0xd5ecff;
 const LANE_KG = [5000, 40000] as const;
+/** Ships from abroad: long dashes, on and off (px). */
+const SHIP_LANE = 0xffe9b8;
+const SHIP_DASH_PX = [7, 5] as const;
 /** Goods on their way; places that sell, buy, or neither. */
 const FLOW = 0xffc83d;
 const SELLS = 0x58d06a;
@@ -70,6 +73,7 @@ export class RoadLayer {
   private trailLines: Float32Array[][] = [];
   private trailsFor: Trails | null = null;
   private wayLines = new Map<Link, Float32Array>();
+  private readonly seaLanes = new WeakMap<number[], Float32Array>();
 
   constructor() {
     for (const { alpha } of TRAILS) {
@@ -142,6 +146,7 @@ export class RoadLayer {
     const g = this.lines;
     const water = grid.width * grid.height;
     const sum = (kg: readonly number[]) => kg.reduce((a, b) => a + b, 0);
+    this.drawSeaLanes(trade, grid, map, size, zoom);
     for (const busy of [false, true]) {
       let any = false;
       for (const l of trade.links) {
@@ -156,6 +161,34 @@ export class RoadLayer {
         }
       }
       if (any) g.stroke({ width: (busy ? 1.6 : 0.9) / zoom, color: LANE, alpha: busy ? 0.75 : 0.5 });
+    }
+  }
+
+  /** The way of ships from abroad to their harbours: long dashes. */
+  private drawSeaLanes(trade: TradeState, grid: GroundGrid, map: HexMap, size: number, zoom: number): void {
+    const water = grid.width * grid.height;
+    for (const p of trade.places) {
+      if (p.lane.length < 2) continue;
+      let line = this.seaLanes.get(p.lane);
+      if (!line) this.seaLanes.set(p.lane, (line = wayLine(Int32Array.from(p.lane, (i) => water + i), grid, map, size, size * SQRT3)));
+      const width = (0.8 + Math.min(1.2, Math.sqrt(p.ships) / 4)) / zoom;
+      const [dash, gap] = [SHIP_DASH_PX[0] / zoom, SHIP_DASH_PX[1] / zoom];
+      // From the harbour outwards.
+      let left = dash;
+      let on = true;
+      for (let n = line.length / 2 - 1; n > 0; n--) {
+        let [x, y] = [line[2 * n]!, line[2 * n + 1]!];
+        const [bx, by] = [line[2 * n - 2]!, line[2 * n - 1]!];
+        for (let km = Math.hypot(bx - x, by - y); km > 1e-6; km = Math.hypot(bx - x, by - y)) {
+          const f = Math.min(1, left / km);
+          const [ex, ey] = [x + f * (bx - x), y + f * (by - y)];
+          if (on) this.lines.moveTo(x, y).lineTo(ex, ey);
+          [x, y] = [ex, ey];
+          left -= f * km;
+          if (left <= 1e-9) [left, on] = [on ? gap : dash, !on];
+        }
+      }
+      this.lines.stroke({ width, color: SHIP_LANE, alpha: 0.6 });
     }
   }
 
@@ -182,13 +215,13 @@ export class RoadLayer {
     const most = Math.max(1, ...trade.places.map((p) => Math.abs(deals(p))));
     const wanted = new Set<number>();
     const named: { x: number; y: number; half: number }[] = [];
-    const biggest = [...trade.places].sort((a, b) => Math.abs(deals(b)) - Math.abs(deals(a)) || b.people - a.people);
+    const biggest = [...trade.places].sort((a, b) => Math.abs(deals(b)) - Math.abs(deals(a)) || b.town - a.town || b.people - a.people);
     biggest.forEach((p, k) => {
       const { x, y } = positionOf(p, trade.grid, map, size);
       const deal = deals(p);
       const color = good < 0 || Math.abs(deal) < 1 ? PLACE : deal > 0 ? SELLS : BUYS;
       // A square for the market place, by the size of the district or of its trade.
-      const r = (good < 0 ? (zoom >= NAMES_FROM || k < FIRST_NAMES ? 2 : 1) + Math.min(2.5, Math.sqrt(p.people) / 10) : 2 + 6 * Math.sqrt(Math.abs(deal) / most)) * px;
+      const r = (good < 0 ? (zoom >= NAMES_FROM || k < FIRST_NAMES || p.town > 40 ? 2 : 1) + Math.min(1, Math.sqrt(p.people) / 25) + Math.min(4.5, Math.sqrt(p.town) / 5) : 2 + 6 * Math.sqrt(Math.abs(deal) / most)) * px;
       g.rect(x - r, y - r, 2 * r, 2 * r).fill(color).stroke({ width: 1.3 * px, color: DARK });
       // Names of smaller places give way where they would cover those of bigger ones.
       const half = 3.5 * p.name.length;

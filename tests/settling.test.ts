@@ -11,7 +11,8 @@ import { ADULT_AGE, ageOf, needKcal, shipload } from '../src/core/people/person'
 import type { SettlingOptions, SettlingState } from '../src/core/people/settling';
 import { forEachWithin } from '../src/core/neighbourhood';
 import { Resources } from '../src/core/resources';
-import type { TradeState } from '../src/core/people/trade';
+import { households } from '../src/core/people/crafts';
+import { rankOf, type TradeState } from '../src/core/people/trade';
 import { levelOf, stepOf } from '../src/core/people/trails';
 import { Travel } from '../src/core/people/travel';
 import { createRng } from '../src/core/rng';
@@ -240,7 +241,8 @@ describe('the farms', () => {
       expect(byId.get(x.head)?.household).toBe(x.id);
       expect(x.herd).toBeGreaterThanOrEqual(0);
       expect(x.stores).toBeGreaterThanOrEqual(0);
-      homes[x.tile]!++;
+      if (x.craft < 0) homes[x.tile]!++;
+      else expect(x.plots).toHaveLength(0);
       for (const p of x.plots) {
         field[p.tile]! += p.field;
         used[p.tile]! += p.field + p.meadow;
@@ -293,7 +295,7 @@ describe('trade and roads', () => {
         net.set(l.b, net.get(l.b)! + kg);
       }
       for (const p of trade.places) {
-        expect(Math.abs(net.get(p.id)! - (p.bought[g]! - p.sold[g]!))).toBeLessThan(1);
+        expect(Math.abs(net.get(p.id)! - (p.bought[g]! + p.abroad[g]! - p.sold[g]!))).toBeLessThan(1);
         // What the land doesn't have can't be sold.
         if (['iron', 'salt', 'tar', 'pots', 'stones', 'timber'].includes(good.id)) expect(p.sold[g]!).toBeLessThanOrEqual(p.offer[g]! + 1);
       }
@@ -305,6 +307,34 @@ describe('trade and roads', () => {
       expect(p.upkeep).toBeGreaterThan(8);
       expect(p.upkeep).toBeLessThan(40);
     }
+  });
+
+  it('let some places grow into towns that live by crafts, the biggest by a harbour', () => {
+    const { places } = trade;
+    const byTile = new Map(places.map((p) => [p.tile, p]));
+    const houses = farms.filter((f) => f.craft >= 0);
+    for (const h of houses) expect(byTile.has(h.tile)).toBe(true);
+    const crafts = places.reduce((a, p) => a + households(p), 0);
+    expect(Math.abs(houses.length - crafts)).toBeLessThan(0.1 * crafts);
+    const town = places.reduce((a, p) => a + p.town, 0);
+    const people = places.reduce((a, p) => a + p.people, 0);
+    expect(town / people).toBeGreaterThan(0.01);
+    expect(town / people).toBeLessThan(0.1);
+    const bySize = [...places].sort((a, b) => b.town - a.town);
+    expect(rankOf(bySize[0]!)).toBe(2);
+    expect(bySize[0]!.ships).toBeGreaterThan(1);
+    // Most places stay without; the few big ones have most of the craftsmen.
+    expect(places.filter((p) => rankOf(p) > 0).length).toBeLessThan(places.length / 3);
+    for (const p of places) {
+      if (!p.ships) continue;
+      expect(real.land.value.landing[p.tile]!).toBeGreaterThan(0.2);
+      expect(p.lane.length).toBeGreaterThan(3);
+      for (const i of p.lane) expect(map.waterBody[i]).toBe(OCEAN);
+      for (let k = 1; k < p.lane.length; k++) expect(map.hasNeighbour(p.lane[k]!, (j) => j === p.lane[k - 1])).toBe(true);
+    }
+    // They have as much to eat as the farmers.
+    const hungry = (of: readonly Farm[]) => of.filter((f) => f.hunger > 0.05).length / of.length;
+    expect(hungry(houses)).toBeLessThan(0.1);
   });
 
   it('wear trails on dry land, joined up, from every farm', () => {

@@ -8,7 +8,8 @@ import { SquareGrid, type TileCentres, tileCentres } from '../squareGrid';
 import { HAY_PER_COW_T, PERSON_MCAL, type LandValues } from './land';
 import { ADULT_AGE, ageOf, CHILDBIRTH_DEATH, describe, needKcal, newborn, type Person, shipload, SMALL_CHILD_AGE, workShare, yearlyBirths, yearlyDeathRisk } from './person';
 import type { GroundParams } from './ground';
-import { type Harvest, Trade, type TradeState, UPKEEP_ALONE } from './trade';
+import { DAYS_A_HOUSEHOLD } from './crafts';
+import { FOOD_A_DAY, type Harvest, type Place, RANKS, rankOf, Trade, type TradeState, UPKEEP_ALONE } from './trade';
 import type { Travel } from './travel';
 
 /**
@@ -36,9 +37,12 @@ export interface Plot {
   meadow: number;
 }
 
+/** A household and what it lives by: a farm, or a craft in a village or town. */
 export interface Farm {
   id: number;
   tile: number;
+  /** The craft they live by (place in CRAFTS); -1: farming. */
+  craft: number;
   /** The farmhouse: place on the ground's grid (Ground; -1: unknown). */
   at: number;
   founded: number;
@@ -59,6 +63,8 @@ export interface Farm {
   hunger: number;
   /** Lean years in a row. */
   lean: number;
+  /** Paid work last year (days), for craftsmen. */
+  paid: number;
 }
 
 /** The island at the end of a year. */
@@ -66,6 +72,8 @@ export interface YearRecord {
   year: number;
   people: number;
   farms: number;
+  /** People living by crafts and trade. */
+  town: number;
   born: number;
   died: number;
   came: number;
@@ -164,6 +172,32 @@ const SAFETY = 1.3;
 const FIELD_EACH = 0.35;
 /** Clearing in a year (ha), at most. */
 const CLEAR_MOST = 2;
+
+// ---- Craftsmen ------------------------------------------------------------------------
+
+/** Somebody takes up a craft where there is paid work for so much of another household. */
+const OPENING = 0.8;
+/** At most so many new households for a craft and place in a year. */
+const OPENINGS_A_YEAR = 4;
+/** People move so far for work in a town (km); from a hungry home as if it were half as far. */
+const TO_TOWN_KM = 60;
+/** Craftsmen can work for others in at most this share of their days. */
+const PAID_MOST = 0.9;
+/** They want food for so much of the year in store. */
+const TOWN_STORE = 0.2;
+/** Craftsmen's children stay at home up to this many in the house. */
+const CROWDED_HOUSE = 8;
+/** Craftsmen with less paid work than this share of a full year's look for another craft. */
+const IDLE_CRAFT = 0.5;
+/** Towns and villages told of in the log, at most. */
+const RANKS_TOLD = 8;
+
+/** A place where another craftsman could live. */
+interface Opening {
+  place: Place;
+  craft: number;
+  left: number;
+}
 
 // ---- Sites and settlers -----------------------------------------------------------
 
@@ -507,14 +541,20 @@ export class Farms {
     return p;
   }
 
-  private found(c: Community, tile: number, year: number, head: Person): Farm {
+  private found(c: Community, tile: number, year: number, head: Person, trade: Opening | null = null): Farm {
     const s = c.farming;
     const id = s.nextFarm++;
-    const at = this.trade.site(s.trade, tile, 'farm', this.nextDoor(s, tile), this.rng.fork(`house ${id}`));
-    const farm: Farm = { id, tile, at, founded: year, head: head.id, plots: [], herd: 0, stores: 0, grain: 0, meat: 0, fish: 0, plenty: 1, hunger: 0, lean: 0 };
+    const lot = this.rng.fork(`house ${id}`);
+    const at = trade
+      ? this.trade.houseSite(s.trade, trade.place, s.farms.filter((f) => f.tile === tile).map((f) => f.at), lot)
+      : this.trade.site(s.trade, tile, 'farm', this.nextDoor(s, tile), lot);
+    const farm: Farm = { id, tile, craft: trade ? trade.craft : -1, at, founded: year, head: head.id, plots: [], herd: 0, stores: 0, grain: 0, meat: 0, fish: 0, plenty: 1, hunger: 0, lean: 0, paid: 0 };
     s.farms.push(farm);
-    s.homes[tile]!++;
-    this.landChanged(tile);
+    if (trade) trade.left--;
+    else {
+      s.homes[tile]!++;
+      this.landChanged(tile);
+    }
     this.households.set(farm.id, []);
     return farm;
   }
@@ -547,8 +587,10 @@ export class Farms {
       s.ploughed[p.tile]! -= p.field;
       this.landChanged(p.tile);
     }
-    s.homes[farm.tile]!--;
-    this.landChanged(farm.tile);
+    if (farm.craft < 0) {
+      s.homes[farm.tile]!--;
+      this.landChanged(farm.tile);
+    }
     s.market += farm.herd;
     s.farms.splice(s.farms.indexOf(farm), 1);
     this.households.delete(farm.id);
@@ -659,9 +701,91 @@ export class Farms {
   private spring(c: Community, year: number, rng: Rng): void {
     this.explore(c);
     this.ships(c, year, rng.fork('ships'));
-    this.leavePoorFarms(c, year);
-    this.weddings(c, year, rng.fork('weddings'));
+    const openings = this.openings(c.farming);
+    this.changeCraft(c.farming, openings);
+    this.leavePoorFarms(c, year, openings);
+    this.weddings(c, year, rng.fork('weddings'), openings);
+    this.goToTown(c, year, openings);
     this.findWork(c);
+  }
+
+  /** Where there is paid work for more craftsmen than there are. */
+  private openings(s: FarmingState): Opening[] {
+    const count = new Map<string, number>();
+    for (const f of s.farms) if (f.craft >= 0) count.set(`${f.tile} ${f.craft}`, (count.get(`${f.tile} ${f.craft}`) ?? 0) + 1);
+    const out: Opening[] = [];
+    for (const place of s.trade.places) {
+      place.work.forEach((days, craft) => {
+        const more = days / DAYS_A_HOUSEHOLD - (count.get(`${place.tile} ${craft}`) ?? 0);
+        if (more >= OPENING) out.push({ place, craft, left: Math.min(OPENINGS_A_YEAR, Math.floor(more + 1 - OPENING)) });
+      });
+    }
+    return out;
+  }
+
+  /** Craftsmen with little to do turn to something else that is wanted where they live. */
+  private changeCraft(s: FarmingState, openings: readonly Opening[]): void {
+    for (const f of s.farms) {
+      if (f.craft < 0 || f.founded >= s.years.length - 2 || f.paid > IDLE_CRAFT * DAYS_A_HOUSEHOLD) continue;
+      const other = openings.find((o) => o.place.tile === f.tile && o.left > 0);
+      if (!other) continue;
+      other.left--;
+      f.craft = other.craft;
+    }
+  }
+
+  /** The nearest opening for somebody from this tile. */
+  private nearestOpening(openings: readonly Opening[], tile: number): Opening | null {
+    const { xs, ys } = this.pos;
+    let best: Opening | null = null;
+    let near = TO_TOWN_KM;
+    for (const o of openings) {
+      if (o.left < 1) continue;
+      const km = Math.hypot(xs[o.place.tile]! - xs[tile]!, ys[o.place.tile]! - ys[tile]!);
+      if (km < near) [best, near] = [o, km];
+    }
+    return best;
+  }
+
+  /** Single people from farms with hands to spare, or little food, take up the crafts there is work for. */
+  private goToTown(c: Community, year: number, openings: readonly Opening[]): void {
+    if (!openings.some((o) => o.left > 0)) return;
+    const { xs, ys } = this.pos;
+    const farms = new Map(c.farming.farms.map((f) => [f.id, f]));
+    const ready: { p: Person; farm: Farm }[] = [];
+    for (const p of c.people) {
+      if (p.partner >= 0) continue;
+      const age = ageOf(p, c.now);
+      const farm = farms.get(p.household);
+      if (age < 18 || age > 40 || !farm || farm.head === p.id) continue;
+      ready.push({ p, farm });
+    }
+    const gone = new Set<Person>();
+    for (const o of openings) {
+      const x = xs[o.place.tile]!;
+      const y = ys[o.place.tile]!;
+      while (o.left > 0) {
+        let best: (typeof ready)[number] | null = null;
+        let near = TO_TOWN_KM;
+        for (const r of ready) {
+          const km = Math.hypot(xs[r.farm.tile]! - x, ys[r.farm.tile]! - y) * (r.farm.hunger > 0.05 ? 0.5 : 1);
+          if (km >= near || gone.has(r.p)) continue;
+          if (r.farm.hunger <= 0.05 && this.hands(c, r.farm) < 3) continue;
+          [best, near] = [r, km];
+        }
+        if (!best) break;
+        gone.add(best.p);
+        const home = this.found(c, o.place.tile, year, best.p, o);
+        const food = 0.1 * best.farm.stores;
+        best.farm.stores -= food;
+        home.stores += food;
+        this.moveIn(home, best.p);
+      }
+    }
+  }
+
+  private hands(c: Community, f: Farm): number {
+    return this.households.get(f.id)!.reduce((a, p) => a + workShare(ageOf(p, c.now)), 0);
   }
 
   private ships(c: Community, year: number, rng: Rng): void {
@@ -714,7 +838,7 @@ export class Farms {
   }
 
   /** After years of want a household tries its luck elsewhere, if there is anything better. */
-  private leavePoorFarms(c: Community, year: number): void {
+  private leavePoorFarms(c: Community, year: number, openings: readonly Opening[]): void {
     const s = c.farming;
     for (const farm of [...s.farms]) {
       if (farm.lean < LEAN_YEARS) continue;
@@ -722,19 +846,21 @@ export class Farms {
       const people = this.households.get(farm.id) ?? [];
       const head = c.byId.get(farm.head);
       if (!people.length || !head) continue;
-      const at = this.chooseSite(c, farm.tile, NEAR_HOME_KM, Math.max(NEWCOMERS_SITE, 1.15 * this.siteScore(s, farm.tile)));
-      if (at < 0) continue;
-      const next = this.found(c, at, year, head);
+      const at = this.chooseSite(c, farm.tile, NEAR_HOME_KM, Math.max(NEWCOMERS_SITE, farm.craft < 0 ? 1.15 * this.siteScore(s, farm.tile) : 0));
+      const work = at < 0 ? this.nearestOpening(openings, farm.tile) : null;
+      if (at < 0 && !work) continue;
+      const next = this.found(c, work ? work.place.tile : at, year, head, work);
       for (const p of [...people]) this.moveIn(next, p);
-      next.herd = farm.herd;
       next.stores = farm.stores;
-      farm.herd = 0;
+      // Animals are sold by those who go to town.
+      if (!work) [next.herd, farm.herd] = [farm.herd, 0];
       this.abandon(c, farm);
+      if (work) continue;
       this.claimHay(s, next, 1.3 * HAY_PER_COW_T * Math.max(1, next.herd));
     }
   }
 
-  private weddings(c: Community, year: number, rng: Rng): void {
+  private weddings(c: Community, year: number, rng: Rng, openings: readonly Opening[]): void {
     const s = c.farming;
     const farms = new Map(s.farms.map((f) => [f.id, f]));
     const { xs, ys } = this.pos;
@@ -782,12 +908,13 @@ export class Farms {
       if (!home) home = this.needsHeir(c, his, groom) ? his : this.needsHeir(c, hers, bride) ? hers : null;
       if (!home) {
         const at = this.chooseSite(c, groom.tile, NEAR_HOME_KM, POOREST_SITE);
-        if (at >= 0) {
-          home = this.found(c, at, year, groom);
+        const work = at < 0 ? this.nearestOpening(openings, groom.tile) : null;
+        if (at >= 0 || work) {
+          home = this.found(c, work ? work.place.tile : at, year, groom, work);
           farms.set(home.id, home);
           this.dowry(s, home, his, hers);
         } else {
-          const roomy = (f: Farm) => f.plenty >= ROOM_FOR_ANOTHER && this.households.get(f.id)!.length < CROWDED;
+          const roomy = (f: Farm) => f.plenty >= ROOM_FOR_ANOTHER && this.households.get(f.id)!.length < (f.craft < 0 ? CROWDED : CROWDED_HOUSE);
           home = roomy(his) ? his : roomy(hers) ? hers : null;
         }
       }
@@ -804,9 +931,8 @@ export class Farms {
           if (next) from.head = next.id;
           else {
             for (const p of [...this.households.get(from.id)!]) this.moveIn(home, p);
-            home.herd += from.herd;
             home.stores += from.stores;
-            from.herd = 0;
+            if (home.craft < 0) [home.herd, from.herd] = [home.herd + from.herd, 0];
             this.abandon(c, from);
             farms.delete(from.id);
           }
@@ -831,14 +957,14 @@ export class Farms {
   /** Animals and food from both farms for the new one. */
   private dowry(s: FarmingState, home: Farm, his: Farm, hers: Farm): void {
     for (const f of new Set([his, hers])) {
-      const cows = Math.min(1.5, f.herd / 5);
+      const cows = home.craft < 0 ? Math.min(1.5, f.herd / 5) : 0;
       f.herd -= cows;
       home.herd += cows;
       const food = 0.25 * f.stores;
       f.stores -= food;
       home.stores += food;
     }
-    this.claimHay(s, home, HAY_PER_COW_T * 1.5 * Math.max(1.5, home.herd));
+    if (home.craft < 0) this.claimHay(s, home, HAY_PER_COW_T * 1.5 * Math.max(1.5, home.herd));
   }
 
   /** Who takes over a farm: the spouse, the eldest grown child, or somebody else grown who lives there. */
@@ -859,9 +985,9 @@ export class Farms {
   /** Single people leave farms with too many mouths for the nearest one short of hands. */
   private findWork(c: Community): void {
     const s = c.farming;
-    const hands = (f: Farm) => this.households.get(f.id)!.reduce((a, p) => a + workShare(ageOf(p, c.now)), 0);
+    const hands = (f: Farm) => this.hands(c, f);
     const have = new Map(s.farms.map((f) => [f, hands(f)]));
-    const short = s.farms.filter((f) => have.get(f)! < 2.6 && f.hunger < 0.05);
+    const short = s.farms.filter((f) => f.craft < 0 && have.get(f)! < 2.6 && f.hunger < 0.05);
     if (!short.length) return;
     const { xs, ys } = this.pos;
     const cell = (i: number, dx = 0, dy = 0) => 1000 * (Math.floor(xs[i]! / COURTING_KM) + dx) + Math.floor(ys[i]! / COURTING_KM) + dy;
@@ -924,17 +1050,27 @@ export class Farms {
     s.taken.forEach((t, node) => (s.taken[node] = t * (1 - FRESH_CATCH)));
     const upkeep = Trade.upkeep(s.trade);
     const cattle = this.aroundTiles(s.farms.map((f) => f.tile), (_, k) => s.farms[k]!.herd);
+    // Paid work for each craftsman's household, by place and craft (days).
+    const work = new Map<string, number>();
+    for (const p of s.trade.places) p.work.forEach((days, craft) => work.set(`${p.tile} ${craft}`, days));
+    const share0 = new Map<string, number>();
+    for (const f of s.farms) if (f.craft >= 0) share0.set(`${f.tile} ${f.craft}`, (share0.get(`${f.tile} ${f.craft}`) ?? 0) + 1);
+    for (const [key, n] of share0) work.set(key, (work.get(key) ?? 0) / n);
     const worked: Farm[] = [];
     const harvest: Harvest[] = [];
     for (const farm of s.farms) {
       const people = this.households.get(farm.id)!;
       if (!people.length) continue;
       const goods = upkeep.get(s.trade.placeOf[farm.tile]!) ?? UPKEEP_ALONE;
-      const need = this.work(s, farm, people, c.now, before, weather.warmer(farm.tile), weather.rain(farm.tile), goods, this.grazing(cattle, farm.tile));
+      let buys = 0;
+      let need: number;
+      if (farm.craft < 0) need = this.work(s, farm, people, c.now, before, weather.warmer(farm.tile), weather.rain(farm.tile), goods, this.grazing(cattle, farm.tile));
+      else [need, buys] = this.workInTown(s, farm, people, c.now, before, goods, work.get(`${farm.tile} ${farm.craft}`) ?? 0);
       worked.push(farm);
       harvest.push({
         tile: farm.tile,
         at: farm.at,
+        craft: farm.craft,
         people: people.length,
         herd: farm.herd,
         grain: farm.grain,
@@ -942,18 +1078,30 @@ export class Farms {
         fish: farm.fish,
         need,
         missing: farm.hunger * need,
-        spare: farm.hunger > 0 ? 0 : Math.max(0, farm.stores - KEEP_STORES * need) * HELPFUL,
+        spare: farm.hunger > 0 || farm.craft >= 0 ? 0 : Math.max(0, farm.stores - KEEP_STORES * need) * HELPFUL,
+        buys,
       });
     }
     // Goods change hands, and those with food to spare help the hungry.
     const known = s.trade.nextPlace;
     const relief = this.trade.autumn(s.trade, year, harvest);
     for (const p of s.trade.places) if (p.id >= known && p.id < 6) c.tell('good', `${p.name} becomes a meeting place for the farms around.`, p.tile);
+    for (const p of s.trade.places) {
+      const rank = rankOf(p);
+      if (rank <= p.rank) continue;
+      p.rank = rank;
+      if (s.trade.places.filter((q) => q.rank >= rank).length <= RANKS_TOLD) c.tell('good', `${p.name} grows into a ${RANKS[rank]!.name}: ${p.town} people there live by crafts and trade.`, p.tile);
+    }
     let short = 0;
     let need = 0;
     worked.forEach((farm, i) => {
       const h = harvest[i]!;
-      if (h.missing > 0) farm.hunger = Math.max(0, h.missing - relief[i]!) / h.need;
+      if (h.craft >= 0) {
+        // They buy for this winter first, and then some for the store.
+        const left = farm.stores - h.need + relief[i]!;
+        farm.hunger = Math.max(0, -left) / h.need;
+        farm.stores = clamp(left, 0, h.need);
+      } else if (h.missing > 0) farm.hunger = Math.max(0, h.missing - relief[i]!) / h.need;
       else farm.stores = Math.max(0, farm.stores + relief[i]!);
       need += h.need;
       short += farm.hunger * h.need;
@@ -966,6 +1114,48 @@ export class Farms {
     const share = need > 0 ? short / need : 0;
     if (share > s.usualShort + BAD_YEAR) c.tell('bad', `A bad harvest: ${Math.round(100 * share)}% too little food for the winter.`, s.farms[0]!.tile);
     s.usualShort += (share - s.usualShort) / 5;
+  }
+
+  /**
+   * A craftsman's year: paid work, and fishing or hunting for the family with the days left. Returns the food its people need, and
+   * what they want to buy and can pay for (Mcal). `work`: days of paid work to be had.
+   */
+  private workInTown(s: FarmingState, farm: Farm, people: readonly Person[], now: number, taken: Float64Array, goods: number, work: number): [number, number] {
+    let hands = 0;
+    let need = 0;
+    for (const p of people) {
+      const age = ageOf(p, now);
+      hands += workShare(age);
+      need += (365 * needKcal(p.sex, age)) / 1000;
+    }
+    const days = Math.max(0, hands * WORK_DAYS - HOUSE_DAYS - goods * people.length);
+    farm.paid = Math.min(work, PAID_MOST * days);
+    const wage = farm.paid * FOOD_A_DAY;
+    farm.stores *= 0.85;
+    const wanted = (1 + TOWN_STORE) * need - farm.stores;
+    const perDay = this.wildPerDay(farm.tile, taken);
+    const out = perDay > 0.5 ? Math.min(0.85 * (days - farm.paid), Math.max(0, wanted - wage) / perDay) : 0;
+    this.takeWild(s, farm.tile, out * perDay);
+    farm.grain = farm.meat = farm.fish = 0;
+    if (this.fishing[farm.tile]) farm.fish = out * perDay;
+    else farm.meat = out * perDay;
+    farm.stores += out * perDay;
+    farm.plenty = (out * perDay + wage) / Math.max(1, need);
+    const buys = clamp(wanted - out * perDay, 0, wage);
+    // What they can't pay for is up to their neighbours.
+    farm.hunger = Math.max(0, need - farm.stores - buys) / Math.max(1, need);
+    return [need, buys];
+  }
+
+  /** Food for a day of fishing or hunting, as thinned out as the grounds are (Mcal). */
+  private wildPerDay(i: number, taken: Float64Array): number {
+    return this.wildDay[i]! * (1 - clamp01(this.wildGrid.at(taken, i) / Math.max(1, this.wildGrid.at(this.wildYear, i))) ** 2);
+  }
+
+  private takeWild(s: FarmingState, i: number, mcal: number): void {
+    this.wildGrid.around(i, (node, w) => {
+      s.taken[node]! += FRESH_CATCH * w * mcal;
+    });
   }
 
   /** How well the animals around a tile are fed in summer: 1 where there is grazing for all. */
@@ -1028,7 +1218,7 @@ export class Farms {
     days -= sown * FIELD_DAYS;
 
     // Fish and game for what is missing, and some for the store.
-    const perDay = this.wildDay[farm.tile]! * (1 - clamp01(this.wildGrid.at(taken, farm.tile) / Math.max(1, this.wildGrid.at(this.wildYear, farm.tile))) ** 2);
+    const perDay = this.wildPerDay(farm.tile, taken);
     const missing = Math.max(0, 1.35 * need - food - farm.stores);
     const out = perDay > 0.5 ? Math.min(0.85 * days, missing / perDay) : 0;
     food += out * perDay;
@@ -1036,9 +1226,7 @@ export class Farms {
     if (this.fishing[farm.tile]) farm.fish = out * perDay;
     else farm.meat += out * perDay;
     days -= out;
-    this.wildGrid.around(farm.tile, (node, w) => {
-      s.taken[node]! += FRESH_CATCH * w * out * perDay;
-    });
+    this.takeWild(s, farm.tile, out * perDay);
 
     farm.plenty = food / Math.max(1, need);
     let left = farm.stores * 0.85 + food - need;
@@ -1171,11 +1359,14 @@ export class Farms {
     const s = c.farming;
     const people = c.people.length;
     const last = s.years.at(-1)?.people ?? 0;
-    s.years.push({ year, people, farms: s.farms.length, born: s.born, died: s.died, came: s.came });
+    let town = 0;
+    for (const f of s.farms) if (f.craft >= 0) town += this.households.get(f.id)!.length;
+    const farms = s.farms.reduce((n, f) => n + (f.craft < 0 ? 1 : 0), 0);
+    s.years.push({ year, people, farms, town, born: s.born, died: s.died, came: s.came });
     s.born = s.died = s.came = 0;
     if (!s.farms.length) return;
     const top = s.years.reduce((m, y) => (y.year < year ? Math.max(m, y.people) : m), 0);
-    for (const m of MILESTONES) if (people >= m && last < m && top < m) c.tell('good', `${m.toLocaleString('en')} people live on the island, on ${s.farms.length.toLocaleString('en')} farms.`, s.farms[0]!.tile);
+    for (const m of MILESTONES) if (people >= m && last < m && top < m) c.tell('good', `${m.toLocaleString('en')} people live on the island, on ${farms.toLocaleString('en')} farms.`, s.farms[0]!.tile);
   }
 
   /** What a week looks like on the farms, by the calendar. */

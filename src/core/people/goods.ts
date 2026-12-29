@@ -1,5 +1,6 @@
 import { DRY, type HexMap } from '../map';
-import type { Resources } from '../resources';
+import { peltQuality, type Resources } from '../resources';
+import { SPECIES_BY_ID, type SpeciesId } from '../wildlife';
 import type { LandValues } from './land';
 
 /**
@@ -11,7 +12,7 @@ import type { LandValues } from './land';
  * (PLAN.md, step E).
  */
 
-export type GoodId = 'grain' | 'meat' | 'fish' | 'cloth' | 'tools' | 'iron' | 'salt' | 'timber' | 'tar' | 'pots' | 'stones';
+export type GoodId = 'grain' | 'meat' | 'fish' | 'cloth' | 'tools' | 'iron' | 'salt' | 'timber' | 'tar' | 'pots' | 'stones' | 'furs' | 'wares';
 
 export interface GoodInfo {
   id: GoodId;
@@ -26,6 +27,8 @@ export interface GoodInfo {
   most: number;
   /** Food value (Mcal/kg). */
   mcal?: number;
+  /** Nice to have: going without costs them nothing. */
+  luxury?: true;
 }
 
 export const GOODS: readonly GoodInfo[] = [
@@ -40,6 +43,8 @@ export const GOODS: readonly GoodInfo[] = [
   { id: 'tar', name: 'tar', note: 'Burnt from pine roots, for boats and roofs.', need: 1, days: 0.4, most: 3 },
   { id: 'pots', name: 'pots', note: 'Carved from soapstone, or made of clay where there is none.', need: 0.8, days: 0.5, most: 4 },
   { id: 'stones', name: 'querns and whetstones', note: 'Cut from schist, which only some districts have.', need: 1.2, days: 0.25, most: 3 },
+  { id: 'furs', name: 'furs', note: 'Marten, beaver, fox and squirrel from the great woods where winters are cold. Most go abroad.', need: 0.05, days: 4, most: 12, luxury: true },
+  { id: 'wares', name: 'wares from abroad', note: 'Fine cloth, glass, wine, swords and silver, brought by ships to the best harbours.', need: 0.12, days: 4, most: 14, luxury: true },
 ];
 
 export const GOOD_BY_ID = Object.fromEntries(GOODS.map((g) => [g.id, g])) as Record<GoodId, GoodInfo>;
@@ -61,7 +66,10 @@ const YIELD_KM2: Partial<Record<GoodId, number>> = {
   tar: 400,
   pots: 3000,
   stones: 4000,
+  furs: 5,
 };
+/** How much each fur animal counts, where it is as common as it gets. */
+const FURS: Partial<Record<SpeciesId, number>> = { marten: 0.5, beaver: 0.35, fox: 0.2, squirrel: 0.35, otter: 0.2 };
 const WOOD_KG_M3 = 600;
 /** Share of the yearly growth of wood that gets used. */
 const WOOD_USED = 0.5;
@@ -95,6 +103,10 @@ export class LandOffers {
       set('tar', i, r.pine[i]!);
       set('pots', i, Math.max(r.soapstone[i]!, CLAY_POTS * r.clay[i]!));
       set('stones', i, r.whetstone[i]!);
+      const cold = peltQuality(map.temperature[i]! - map.seasonality[i]!);
+      let furs = 0;
+      for (const [id, w] of Object.entries(FURS) as [SpeciesId, number][]) furs += (w * land.habitat[id][i]!) / SPECIES_BY_ID[id].maxDensity;
+      set('furs', i, Math.min(1, cold * furs));
       const fuel = WOOD_USED * WOOD_KG_M3 * land.value.wood[i]! + PEAT_KG_KM2 * r.peat[i]!;
       if (fuel > 1000) set('timber', i, 1, fuel);
     }
