@@ -558,6 +558,7 @@ function farmingRows(farming: FarmingState, settling: Settling, i: number): Row[
   const here = farms.filter((f) => f.tile === i && f.craft < 0);
   if (here.length) rows.push({ heading: here.length > 1 ? `${here.length} farms here` : 'Farm here' });
   for (const f of here) rows.push({ text: farmText(f, settling) });
+  for (const e of farming.empty) if (e.tile === i) rows.push({ heading: 'Empty farm' }, { text: `Founded in year ${e.founded}, left in year ${e.left}. The house still stands.` });
   for (const f of farms) if (f.tile === i && f.craft >= 0 && CRAFTS[f.craft]!.away) rows.push({ heading: `A ${CRAFTS[f.craft]!.name}'s hut` });
   for (const o of trade.outposts) {
     if (o.tile !== i || !o.farms) continue;

@@ -283,7 +283,7 @@ export class MapView {
     this.people.draw(settling, this.map, this.size, this.scale);
     const farming = settling?.state.farming ?? null;
     this.waterNames.draw(settling?.waters ?? [], settling?.state.known ?? null, this.map, this.size, this.scale);
-    this.roads.draw(farming?.trade ?? null, farming?.farms ?? [], farming?.years.length ?? 0, this.mode === 'people' ? this.tradeView : null, this.map, this.size, this.scale);
+    this.roads.draw(farming?.trade ?? null, farming?.farms ?? [], farming?.empty ?? [], farming?.years.length ?? 0, this.mode === 'people' ? this.tradeView : null, this.map, this.size, this.scale);
   }
 
   /** What the people mode shows on top of the farms: roads, or the goods on their way. */

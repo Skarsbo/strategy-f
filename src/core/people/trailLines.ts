@@ -9,12 +9,14 @@ import { stepOf, type Trails } from './trails';
 export interface TrailLine {
   /** x, y, x, y … (km). */
   points: Float32Array;
+  /** The squares the points stand for (places on the grid): points move a little as trails change, these don't. */
+  at: Int32Array;
   /** Journeys a year. */
   use: number;
 }
 
 /** Steps used less than this aren't worth a line (journeys a year). */
-const FAINTEST = 3;
+const FAINTEST = 2;
 /** The corners are evened out over about this distance (km). */
 const SMOOTHING_KM = 0.2;
 
@@ -95,6 +97,7 @@ export function trailLines(trails: Trails, grid: GroundGrid, fixed: Iterable<num
   const drawn = new Uint8Array(use.length);
   const follow = (start: number, first: number) => {
     const points = [x[start]!, y[start]!];
+    const squares = [at[start]!];
     let sum = 0;
     let steps = 0;
     let i = start;
@@ -105,12 +108,13 @@ export function trailLines(trails: Trails, grid: GroundGrid, fixed: Iterable<num
       steps++;
       i = other(e, i);
       points.push(x[i]!, y[i]!);
+      squares.push(at[i]!);
       if (near[i]!.length !== 2) break;
       const next = near[i]![0] === e ? near[i]![1]! : near[i]![0]!;
       if (drawn[next]) break;
       e = next;
     }
-    lines.push({ points: Float32Array.from(points), use: sum / steps });
+    lines.push({ points: Float32Array.from(points), at: Int32Array.from(squares), use: sum / steps });
   };
   for (let i = 0; i < n; i++) if (near[i]!.length !== 2) for (const e of near[i]!) if (!drawn[e]) follow(i, e);
   // What is left goes round in rings.

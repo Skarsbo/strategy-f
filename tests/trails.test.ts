@@ -30,7 +30,7 @@ function wornBy(journeys: () => Map<number, number>, times: number): Trails {
   let trails = noTrails();
   for (let k = 0; k < times; k++) {
     ways.sync(trails);
-    trails = Ways.wear(trails, journeys());
+    trails = Ways.wear(trails, Ways.counted(journeys()));
   }
   ways.sync(trails);
   return trails;
@@ -132,7 +132,7 @@ describe('trails', () => {
     let before = ways.cost(a);
     let trails = noTrails();
     for (let k = 0; k < 6; k++) {
-      trails = Ways.wear(trails, journeys());
+      trails = Ways.wear(trails, Ways.counted(journeys()));
       ways.sync(trails);
       ways.spread('time', [from], { boats: false });
       expect(ways.cost(a)).toBeLessThan(before);
@@ -142,17 +142,27 @@ describe('trails', () => {
     expect(shared()).toBeGreaterThan(0.6);
   });
 
+  it('come little by little, however many people start using them at once', () => {
+    let trails = noTrails();
+    const traffic = Ways.counted(new Map([[8 * ground.gridAt[a]!, 500]]));
+    const seen = Array.from({ length: 30 }, () => (trails = Ways.wear(trails, traffic)).use[0]!);
+    seen.forEach((use, k) => k > 0 && expect(use).toBeGreaterThan(seen[k - 1]!));
+    expect(seen[0]!).toBeLessThan(3);
+    expect(seen[2]!).toBeLessThan(10);
+    expect(seen[29]!).toBeGreaterThan(400);
+  });
+
   it('grow over when nobody uses them', () => {
-    let trails = wornBy(journeys, 8);
+    let trails = wornBy(journeys, 25);
     expect(Math.max(...trails.use)).toBeGreaterThan(85);
     const all = trails.steps.length;
-    for (let k = 0; k < 40; k++) trails = Ways.wear(trails, new Map());
+    for (let k = 0; k < 60; k++) trails = Ways.wear(trails, noTrails());
     expect(all).toBeGreaterThan(10);
     expect(trails.steps.length).toBe(0);
   });
 
   it('are drawn as lines from fork to fork, through the farms', () => {
-    const trails = wornBy(journeys, 8);
+    const trails = wornBy(journeys, 25);
     const { grid } = ground;
     const fixed = [from, a, b].map((i) => ground.gridAt[i]!);
     const lines = trailLines(trails, grid, fixed);

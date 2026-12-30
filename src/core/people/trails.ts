@@ -46,10 +46,13 @@ export interface SpreadOptions {
 
 /** Journeys a year that make a way half as good as it can get. */
 const HALF_WORN = 40;
-/** Share of the way from how much a step has been used to how much it is used now, each time the journeys are counted. */
-const WEAR = 0.25;
+/** Share of the way from how much a step has been used to how much it is used now, each year. */
+const WEAR = 0.134;
+/** A new way takes time to be found and trodden: it grows by no more than this in a year (times what it was, and journeys). */
+const GROWTH = 1.4;
+const FIRST = 1.5;
 /** Steps used less than this (journeys a year) are forgotten. */
-const OVERGROWN = 0.4;
+const OVERGROWN = 0.2;
 /** Streams get stepping stones, then a bridge, and big rivers a ferry, as so many people pass (journeys a year). */
 const BRIDGED: [number, number] = [30, 150];
 /** Ways are good enough for carts, more and more, between these (journeys a year). */
@@ -533,9 +536,15 @@ export class Ways {
     }
   }
 
-  /** What the journeys make of the trails: ways much used get better, those no longer used grow over. */
-  static wear(old: Trails, traffic: ReadonlyMap<number, number>): Trails {
-    const now = Int32Array.from(traffic.keys()).sort();
+  /** The journeys as they are kept from one count to the next. */
+  static counted(traffic: ReadonlyMap<number, number>): Trails {
+    const steps = Int32Array.from(traffic.keys()).sort();
+    return { steps, use: Float32Array.from(steps, (key) => traffic.get(key)!) };
+  }
+
+  /** What a year of these journeys makes of the trails: ways much used get better, those no longer used grow over. */
+  static wear(old: Trails, traffic: Trails): Trails {
+    const now = traffic.steps;
     const steps = new Int32Array(old.steps.length + now.length);
     const use = new Float32Array(steps.length);
     let n = 0;
@@ -544,8 +553,8 @@ export class Ways {
       const kb = b < now.length ? now[b]! : Infinity;
       const key = Math.min(ka, kb);
       const before = ka === key ? old.use[a++]! : 0;
-      const journeys = kb === key ? (b++, traffic.get(key)!) : 0;
-      const u = before + WEAR * (journeys - before);
+      const journeys = kb === key ? traffic.use[b++]! : 0;
+      const u = Math.min(before + WEAR * (journeys - before), GROWTH * before + FIRST);
       if (u < OVERGROWN) continue;
       steps[n] = key;
       use[n++] = u;

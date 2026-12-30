@@ -1,14 +1,15 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { hexToPixel, type Point, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
-import type { Farm } from '../core/people/farms';
+import type { EmptyFarm, Farm } from '../core/people/farms';
 import { GOOD_INDEX, type GoodId } from '../core/people/goods';
 import { type OutpostKind, OUTPOSTS } from '../core/people/outposts';
 import type { GroundGrid } from '../core/people/ground';
 import type { Link, Place, TradeState } from '../core/people/trade';
+import { smoothstep } from '../core/math';
 import { simplified, trailLines } from '../core/people/trailLines';
 import { TRAIL_KINDS, type Trails } from '../core/people/trails';
-import { dashes, joined } from './dashes';
+import { type Chain, dashes, joined, stretches } from './dashes';
 import { FlatMesh } from './flatMesh';
 import { wayLine } from './lanes';
 
@@ -17,23 +18,29 @@ export type TradeView = 'roads' | 'all' | GoodId;
 
 const DARK = 0x14202f;
 /**
- * Trails by how much they are used (journeys a year, from `use` on): all black and as wide, with longer
- * dashes the more they are used (`dash`: the share of the line that is not gap), and from what zoom
- * (px/km) they show. Faint traces fade in. A paved road, once there are any, is a line without gaps.
+ * Trails are all black and as wide, with longer dashes the more they are used: this share of the line is not gap,
+ * and it changes little by little around the number of journeys a year where a new kind begins. A paved road, once there are any, is
+ * a line without gaps.
  */
-const TRAILS = [
-  { use: 3, dash: 1 / 6, alpha: 0.35, from: 70 },
-  { use: 4, dash: 1 / 6, alpha: 0.55, from: 70 },
-  { use: 5, dash: 1 / 6, alpha: 0.75, from: 70 },
-  { use: TRAIL_KINDS[0].use, dash: 1 / 6, alpha: 1, from: 60 },
-  { use: TRAIL_KINDS[1].use, dash: 2 / 6, alpha: 1, from: 36 },
-  { use: 20, dash: 2 / 6, alpha: 1, from: 24 },
-  { use: 45, dash: 2 / 6, alpha: 1, from: 14 },
-  { use: 90, dash: 2 / 6, alpha: 1, from: 8 },
-  { use: TRAIL_KINDS[2].use, dash: 3 / 6, alpha: 1, from: 0 },
-  { use: TRAIL_KINDS[3].use, dash: 4 / 6, alpha: 1, from: 0 },
-  { use: TRAIL_KINDS[4].use, dash: 5 / 6, alpha: 1, from: 0 },
+const DASH = [1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6] as const;
+const DASH_CHANGE = 1.25;
+/**
+ * From each zoom (px/km) on one sees the trails with about so many journeys a year: they fade in between
+ * these times that, so that no trail comes or goes from one year to the next. In so many shades.
+ */
+const SEEN = [
+  { from: 70, use: 4 },
+  { from: 60, use: TRAIL_KINDS[0].use },
+  { from: 36, use: TRAIL_KINDS[1].use },
+  { from: 24, use: 20 },
+  { from: 14, use: 45 },
+  { from: 8, use: 90 },
+  { from: 0, use: TRAIL_KINDS[2].use },
 ] as const;
+const FADE = [0.6, 1.7] as const;
+const SHADES = 8;
+/** A change in the trails moves the dashes no further away than some two times so many periods. */
+const DASHES_KEPT = 5;
 const TRAIL = 0x000000;
 /** Width of a trail in the land (km) and on screen (px), whichever is wider; dash and gap together are so many times that. */
 const TRAIL_KM = 0.016;
@@ -41,9 +48,10 @@ const TRAIL_PX = 1.3;
 const PERIOD = 6;
 /** Lines may be this far off on screen (px), to have fewer points. */
 const OFF_PX = 0.3;
-/** Boat routes are dotted lines, where this much goes between two places in a year (kg): a little, much. */
+/** Boat routes are dotted lines: they fade in between the first of these amounts a year (kg), and get thicker between the second. */
 const LANE = 0xd5ecff;
-const LANE_KG = [5000, 40000] as const;
+const LANE_KG = [2500, 7500] as const;
+const BUSY_KG = [20000, 60000] as const;
 /** Ships from abroad: long dashes, on and off (px). */
 const SHIP_LANE = 0xffe9b8;
 const SHIP_DASH_PX = [7, 5] as const;
@@ -67,25 +75,23 @@ export class RoadLayer {
   readonly roads = new Container();
   readonly places = new Container();
   private readonly lines = new Graphics();
-  /** The trails: one mesh for every shade of black. */
+  /** The trails: one mesh for every shade of black, the faintest first. */
   private readonly trails = new Container();
-  private readonly shades = new Map<number, FlatMesh>();
+  private readonly shades: FlatMesh[] = [];
   private readonly flows = new Graphics();
   private readonly marks = new Graphics();
   private readonly names = new Map<number, Text>();
   private drawn = '';
   private drawnFor: TradeState | null = null;
-  /** The lines of each kind in TRAILS. */
-  private trailLines: Float32Array[][] = [];
+  private trailLines: Chain[] = [];
   private trailsFor: Trails | null = null;
   private wayLines = new Map<Link, Float32Array>();
   private readonly seaLanes = new WeakMap<number[], Float32Array>();
 
   constructor() {
-    for (const { alpha } of TRAILS) {
-      if (this.shades.has(alpha)) continue;
-      const shade = new FlatMesh(TRAIL, alpha, 4);
-      this.shades.set(alpha, shade);
+    for (let k = 1; k <= SHADES; k++) {
+      const shade = new FlatMesh(TRAIL, k / SHADES, 4);
+      this.shades.push(shade);
       this.trails.addChild(shade.mesh);
     }
     this.roads.addChild(this.lines, this.trails, this.flows);
@@ -93,7 +99,7 @@ export class RoadLayer {
   }
 
   /** `view`: null when the map shows something else than the people. */
-  draw(trade: TradeState | null, farms: readonly Farm[], year: number, view: TradeView | null, map: HexMap, size: number, scale: number): void {
+  draw(trade: TradeState | null, farms: readonly Farm[], empty: readonly EmptyFarm[], year: number, view: TradeView | null, map: HexMap, size: number, scale: number): void {
     const zoom = ZOOM_STEP ** Math.round(Math.log(scale) / Math.log(ZOOM_STEP));
     const key = `${year} ${view} ${zoom.toFixed(3)}`;
     for (const t of this.names.values()) t.scale.set(1 / scale);
@@ -107,34 +113,35 @@ export class RoadLayer {
       for (const t of this.names.values()) t.destroy();
       this.names.clear();
       this.trailLines = [];
-      for (const shade of this.shades.values()) shade.set([]);
+      for (const shade of this.shades) shade.set([]);
       this.trailsFor = null;
       this.wayLines.clear();
       return;
     }
     if (this.trailsFor !== trade.trails) {
-      const all = trade.grid ? trailLines(trade.trails, trade.grid, [...farms.map((f) => f.at), ...trade.places.map((p) => p.at), ...trade.outposts.map((o) => o.at)]) : [];
-      this.trailLines = TRAILS.map((c, k) => joined(all.filter((t) => t.use >= c.use && t.use < (TRAILS[k + 1]?.use ?? Infinity)).map((t) => t.points)));
+      this.trailLines = trade.grid ? joined(trailLines(trade.trails, trade.grid, [...farms.map((f) => f.at), ...empty.map((f) => f.at), ...trade.places.map((p) => p.at), ...trade.outposts.map((o) => o.at)])) : [];
       this.trailsFor = trade.trails;
       this.wayLines.clear();
     }
     const flows = view !== null && view !== 'roads';
     this.lines.alpha = this.trails.alpha = flows ? 0.45 : 1;
     this.drawLanes(trade, map, size, zoom);
-    this.drawTrails(zoom);
+    this.drawTrails(zoom, trade.grid?.cellKm ?? 1);
     if (flows) this.drawFlows(trade, view, map, size, zoom);
     this.drawOutposts(trade, map, size, zoom);
     this.drawPlaces(trade, flows ? view : null, map, size, zoom, scale);
   }
 
-  private drawTrails(zoom: number): void {
+  private drawTrails(zoom: number, squareKm: number): void {
     const width = Math.max(TRAIL_KM, TRAIL_PX / zoom);
-    for (const [alpha, shade] of this.shades) {
-      const lines = TRAILS.flatMap((c, k) =>
-        c.alpha !== alpha || zoom < c.from ? [] : this.trailLines[k]!.map((l) => ({ points: simplified(l, OFF_PX / zoom), period: PERIOD * width, share: c.dash })),
-      );
-      shade.set(dashes(lines, width));
-    }
+    const period = PERIOD * width;
+    const seen = SEEN.find((s) => zoom >= s.from)!.use;
+    const [least, most] = [Math.log(FADE[0] * seen), Math.log(FADE[1] * seen)];
+    const dashed: number[][] = this.shades.map(() => []);
+    const shade = (use: number) => dashed[Math.round(SHADES * smoothstep(least, most, Math.log(use))) - 1] ?? null;
+    const apart = Math.ceil((DASHES_KEPT * period) / squareKm);
+    for (const chain of this.trailLines) for (const s of stretches(chain, apart, FADE[0] * seen, OFF_PX / zoom)) dashes(s, period, width, dashShare, shade);
+    this.shades.forEach((mesh, k) => mesh.set(dashed[k]!));
   }
 
   /** The way of a link as a smooth line. */
@@ -152,13 +159,17 @@ export class RoadLayer {
     if (!grid) return;
     const g = this.lines;
     const water = grid.width * grid.height;
-    const sum = (kg: readonly number[]) => kg.reduce((a, b) => a + b, 0);
     this.drawSeaLanes(trade, grid, map, size, zoom);
-    for (const busy of [false, true]) {
+    // In steps small enough not to be noticed.
+    const looks = new Map<number, Link[]>();
+    for (const l of trade.links) {
+      const look = Math.round(5 * smoothstep(...LANE_KG, l.load)) + Math.round(4 * smoothstep(...BUSY_KG, l.load));
+      if (look) looks.set(look, [...(looks.get(look) ?? []), l]);
+    }
+    for (const [look, links] of looks) {
       let any = false;
-      for (const l of trade.links) {
-        const kg = sum(l.there) + sum(l.back);
-        if (kg < LANE_KG[0] || kg >= LANE_KG[1] !== busy) continue;
+      const busy = Math.max(0, look - 5) / 4;
+      for (const l of links) {
         const p = this.line(l, grid, map, size);
         for (let n = 0; n + 1 < l.way.length; n++) {
           if (l.way[n]! < water && l.way[n + 1]! < water) continue;
@@ -167,7 +178,7 @@ export class RoadLayer {
           any = true;
         }
       }
-      if (any) g.stroke({ width: (busy ? 1.6 : 0.9) / zoom, color: LANE, alpha: busy ? 0.75 : 0.5 });
+      if (any) g.stroke({ width: (0.9 + 0.7 * busy) / zoom, color: LANE, alpha: 0.5 * Math.min(1, look / 5) + 0.25 * busy });
     }
   }
 
@@ -271,6 +282,16 @@ export class RoadLayer {
       this.names.delete(id);
     }
   }
+}
+
+/** The share of the line that is dash for a trail with so many journeys a year. */
+function dashShare(use: number): number {
+  let share: number = DASH[0];
+  for (let k = 1; k < DASH.length; k++) {
+    const from = TRAIL_KINDS[k]!.use;
+    share += (DASH[k]! - DASH[k - 1]!) * smoothstep(from / DASH_CHANGE, from * DASH_CHANGE, use);
+  }
+  return share;
 }
 
 function trace(g: Graphics, line: readonly number[]): void {

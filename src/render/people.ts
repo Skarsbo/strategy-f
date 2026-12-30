@@ -3,7 +3,7 @@ import { hexToPixel, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
 import { smoothstep } from '../core/math';
 import { CRAFTS } from '../core/people/crafts';
-import type { Farm } from '../core/people/farms';
+import type { EmptyFarm, Farm } from '../core/people/farms';
 import type { Settler } from '../core/people/person';
 import type { GroundGrid } from '../core/people/ground';
 import type { Settling } from '../core/people/settling';
@@ -17,6 +17,10 @@ const FARM = 0x3e2413;
 /** Farms are plain squares: width in the land (km), but never less than this on screen (px). */
 const FARM_KM = 0.08;
 const FARM_PX = 2.4;
+/** Empty farms: the outline of the square where it is at least so wide on screen (px), else a faint square; width of the line as a share of it. */
+const OUTLINE_PX = 4.5;
+const OUTLINE = 0.2;
+const EMPTY_ALPHA = 0.35;
 /** Houses in villages and towns are smaller, and stand close. */
 const HOUSE_KM = 0.036;
 const HOUSE_PX = 1.7;
@@ -44,6 +48,9 @@ export class PeopleLayer {
   private readonly g = new Graphics();
   /** Squares with their corners cut off, more and more as they turn into dots. */
   private readonly farms = new FlatMesh(FARM, 1, 8);
+  /** Empty ones, seen from far away and from near. */
+  private readonly faint = new FlatMesh(FARM, EMPTY_ALPHA, 8);
+  private readonly outlines = new FlatMesh(FARM, 1, 4);
   private farmsDrawn = '';
   private readonly label = new Text({
     text: '',
@@ -53,7 +60,7 @@ export class PeopleLayer {
 
   constructor() {
     this.label.anchor.set(0.5, 1);
-    this.root.addChild(this.farms.mesh, this.g, this.label);
+    this.root.addChild(this.faint.mesh, this.outlines.mesh, this.farms.mesh, this.g, this.label);
   }
 
   /** `scale` = screen pixels per km. */
@@ -61,7 +68,8 @@ export class PeopleLayer {
     const { g, label } = this;
     g.clear();
     label.visible = false;
-    this.drawFarms(settling?.state.farming?.farms ?? [], settling?.state.farming?.trade.grid ?? null, `${settling?.state.farming?.years.length} ${settling?.state.farming?.nextFarm}`, map, size, scale);
+    const farming = settling?.state.farming;
+    this.drawFarms(farming?.farms ?? [], farming?.empty ?? [], farming?.trade.grid ?? null, `${farming?.years.length} ${farming?.nextFarm}`, map, size, scale);
     if (!settling || (!settling.state.people.length && !settling.state.camp)) return;
     const { state } = settling;
     const px = 1 / scale;
@@ -120,12 +128,12 @@ export class PeopleLayer {
   }
 
   /** Every farm a square, or far out every tile with farms a dot. Only redrawn when something has changed: there can be thousands. */
-  private drawFarms(farms: readonly Farm[], grid: GroundGrid | null, version: string, map: HexMap, size: number, scale: number): void {
+  private drawFarms(farms: readonly Farm[], empty: readonly EmptyFarm[], grid: GroundGrid | null, version: string, map: HexMap, size: number, scale: number): void {
     const tileKm = size * SQRT3;
     const gathering = tileKm * scale > GATHER_PX[0] / ZOOM_STEP && tileKm * scale < GATHER_PX[1] * ZOOM_STEP;
     const zoomStep = gathering ? GATHER_STEP : ZOOM_STEP;
     const zoom = zoomStep ** Math.round(Math.log(scale) / Math.log(zoomStep));
-    const key = `${version} ${farms.length} ${farms[0]?.id} ${farms.at(-1)?.id} ${zoom.toFixed(3)}`;
+    const key = `${version} ${farms.length} ${farms[0]?.id} ${farms.at(-1)?.id} ${empty.length} ${empty.at(-1)?.id} ${zoom.toFixed(3)}`;
     if (key === this.farmsDrawn) return;
     this.farmsDrawn = key;
     const w = Math.max(FARM_KM, Math.min(FARM_PX / zoom, DOT_SHARE * tileKm));
@@ -146,15 +154,35 @@ export class PeopleLayer {
       let [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
       const wide = !inTown ? w : Math.max(HOUSE_KM, HOUSE_PX / zoom);
       const cut = (1 - out) * wide * (1 - Math.SQRT1_2);
-      const h = wide / 2;
       if (inTown && grid) {
         // Not in rows and columns like the squares of the ground.
         x += grid.cellKm * SCATTER * (((f.id * 0.754877666) % 1) - 0.5);
         y += grid.cellKm * SCATTER * (((f.id * 0.569840291) % 1) - 0.5);
       }
-      points.push(x - h + cut, y - h, x + h - cut, y - h, x + h, y - h + cut, x + h, y + h - cut, x + h - cut, y + h, x - h + cut, y + h, x - h, y + h - cut, x - h, y - h + cut);
+      square(points, x, y, wide / 2, cut);
     }
     this.farms.set(points);
+
+    const faint: number[] = [];
+    const outlines: number[] = [];
+    const h = w / 2;
+    for (const f of empty) {
+      if (out === 0) {
+        if (dots.has(f.tile)) continue;
+        dots.add(f.tile);
+      }
+      const c = hexToPixel(map.q[f.tile]!, map.r[f.tile]!, size);
+      const p = positionOf(f, grid, map, size);
+      const [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
+      if (w * zoom < OUTLINE_PX) {
+        square(faint, x, y, h, (1 - out) * w * (1 - Math.SQRT1_2));
+        continue;
+      }
+      const i = h - OUTLINE * w;
+      for (const [x0, y0, x1, y1] of [[-h, -h, h, -i], [-h, i, h, h], [-h, -i, -i, i], [i, -i, h, i]] as const) outlines.push(x + x0, y + y0, x + x1, y + y0, x + x1, y + y1, x + x0, y + y1);
+    }
+    this.faint.set(faint);
+    this.outlines.set(outlines);
   }
 
   private caption(x: number, y: number, px: number, text: string): void {
@@ -164,6 +192,11 @@ export class PeopleLayer {
     label.scale.set(px);
     label.visible = true;
   }
+}
+
+/** The corners of a square, `h` from its middle to its sides, with so much of the corners cut off. */
+function square(to: number[], x: number, y: number, h: number, cut: number): void {
+  to.push(x - h + cut, y - h, x + h - cut, y - h, x + h, y - h + cut, x + h, y + h - cut, x + h - cut, y + h, x - h + cut, y + h, x - h, y + h - cut, x - h, y - h + cut);
 }
 
 /** A tent, or a hut once they have one; grey if nobody lives there any more. */

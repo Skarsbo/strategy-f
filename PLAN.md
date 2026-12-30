@@ -602,7 +602,12 @@ year (weeks 17, 28, 39, 51), so `World.advanceYears` can skip the weeks, with th
   55 days/ha of dense forest. A cow gives 400 Mcal a year; barley as in step A less seed (180 kg/ha) and 15 %, on no more than the manure
   allows (0.6 ha a cow). Fish and game cover what is missing, falling as the grounds fill up. Days left over go to
   clearing (at most 2 ha a year) until an average year gives 1.3 times what they need. Summers are the seasons' own weather.
-  Three lean years and they look for a better place.
+  Three lean years and they look for a better place: one at least 15 % better than their own, judged with the land they have (until 30 December 2026
+  their own land counted as taken, so nearly any place looked better, and farms came and went all the time).
+- *Empty farms:* the house stands for 25 years (`FarmingState.empty`). Whoever settles in the tile moves in, mends it (up to 150 days of work, the longer it stood empty; a new house takes 150, at most 40 % of a year's work at a time)
+  and takes over what is left of the land: fields and meadows can be used as they are for less and less of ten years. A site with a house is liked up to 20 % better. Cleared land nobody uses
+  goes back to forest or heath by 4 % a year. Drawn as outlines of the farm squares from 56 px a km, further out as faint squares.
+  Year 60–100, three seeds: 1,200–1,450 families move (before: 2,800–3,900 in two of them), 95 % of the empty farms get people again within ten years, 130–190 stand empty in year 100. **My own estimates.**
 - *Lives:* a wife in her twenties has a child about every 2½ years (0.8 a year once 1.2 years have passed; less with age and
   hunger); deaths by age as in step C, 1 % of births, hunger. Couples marry within 30–60 km if there is a farm to take over,
   parents who need an heir, or a site for a new farm; otherwise they wait. Single people move to farms short of hands.
@@ -614,7 +619,7 @@ year (weeks 17, 28, 39, 51), so `World.advanceYears` can skip the weeks, with th
 - *Checks:* a farm has 5 people, 6–7 cows, 2 ha of barley and 12 ha of cleared meadow. Iceland had about 4,500 farms by 1096 and Norway some
   450,000 people around 1300 (rough estimates, seen only in search results). **All the work days, milk, seed and birth figures above are my own estimates**: searches for them found nothing usable. The full island
   is probably too crowded and too hungry; to be balanced in step G. With step E it still grows after year 140 (41,000–69,000 in year 180), mostly as farms with 10 people.
-- *Not counted yet:* fallow and forest growing back on abandoned land, slash-and-burn, summer pastures, renting and rank
+- *Not counted yet:* fallow, slash-and-burn, summer pastures, renting and rank
   (all farms are equal), epidemics, farms' hunting doesn't touch the animals of the *Wildlife* map.
 
 **Step E, goods, trade and roads** (`Trade`, run by `Farms` after each harvest). In the People mode a menu shows farms and roads, all goods, or
@@ -659,14 +664,15 @@ the road, and nothing joined up.
   1.6 by cart where a way is much used, 1.4 by boat, 2 for each loading), and a small search from each farm to its three nearest neighbours. Only as far as needed: 4.5 hours from a place or until all farms are
   reached (10 at most), 6 man-days a tonne for goods.
 - *Journeys a year:* 20 from each farm to its meeting place, up to 24 between near neighbours, visits between neighbouring places, goods in loads of 100 kg.
-- *Wear:* each step between squares has its use, a decimal number that moves a quarter of the way to this year's journeys each time (`Trails`: only steps in use are stored). Speed goes from the ground's own to
+- *Wear:* each step between squares has its use, a decimal number that moves 13 % of the way to the journeys last counted every year, and grows to no more than 1.4 times what it was plus 1.5 (`Trails`: only steps in use are stored). So a new trail becomes a footpath in 4–5 years and a pack trail in some 11, and one that is left fades over 10–20. Speed goes from the ground's own to
   that of a road as use/(use + 40); streams get easier from 30 journeys (stepping stones) to 150 (bridge; ferry above 30 m³/s). So people drift onto each other's trails and traffic gathers by itself.
   *Footpath* (10), *pack trail* (150) and *cart track* (600) are only names. `trade.road` and `trade.busy` tell the tiles about them (travel mode, choice of farm sites).
 - *Boats:* rowing right along the shore takes 20 % longer (`INSHORE`, my estimate), so routes keep a tile or more out where there is room; `wayLine` evens them out without cutting over headlands.
 - *Farmhouses and meeting places* have a square (`at`): dry, fairly level, near water, by a trail if there is one, some way from the neighbours, from the shore (~100 m) and from the edge of the tile (~150 m), so that one sees
   which tile they belong to. Sites in a tile with a trail are liked up to 15 % better.
-- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use: the fewer use a trail, the closer one must zoom in to see it (70 px a km for the faintest, 36 for footpaths, 14 for those used 45 times a year; pack trails and up always). On trial since 28 December 2026
-  (the user's sketch): all black, equally wide (16 m or 1.3 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6 (from 3 journeys, fading in up to 6), *footpath* 2/6 (10),
+- *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use: the fewer use a trail, the closer one must zoom in to see it (70 px a km for the faintest, 36 for footpaths, 14 for those used 45 times a year; pack trails and up always). They fade in between 0.6 and 1.7 times those numbers, and the dashes grow little by little around the threshold of each kind, so nothing comes or goes from one year to the next.
+  Lines are cut into stretches at squares drawn by lot (`stretches`), each dashed by itself, so that a change somewhere doesn't move the dashes further off. On trial since 28 December 2026
+  (the user's sketch): all black, equally wide (16 m or 1.3 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6, *footpath* 2/6 (10),
   *pack trail* 3/6 (150), *cart track* 4/6 (600), *wagon road* 5/6 (1,000); a *paved road*, not made yet, will be unbroken and 1.2 times as wide (`TRAIL_KINDS`, `dashes.ts`). Farms are plain dark brown squares; zooming out
   from 28 to 13 px a tile, those of each tile draw together into one dot in its middle.
 - *Compared with five OSM areas in Norway (farm to road, loops, turning), seed strategy, year 100, paths and better:* 92 % of farms within 100 m of a path (there 85–95 % with private roads); 64 loops per 100 km (12–92; before: 3);

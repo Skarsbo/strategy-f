@@ -91,7 +91,16 @@ export interface Link {
   back: number[];
   /** Journeys of customers to craftsmen further off. */
   trips: number;
+  /** All goods both ways, evened out over the years (kg). */
+  load: number;
 }
+
+/** All goods along a link last year (kg). */
+function linkKg(l: Link): number {
+  return l.there.reduce((a, b) => a + b, 0) + l.back.reduce((a, b) => a + b, 0);
+}
+/** Share of the way from what a link has carried to what it carries now, each year. */
+const LOAD_CHANGE = 0.25;
 
 /** Everything about trade and roads that changes, as plain data. */
 export interface TradeState {
@@ -104,6 +113,8 @@ export interface TradeState {
   grid: GroundGrid | null;
   /** The ways people have worn. */
   trails: Trails;
+  /** Journeys a year when they were last counted: what the ways are getting to be like, little by little. */
+  journeys: Trails;
   /** The same seen from the tiles: the best road over each edge between two (RoadLevel by edgeId), and journeys a year on the most used way in each. */
   road: Uint8Array;
   busy: Float32Array;
@@ -145,7 +156,7 @@ export interface Autumn {
   outposts: { id: Int32Array; hours: Float64Array }[] | null;
 }
 
-/** The ways are looked over, places founded and roads worn every so many years. */
+/** The ways are looked over, places founded and journeys counted every so many years. */
 const SURVEY_YEARS = 2;
 
 /** A place serves about this many farms; people think nothing of the first number of hours to it, and want one of their own beyond the second. */
@@ -291,7 +302,7 @@ export class Trade {
 
   begin(): TradeState {
     const n = this.map.count;
-    return { places: [], nextPlace: 0, links: [], placeOf: new Int16Array(n).fill(-1), grid: null, trails: noTrails(), road: new Uint8Array(3 * n), busy: new Float32Array(n), km: [0, 0, 0], outposts: [], nextOutpost: 0, surveys: 0 };
+    return { places: [], nextPlace: 0, links: [], placeOf: new Int16Array(n).fill(-1), grid: null, trails: noTrails(), journeys: noTrails(), road: new Uint8Array(3 * n), busy: new Float32Array(n), km: [0, 0, 0], outposts: [], nextOutpost: 0, surveys: 0 };
   }
 
   /** The ground, worked out the first time somebody needs a way over it, with the trails as they are now. */
@@ -495,9 +506,11 @@ export class Trade {
     const relief = this.exchange(t, year, farms);
     if (traffic) {
       this.carry(t, traffic);
-      t.trails = Ways.wear(t.trails, traffic);
-      this.seenFromTiles(t);
+      t.journeys = Ways.counted(traffic);
     }
+    t.trails = Ways.wear(t.trails, t.journeys);
+    this.seenFromTiles(t);
+    for (const l of t.links) l.load += LOAD_CHANGE * (linkKg(l) - l.load);
     return { relief, outposts: seen?.outposts ?? null };
   }
 
@@ -516,9 +529,12 @@ export class Trade {
 
     // Goods look for ways of their own: they rather go by boat.
     ways.spread('freight', this.squaresOf(t, ways), { limit: CARRY_DAYS });
+    const pair = (a: number, b: number) => `${Math.min(a, b)} ${Math.max(a, b)}`;
+    const loads = new Map(t.links.map((l) => [pair(l.a, l.b), l.load]));
     t.links = ways.crossings(t.places.length).map((c) => {
       const way = ways.wayAcross(c);
-      return { a: t.places[c.a]!.id, b: t.places[c.b]!.id, days: c.cost, hours: ways.hours(way), way: Int32Array.from(way, (i) => ways.idOf(i)), there: zeros(), back: zeros(), trips: 0 };
+      const [a, b] = [t.places[c.a]!.id, t.places[c.b]!.id];
+      return { a, b, load: loads.get(pair(a, b)) ?? 0, days: c.cost, hours: ways.hours(way), way: Int32Array.from(way, (i) => ways.idOf(i)), there: zeros(), back: zeros(), trips: 0 };
     });
     // New places begin to draw people by the next survey.
     this.changePlaces(t, year, farms, near);
@@ -959,10 +975,9 @@ export class Trade {
   /** The goods of the year go along their links. */
   private carry(t: TradeState, traffic: Traffic): void {
     const ways = this.ways(t);
-    const total = (kg: readonly number[]) => kg.reduce((a, b) => a + b, 0);
     const water = ways.ground.grid.width * ways.ground.grid.height;
     for (const l of t.links) {
-      const loads = (total(l.there) + total(l.back)) / LOAD_KG + l.trips;
+      const loads = linkKg(l) / LOAD_KG + l.trips;
       if (loads <= 0) continue;
       const way = Array.from(l.way, (id) => (id < water ? ways.ground.landAt(id) : ways.ground.squares + ways.ground.waterNode[id - water]!));
       ways.lay(way, loads, traffic);

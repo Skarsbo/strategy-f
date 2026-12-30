@@ -5,7 +5,7 @@ import { hexDistance, pixelToHex } from '../src/core/hex';
 import { DRY, OCEAN } from '../src/core/map';
 import { GOOD_INDEX, type GoodId, GOODS } from '../src/core/people/goods';
 import type { MapParams } from '../src/core/params';
-import type { Farm } from '../src/core/people/farms';
+import { type Farm, RUIN_YEARS } from '../src/core/people/farms';
 import { LandValues } from '../src/core/people/land';
 import { ADULT_AGE, ageOf, needKcal, shipload } from '../src/core/people/person';
 import type { SettlingOptions, SettlingState } from '../src/core/people/settling';
@@ -256,6 +256,16 @@ describe('the farms', () => {
       expect(f.hayFree[i]!).toBeGreaterThan(-0.01);
       expect(f.cleared[i]!).toBeLessThan(90);
     }
+    // Whoever comes to a tile with an empty house moves in, so there are never more houses than room for farms.
+    const houses = Uint8Array.from(f.homes);
+    for (const e of f.empty) {
+      houses[e.tile]!++;
+      expect(f.nextFarm).toBeGreaterThan(e.id);
+      expect(farms.has(e.id)).toBe(false);
+      expect(f.years.at(-1)!.year - e.left).toBeLessThan(RUIN_YEARS);
+      expect(f.farms.some((x) => x.at === e.at && x.tile === e.tile)).toBe(false);
+    }
+    expect(Math.max(...houses)).toBeLessThanOrEqual(3);
   });
 });
 
@@ -406,6 +416,24 @@ describe('trade and roads', () => {
     expect(road).toBeGreaterThan(0);
     expect(road).toBeLessThanOrEqual(levelOf(best));
   });
+
+  it('change little by little from one year to the next', () => {
+    const w = real.world();
+    w.advanceYears(44);
+    const uses = () => {
+      const { steps, use } = w.people.state.farming!.trade.trails;
+      return new Map(Array.from(steps, (key, k) => [key, use[k]!]));
+    };
+    let before = uses();
+    for (let year = 0; year < 4; year++) {
+      w.advanceYears(1);
+      const now = uses();
+      for (const [key, use] of now) expect(use).toBeLessThan(1.41 * (before.get(key) ?? 0) + 1.51);
+      for (const [key, use] of before) if (use > 1) expect(now.get(key) ?? 0).toBeGreaterThan(0.85 * use);
+      before = now;
+    }
+    w.end();
+  }, 120000);
 
   it('make travelling quicker', () => {
     const { travel } = real;
