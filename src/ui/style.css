@@ -194,9 +194,27 @@ body {
   accent-color: #8fb3d9;
 }
 
+/* Play and pause are signs of different widths. */
+#time #time-play {
+  flex: none;
+  width: 36px;
+  padding-inline: 0;
+  text-align: center;
+}
+
+/* Always as wide as the longest date, in whatever font there is, so that nothing in the bar moves as time passes. */
 #time-label {
-  min-width: 136px;
+  flex: none;
   font-size: 12px;
+  white-space: nowrap;
+}
+
+#time-label::after {
+  content: 'Year 888 · early September';
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 /* Tile information: toggle buttons and the boxes they open, below the time bar. */
@@ -404,12 +422,18 @@ body {
   #time input[type='range'] {
     flex: 1;
     width: auto;
-    min-width: 60px;
+    min-width: 24px;
   }
   #time-label {
-    min-width: 0;
-    flex: none;
     width: 96px;
+    white-space: normal;
+    /* Room for two lines, also when the date needs only one. */
+    display: grid;
+    align-content: center;
+    min-height: 2lh;
+  }
+  #time-label::after {
+    content: none;
   }
   /* The info toggles go top right in two rows; the boxes below them, clear of the time bar. */
   #info {

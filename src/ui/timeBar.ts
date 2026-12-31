@@ -62,6 +62,7 @@ export class TimeBar {
   show(year: number | null, week: number, whole = false): void {
     this.week.value = String(week);
     this.label.textContent = year === null ? 'Typical summer' : whole ? `Year ${year}` : `Year ${year} · ${weekLabel(week)}`;
-    this.off.hidden = year === null;
+    // Keeps its room, so that nothing in the bar moves.
+    this.off.style.visibility = year === null ? 'hidden' : 'visible';
   }
 }

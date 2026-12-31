@@ -672,7 +672,7 @@ the road, and nothing joined up.
   which tile they belong to. Sites in a tile with a trail are liked up to 15 % better.
 - *Drawing:* `trailLines` joins the steps into lines from fork to fork and evens them out; `RoadLayer` draws them by use: the fewer use a trail, the closer one must zoom in to see it (70 px a km for the faintest, 36 for footpaths, 14 for those used 45 times a year; pack trails and up always). They fade in between 0.6 and 1.7 times those numbers, and the dashes grow little by little around the threshold of each kind, so nothing comes or goes from one year to the next.
   Lines are cut into stretches at squares drawn by lot (`stretches`), each dashed by itself, so that a change somewhere doesn't move the dashes further off. On trial since 28 December 2026
-  (the user's sketch): all black, equally wide (16 m or 1.3 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6, *footpath* 2/6 (10),
+  (the user's sketch): all black, equally wide (16 m, but 1.3–2 px), no outlines; dash and gap together are 6 widths, and the dash grows with use: *faint trace* 1/6, *footpath* 2/6 (10),
   *pack trail* 3/6 (150), *cart track* 4/6 (600), *wagon road* 5/6 (1,000); a *paved road*, not made yet, will be unbroken and 1.2 times as wide (`TRAIL_KINDS`, `dashes.ts`). Farms are plain dark brown squares; zooming out
   from 28 to 13 px a tile, those of each tile draw together into one dot in its middle.
 - *Compared with five OSM areas in Norway (farm to road, loops, turning), seed strategy, year 100, paths and better:* 92 % of farms within 100 m of a path (there 85–95 % with private roads); 64 loops per 100 km (12–92; before: 3);
@@ -699,9 +699,12 @@ the road, and nothing joined up.
 - *Trails:* customers' journeys and those to outposts wear trails like all others, so the ways into towns are the most used.
 - *Display:* houses in towns are smaller squares close together; places are drawn by size (*village* from 4 craftsmen's households, *town* from 15); ships' routes yellowish; from 9 and 18 px a km blue
   squares for fishing stations and green ones for summer farms.
+  Zoomed in, nothing grows without end: trails are at most 2 px wide, farms 9 px, houses in towns 5 px, summer farms and fishing stations 7 px.
 - *Result (year 100; seeds strategy, alpha, gamma):* 4–5 % of 25,000–31,000 people live by crafts; the biggest town has 190–310 people, 4–11 places have over 50. Most are harbours, some lie inland where iron is
   worked. 5–8 harbours get ships, in alpha one gets 25 of 33. ~320–370 summer farms, 33–40 fishing stations, ~20 trappers. About a third of the farms still go hungry in year 100: better
   fishing lets more people live, not each of them live better; that is for step G.
+- *What summer farms matter* (year 100, 200 m squares, the same three maps with and without them): 27–30 % of the farms use one, nearly ¾ h away on average. With them 2–6 % more people and 2–9 % more cows, and 14–23 % more
+  km of footpath, but no fewer hungry farms.
 - *Compared with* Norway around 1300, where Bergen may have had 7,000 of some 450,000 people (2 %) and all towns together perhaps 3–5 % (from memory, not checked). **Days of work, distances, powers and cargoes are my own estimates.**
 
 **Immigration decides the numbers.** 30 people growing 1 % a year take ~580 years to become 10,000. Iceland filled in

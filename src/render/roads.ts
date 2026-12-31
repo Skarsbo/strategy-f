@@ -6,7 +6,7 @@ import { GOOD_INDEX, type GoodId } from '../core/people/goods';
 import { type OutpostKind, OUTPOSTS } from '../core/people/outposts';
 import type { GroundGrid } from '../core/people/ground';
 import type { Link, Place, TradeState } from '../core/people/trade';
-import { smoothstep } from '../core/math';
+import { clamp, smoothstep } from '../core/math';
 import { simplified, trailLines } from '../core/people/trailLines';
 import { TRAIL_KINDS, type Trails } from '../core/people/trails';
 import { type Chain, dashes, joined, stretches } from './dashes';
@@ -42,9 +42,9 @@ const SHADES = 8;
 /** A change in the trails moves the dashes no further away than some two times so many periods. */
 const DASHES_KEPT = 5;
 const TRAIL = 0x000000;
-/** Width of a trail in the land (km) and on screen (px), whichever is wider; dash and gap together are so many times that. */
+/** Width of a trail in the land (km), but at least and at most so wide on screen (px); dash and gap together are so many times that. */
 const TRAIL_KM = 0.016;
-const TRAIL_PX = 1.3;
+const TRAIL_PX = [1.3, 2] as const;
 const PERIOD = 6;
 /** Lines may be this far off on screen (px), to have fewer points. */
 const OFF_PX = 0.3;
@@ -55,9 +55,9 @@ const BUSY_KG = [20000, 60000] as const;
 /** Ships from abroad: long dashes, on and off (px). */
 const SHIP_LANE = 0xffe9b8;
 const SHIP_DASH_PX = [7, 5] as const;
-/** Summer farms and fishing stations: width (km, and px at least), and from what zoom (px/km) they show. */
+/** Summer farms and fishing stations: width (km, and px at least and at most), and from what zoom (px/km) they show. */
 const OUTPOST_KM = 0.07;
-const OUTPOST_PX = 5;
+const OUTPOST_PX = [5, 7] as const;
 const OUTPOST_EDGE = 0x3e2413;
 const OUTPOST_LOOKS: Record<OutpostKind, { from: number; fill: number }> = { summer: { from: 18, fill: 0xb9e27a }, fishing: { from: 9, fill: 0x9fd4f5 } };
 /** Goods on their way; places that sell, buy, or neither. */
@@ -133,7 +133,7 @@ export class RoadLayer {
   }
 
   private drawTrails(zoom: number, squareKm: number): void {
-    const width = Math.max(TRAIL_KM, TRAIL_PX / zoom);
+    const width = clamp(TRAIL_KM, TRAIL_PX[0] / zoom, TRAIL_PX[1] / zoom);
     const period = PERIOD * width;
     const seen = SEEN.find((s) => zoom >= s.from)!.use;
     const [least, most] = [Math.log(FADE[0] * seen), Math.log(FADE[1] * seen)];
@@ -228,7 +228,7 @@ export class RoadLayer {
   /** Summer farms and fishing stations: farms seen from outside only, filled with grass or water. */
   private drawOutposts(trade: TradeState, map: HexMap, size: number, zoom: number): void {
     const g = this.marks;
-    const h = Math.max(OUTPOST_KM, OUTPOST_PX / zoom) / 2;
+    const h = clamp(OUTPOST_KM, OUTPOST_PX[0] / zoom, OUTPOST_PX[1] / zoom) / 2;
     OUTPOSTS.forEach(({ id }, kind) => {
       const { from, fill } = OUTPOST_LOOKS[id];
       if (zoom < from) return;

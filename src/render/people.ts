@@ -1,7 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { hexToPixel, SQRT3 } from '../core/hex';
 import type { HexMap } from '../core/map';
-import { smoothstep } from '../core/math';
+import { clamp, smoothstep } from '../core/math';
 import { CRAFTS } from '../core/people/crafts';
 import type { EmptyFarm, Farm } from '../core/people/farms';
 import type { Settler } from '../core/people/person';
@@ -14,16 +14,16 @@ const DARK = 0x14202f;
 const LIGHT = 0xfff4dc;
 const TRAIL = 0xf2d9a0;
 const FARM = 0x3e2413;
-/** Farms are plain squares: width in the land (km), but never less than this on screen (px). */
+/** Farms are plain squares: width in the land (km), but never less or more than this on screen (px). */
 const FARM_KM = 0.08;
-const FARM_PX = 2.4;
+const FARM_PX = [2.4, 9] as const;
 /** Empty farms: the outline of the square where it is at least so wide on screen (px), else a faint square; width of the line as a share of it. */
 const OUTLINE_PX = 4.5;
 const OUTLINE = 0.2;
 const EMPTY_ALPHA = 0.35;
 /** Houses in villages and towns are smaller, and stand close. */
 const HOUSE_KM = 0.036;
-const HOUSE_PX = 1.7;
+const HOUSE_PX = [1.7, 5] as const;
 /** They lie this far to and fro from the middle of their square of ground, as a share of it. */
 const SCATTER = 0.8;
 /**
@@ -136,7 +136,7 @@ export class PeopleLayer {
     const key = `${version} ${farms.length} ${farms[0]?.id} ${farms.at(-1)?.id} ${empty.length} ${empty.at(-1)?.id} ${zoom.toFixed(3)}`;
     if (key === this.farmsDrawn) return;
     this.farmsDrawn = key;
-    const w = Math.max(FARM_KM, Math.min(FARM_PX / zoom, DOT_SHARE * tileKm));
+    const w = Math.min(FARM_PX[1] / zoom, Math.max(FARM_KM, Math.min(FARM_PX[0] / zoom, DOT_SHARE * tileKm)));
     // How far the farms are from the middle of the tile: 0 there, 1 where they really lie.
     const out = smoothstep(...GATHER_PX, tileKm * zoom);
     const points: number[] = [];
@@ -152,7 +152,7 @@ export class PeopleLayer {
       const c = hexToPixel(map.q[f.tile]!, map.r[f.tile]!, size);
       const p = positionOf(f, grid, map, size);
       let [x, y] = [c.x + out * (p.x - c.x), c.y + out * (p.y - c.y)];
-      const wide = !inTown ? w : Math.max(HOUSE_KM, HOUSE_PX / zoom);
+      const wide = !inTown ? w : clamp(HOUSE_KM, HOUSE_PX[0] / zoom, HOUSE_PX[1] / zoom);
       const cut = (1 - out) * wide * (1 - Math.SQRT1_2);
       if (inTown && grid) {
         // Not in rows and columns like the squares of the ground.
